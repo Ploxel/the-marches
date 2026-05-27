@@ -1,0 +1,150 @@
+# The Marches
+
+## What This Is
+
+The Marches is a massively-multiplayer interactive world simulator — a low-fantasy feudal medieval strategy/sim hybrid that fuses Crusader Kings 3 (dynastic politics, vassalage, feudal contracts), Age of Empires (grid-based fief construction, micro-villager management), Foxhole (persistent war front, real streaming logistics economy), and Mount & Blade (organic recruitment, veteran progression). Players inhabit a single persistent server hosting millions of active entities, viewed top-down in a minimalist 2D token/chit aesthetic (think RimWorld meets tabletop wargame) with shader-driven heraldry and atmospheric lighting. Offline characters remain present in the world as AI-driven NPCs (shopkeepers, garrison commanders, quest-givers, mercenaries) protected by a "Home Anchoring" invulnerability mechanic — sustaining a 24/7 living world for an adult audience without the demand of always-on presence.
+
+## Core Value
+
+**A persistent feudal world that simulates millions of entities believably, where every fief, contract, and battle has weight because it persists — and where being offline doesn't mean being absent.**
+
+If everything else fails, this must work: the simulation must scale, persistence must hold, and a player who logs off must find their world still meaningful when they return.
+
+## Requirements
+
+### Validated
+
+<!-- Shipped and confirmed valuable. -->
+
+(None yet — ship to validate)
+
+### Active
+
+<!-- Current scope. Building toward these. -->
+
+**Foundational technical capability:**
+
+- [ ] Rust ECS server core with SoA memory layout and archetype-based storage (no GC)
+- [ ] Azgaar Fantasy Map Generator import pipeline: JSON (entities/factions) + heightmap PNG (terrain) + GeoJSON (cells/rivers) + SVG (borders) — using existing "Eryndor" exports as test data
+- [ ] Spatial partitioning subsystem (flat grid + quadtree + dynamic Voronoi for load balancing)
+- [ ] PostgreSQL (cold state) + Redis (hot state) persistence with distributed locks
+- [ ] Deterministic lockstep network protocol with lockless SPMC queues
+- [ ] ECW (Entity-Component-Worker) distributed cluster topology with adaptive Voronoi load balancing
+
+**Client & rendering:**
+
+- [ ] Godot 4.5 or Unity URP client with top-down 2D minimalist token/chit aesthetic
+- [ ] Shader-stamped dynamic heraldry on NPC tokens (grayscale mask + RGB enamels)
+- [ ] 2D normal maps for dynamic torch/fire/lighting on flat sprites
+- [ ] Postprocess VFX shaders (Perlin-noise weather, magic distortion, bloom)
+- [ ] Zoom-triggered sprite desfragmentation: Legion sprite ↔ individual soldier tactical sub-map
+
+**Gameplay systems:**
+
+- [ ] Fief construction layer (Age of Empires-style grid placement of buildings)
+- [ ] Streaming logistics economy (Foxhole-style — no instant resource conversion; physical carts)
+- [ ] RimWorld-style priority matrix for NPC peasant task automation (Agriculture/Construction/Transport/etc.)
+- [ ] Mount & Blade-style organic troop recruitment + veteran progression
+- [ ] Hybrid combat system: macro abstract numeric resolution → micro tactical sub-map with tick-based initiative and blind tactical resource allocation
+- [ ] Influence-map territorial sovereignty (radial decay from castles/towers/armies, net allied-vs-enemy at each cell)
+- [ ] D&D/Pathfinder-style character stat sheets (STR/DEX/CON/INT/WIS/CHA) as SoA components
+- [ ] Data-driven modifier system (ADD/MUL/EXP) for stat alterations
+- [ ] 3-trait personality system → 7-axis behavioral matrix (CK3-inspired)
+- [ ] Markovian per-culture name generator (Nordic/Celtic/Germanic phonetic dictionaries)
+- [ ] UUID-decoupled identity (visible name vs network ID — no name collisions)
+- [ ] Heraldry-as-nobility-privilege: commoners gray, knight-rank unlocks dynastic surname + heraldry designer
+- [ ] Asymmetric mortality: PK (tactical incapacitation + Home Anchor respawn + NLR amnesia) vs CK (permanent death, dynastic reincarnation via heir)
+- [ ] Status-multiplier life-pool decay to force noble dynastic rotation
+- [ ] Vassalage feudal contracts: troop levies, taxes, council rights, religion protection, mint rights, tyranny meter
+- [ ] Low-fantasy ritual magic system: Soul Corruption cost, real sacrifices, Backlash on interruption (no combat fireballs — utility/weather/structural only)
+- [ ] Home Anchoring async offline play: invulnerability + AI-driven offline roles (shopkeeper, garrison commander, quest-giver, mercenary)
+- [ ] Asymmetric non-lord roles: Adventurers/Mercenaries (renown), Artisans/Traders (workshop rentals), Soldiers of the Line (sworn service)
+- [ ] DM/GM mode: resource-gated "Destiny Points" for elected community moderators — quest injection, environmental events, NPC horde coordination
+
+### Out of Scope
+
+<!-- Explicit boundaries. Includes reasoning to prevent re-adding. -->
+
+- **3D rendering / hyperrealistic graphics** — Minimalist 2D token aesthetic is a deliberate scaling strategy. Reduces GPU draw calls and frees CPU for simulation.
+- **Real-time chat / voice** — Out of phase 1-6 scope. Chat bubbles + regional text only.
+- **Mobile clients** — Desktop-first. Mobile may revisit post-launch.
+- **OOP class hierarchies on the server** — Explicitly forbidden. ECS + SoA + Rust borrow checker is the only viable path for millions-of-entities scale.
+- **Continuous position replication** — Forbidden. Deterministic lockstep only — transmits logical actions, not absolute coordinates.
+- **High-fantasy combat magic (fireballs, lightning bolts)** — Magic is ritualistic, slow, costly. No mages on the battlefield.
+- **Instant resource conversion** — Foxhole-style streaming economy mandatory. No magic instant unit production.
+- **Free-form heraldry for commoners** — Heraldry is a knighthood privilege.
+- **Unconstrained PvP for offline players** — Home Anchoring + invulnerability is non-negotiable. Anti-griefing is core to retention.
+- **Single-server scaling without ECW workers** — Cannot host millions of entities on a single node. Distributed worker cluster mandatory.
+- **Static zone-boundary servers** — Seamless dynamic Voronoi partitioning required to prevent edge-overload at faction borders.
+
+## Context
+
+**Project provenance:** Conceptual design document authored in Spanish ("Diseño de MMO Estratégico Masivo.docx"), translated/extracted to English at `Planning/design.md`. All future artifacts in English for token efficiency.
+
+**Existing assets:**
+
+- `Logo/LOGOTEXT.png`, `Logo/LOGONOTEXT.png` — branding ready
+- `Mapa/Eryndor 2026-05-27-16-30.map` — Azgaar source file (editable in-tool)
+- `Mapa/Eryndor 2026-05-27-16-31.png` — heightmap PNG export
+- `Mapa/Eryndor Cells 2026-05-27-16-31.geojson` — cells geojson
+- `Mapa/Eryndor Full 2026-05-27-16-31.json` — full world JSON
+- `Mapa/Eryndor Rivers 2026-05-27-16-31.geojson` — rivers geojson
+- `Planning/design.md` — full design doc (13 sections, 372 lines)
+- `Planning/Diseño de MMO Estratégico Masivo.docx` — original Spanish source
+
+**Map pipeline math:** Azgaar burg coordinates normalize to deterministic [0,1] space via `x_rel = x_burg / graphWidth`, `y_rel = y_burg / graphHeight` — letting the server ingest the JSON on first boot and instantiate ECS entities (castles, NPC garrisons, exploitable resources, political borders).
+
+**Audience:** Adult strategy/simulation players who appreciate async play — Foxhole, EVE Online, Crusader Kings 3, Mount & Blade veterans. Low APM tolerance; depth over reflexes.
+
+**Inspirations:** Crusader Kings 3, Age of Empires, Foxhole, Mount & Blade, RimWorld, Godherja (low-fantasy magic tone), Dwarf Fortress (entity simulation density), EVE Online (persistent geopolitics).
+
+## Constraints
+
+- **Tech stack — server**: Rust with reactive microservices, thread-isolated network + physics simulation — chosen for memory safety without GC, borrow-checker-enforced parallelism, zero runtime sync overhead.
+- **Tech stack — client**: Godot 4.5 or Unity URP — native shader support and GPU instancing, SVG parser (Godot native curves / Unity Vector Graphics package).
+- **Tech stack — persistence**: PostgreSQL (cold accounts/inventories) + Redis (hot live simulation state) + distributed blob storage with locks (transactional world consistency).
+- **Tech stack — networking**: Lockstep deterministic protocol with lockless SPMC queues — minimum bandwidth, maximum scale.
+- **Map authoring**: Azgaar Fantasy Map Generator is the single source of truth for world geometry, biomes, politics, and culture.
+- **Scale target**: Millions of active entities simultaneously simulated server-side. Non-negotiable.
+- **Style**: All planning and code artifacts in English (token efficiency, broad collaborator pool).
+- **Team size**: Solo/small (inferred). Roadmap phases must be sliceable as vertical MVPs where possible; Phase 1 is technical proof-of-concept only — no gameplay promised until ECS + import pipeline + scale benchmark validate the foundation.
+- **Performance**: Minimum 50v50 micro-tactical sub-map at fluid framerate on average hardware; 500v500 stress-test target; zero perceptible cache miss penalty at macro scale.
+- **Determinism**: Network simulation must be deterministic — lockstep, no float drift in critical paths.
+- **Anti-griefing**: Home Anchoring invulnerability is a hard constraint. Adult-audience retention depends on it.
+
+## Key Decisions
+
+| Decision | Rationale | Outcome |
+|----------|-----------|---------|
+| Rust + SoA ECS on the server | Only viable path for millions-of-entities scale; borrow checker enables parallelism without locks | — Pending |
+| ECW distributed worker topology | Single-server cannot host scale target; dynamic Voronoi load balancing handles density spikes at faction borders | — Pending |
+| Azgaar FMG as world source of truth | Three-layer export (JSON/heightmap PNG/SVG) cleanly separates semantic, physical, aesthetic concerns | — Pending |
+| Top-down 2D minimalist token aesthetic | Reduces GPU draw calls, frees CPU for simulation; shader-stamped heraldry adds depth without geometry cost | — Pending |
+| Deterministic lockstep networking | Required to sustain millions of entities at acceptable bandwidth; no continuous position replication | — Pending |
+| Home Anchoring invulnerability | Non-negotiable for adult-audience retention; offline characters as AI NPCs sustains living world | — Pending |
+| Asymmetric mortality (PK ≠ CK) | Tactical defeat is recoverable; permanent death triggers dynastic transition, not account loss | — Pending |
+| Heraldry as knighthood privilege | Visual progression signal; prevents commoner-tier visual clutter at macro zoom | — Pending |
+| Markovian culture-based name generator | Avoids "XxX_destroyer" anachronisms; UUID decoupling avoids the "name taken" friction | — Pending |
+| Coarse-granularity 6-phase roadmap | Matches the design doc's natural progression: ECS core → network → tactics → territory → contracts → massification | — Pending |
+| Quality model profile (Opus) | Ambitious distributed-systems architecture warrants deeper research per phase | — Pending |
+| All artifacts in English | Token efficiency, broader collaborator/contributor pool | ✓ Good |
+
+## Evolution
+
+This document evolves at phase transitions and milestone boundaries.
+
+**After each phase transition** (via `/gsd-transition`):
+1. Requirements invalidated? → Move to Out of Scope with reason
+2. Requirements validated? → Move to Validated with phase reference
+3. New requirements emerged? → Add to Active
+4. Decisions to log? → Add to Key Decisions
+5. "What This Is" still accurate? → Update if drifted
+
+**After each milestone** (via `/gsd-complete-milestone`):
+1. Full review of all sections
+2. Core Value check — still the right priority?
+3. Audit Out of Scope — reasons still valid?
+4. Update Context with current state
+
+---
+*Last updated: 2026-05-27 after initialization*
