@@ -75,5 +75,5 @@ Items acknowledged and carried forward from previous milestone close:
 ## Session Continuity
 
 Last session: 2026-05-27
-Stopped at: Roadmap + State initialized; ready for `/gsd-plan-phase 1`.
-Resume file: None
+Stopped at: Phase 1 context gathered (Azgaar first-boot scope discussion complete).
+Resume file: .planning/phases/01-ecs-core-determinism-discipline/01-CONTEXT.md
