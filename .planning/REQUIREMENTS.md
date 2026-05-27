@@ -201,17 +201,135 @@ Explicitly excluded. Documented to prevent scope creep.
 
 ## Traceability
 
-Empty initially — populated by the roadmapper when ROADMAP.md is generated. Each v1 requirement maps to exactly one phase.
+Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2026-05-27.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| (filled by roadmapper) | | |
+| INFRA-01 | Phase 1 | Pending |
+| INFRA-02 | Phase 1 | Pending |
+| INFRA-03 | Phase 1 | Pending |
+| INFRA-04 | Phase 1 | Pending |
+| INFRA-05 | Phase 3 | Pending |
+| INFRA-06 | Phase 2 | Pending |
+| INFRA-07 | Phase 1 | Pending |
+| INFRA-08 | Phase 1 | Pending |
+| INFRA-09 | Phase 7 | Pending |
+| INFRA-10 | Phase 7 | Pending |
+| INFRA-11 | Phase 3 | Pending |
+| INFRA-12 | Phase 7 | Pending |
+| WORLD-01 | Phase 1 | Pending |
+| WORLD-02 | Phase 1 | Pending |
+| WORLD-03 | Phase 1 | Pending |
+| WORLD-04 | Phase 1 | Pending |
+| WORLD-05 | Phase 1 | Pending |
+| WORLD-06 | Phase 1 | Pending |
+| WORLD-07 | Phase 1 | Pending |
+| WORLD-08 | Phase 1 | Pending |
+| WORLD-09 | Phase 1 | Pending |
+| WORLD-10 | Phase 3 | Pending |
+| WORLD-11 | Phase 3 | Pending |
+| WORLD-12 | Phase 3 | Pending |
+| WORLD-13 | Phase 3 | Pending |
+| WORLD-14 | Phase 3 | Pending |
+| WORLD-15 | Phase 3 | Pending |
+| CLIENT-01 | Phase 2 | Pending |
+| CLIENT-02 | Phase 2 | Pending |
+| CLIENT-03 | Phase 4 | Pending |
+| CLIENT-04 | Phase 4 | Pending |
+| CLIENT-05 | Phase 4 | Pending |
+| CLIENT-06 | Phase 3 | Pending |
+| CLIENT-07 | Phase 4 | Pending |
+| CLIENT-08 | Phase 4 | Pending |
+| CLIENT-09 | Phase 2 | Pending |
+| CLIENT-10 | Phase 6 | Pending |
+| COMBAT-01 | Phase 4 | Pending |
+| COMBAT-02 | Phase 4 | Pending |
+| COMBAT-03 | Phase 4 | Pending |
+| COMBAT-04 | Phase 4 | Pending |
+| COMBAT-05 | Phase 4 | Pending |
+| COMBAT-06 | Phase 4 | Pending |
+| COMBAT-07 | Phase 4 | Pending |
+| LOGI-01 | Phase 5 | Pending |
+| LOGI-02 | Phase 5 | Pending |
+| LOGI-03 | Phase 5 | Pending |
+| LOGI-04 | Phase 5 | Pending |
+| LOGI-05 | Phase 5 | Pending |
+| LOGI-06 | Phase 5 | Pending |
+| POL-01 | Phase 5 | Pending |
+| POL-02 | Phase 5 | Pending |
+| POL-03 | Phase 6 | Pending |
+| POL-04 | Phase 6 | Pending |
+| POL-05 | Phase 6 | Pending |
+| POL-06 | Phase 6 | Pending |
+| POL-07 | Phase 6 | Pending |
+| CHAR-01 | Phase 1 | Pending |
+| CHAR-02 | Phase 1 | Pending |
+| CHAR-03 | Phase 1 | Pending |
+| CHAR-04 | Phase 4 | Pending |
+| CHAR-05 | Phase 4 | Pending |
+| CHAR-06 | Phase 6 | Pending |
+| CHAR-07 | Phase 6 | Pending |
+| CHAR-08 | Phase 1 | Pending |
+| CHAR-09 | Phase 1 | Pending |
+| CHAR-10 | Phase 1 | Pending |
+| HER-01 | Phase 5 | Pending |
+| HER-02 | Phase 6 | Pending |
+| HER-03 | Phase 6 | Pending |
+| HER-04 | Phase 6 | Pending |
+| HER-05 | Phase 6 | Pending |
+| LIFE-01 | Phase 6 | Pending |
+| LIFE-02 | Phase 6 | Pending |
+| LIFE-03 | Phase 6 | Pending |
+| LIFE-04 | Phase 6 | Pending |
+| LIFE-05 | Phase 6 | Pending |
+| LIFE-06 | Phase 6 | Pending |
+| LIFE-07 | Phase 6 | Pending |
+| LIFE-08 | Phase 2 | Pending |
+| LIFE-09 | Phase 6 | Pending |
+| ASYNC-01 | Phase 6 | Pending |
+| ASYNC-02 | Phase 6 | Pending |
+| ASYNC-03 | Phase 6 | Pending |
+| ASYNC-04 | Phase 6 | Pending |
+| ASYNC-05 | Phase 6 | Pending |
+| ROLE-01 | Phase 6 | Pending |
+| ROLE-02 | Phase 6 | Pending |
+| ROLE-03 | Phase 6 | Pending |
+| MAG-01 | Phase 6 | Pending |
+| MAG-02 | Phase 6 | Pending |
+| MAG-03 | Phase 6 | Pending |
+| MAG-04 | Phase 6 | Pending |
+| MAG-05 | Phase 6 | Pending |
+| MAG-06 | Phase 6 | Pending |
+| MAG-07 | Phase 6 | Pending |
+| MAG-08 | Phase 6 | Pending |
+| DM-01 | Phase 6 | Pending |
+| DM-02 | Phase 6 | Pending |
+| DM-03 | Phase 6 | Pending |
+| DM-04 | Phase 6 | Pending |
+| DM-05 | Phase 6 | Pending |
+| OPS-01 | Phase 7 | Pending |
+| OPS-02 | Phase 1 | Pending |
+| OPS-03 | Phase 2 | Pending |
+| OPS-04 | Phase 6 | Pending |
 
-**Coverage (initial):**
-- v1 requirements: 79 total
-- Mapped to phases: 0
-- Unmapped: 79 ⚠️ (resolved by roadmapper)
+**Coverage:**
+- v1 requirements: 106 total
+- Mapped to phases: 106
+- Unmapped: 0 ✓
+
+**Per-phase requirement counts:**
+
+| Phase | Count |
+|-------|-------|
+| Phase 1: ECS Core + Determinism Discipline | 22 |
+| Phase 2: Network + Lockstep + Client Bootstrap | 6 |
+| Phase 3: Open-World Streaming Infrastructure | 9 |
+| Phase 4: Tactical Scale (Macro↔Micro Combat Wedge) | 14 |
+| Phase 5: Territorial Sovereignty + Fief Economy | 9 |
+| Phase 6: Geopolitical Contracts + Async + Magic + DM | 42 |
+| Phase 7: Massification + Launch Polish | 4 |
+| **Total** | **106** |
 
 ---
 *Requirements defined: 2026-05-27*
-*Last updated: 2026-05-27 after initial definition*
+*Last updated: 2026-05-27 after roadmap traceability mapping*
