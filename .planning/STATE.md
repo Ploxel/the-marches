@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-28T08:00:00.000Z"
-last_activity: 2026-05-28 -- Phase 01 Plan 01 completed (Cargo Workspace Scaffold)
+last_updated: "2026-05-28T10:00:00.000Z"
+last_activity: 2026-05-28 -- Phase 01 Plan 02 completed (ECS World + 20Hz Tick Loop)
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 7
-  completed_plans: 1
-  percent: 14
+  completed_plans: 2
+  percent: 29
 ---
 
 # Project State
@@ -25,25 +25,25 @@ See: .planning/PROJECT.md (updated 2026-05-27)
 ## Current Position
 
 Phase: 01 (ecs-core-determinism-discipline) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Executing Phase 01
-Last activity: 2026-05-28 -- Plan 01 complete (workspace scaffold, shared-types, server-sim skeleton, persistence stubs)
+Last activity: 2026-05-28 -- Plan 02 complete (ECS World bootstrap, 20Hz tick loop, world_hash, observability wiring)
 
-Progress: [█░░░░░░░░░] 14%
+Progress: [██░░░░░░░░] 29%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 1
-- Average duration: ~5 min
-- Total execution time: ~5 min
+- Total plans completed: 2
+- Average duration: ~15 min
+- Total execution time: ~30 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. ECS Core + Determinism Discipline | 1 | ~5 min | ~5 min |
+| 1. ECS Core + Determinism Discipline | 2 | ~30 min | ~15 min |
 | 2. Network + Lockstep + Client Bootstrap | 0 | — | — |
 | 3. Open-World Streaming Infrastructure | 0 | — | — |
 | 4. Tactical Scale | 0 | — | — |
@@ -73,6 +73,10 @@ Recent decisions affecting current work:
 - Per-crate lint attributes preferred over global RUSTFLAGS (.cargo/config.toml is documentation-only).
 - rand_chacha 0.3 is a deliberate older pin (compatible with rand 0.8 ecosystem).
 - usvg intentionally absent from server-sim — SVG is client-only per D-04.
+- Sparse-set API in flecs_ecs 0.2.2 resolved: #[flecs(traits(Sparse))] IS available but bool fields in stable components used instead (Pitfall 3 / T-02-03 — prevents archetype migration storms).
+- ECS component types defined in server-sim/src/ecs_components.rs (not shared-types) to keep flecs_ecs dep isolated.
+- world_hash() uses hand-rolled FNV-1a DetHasher (not DefaultHasher which is seeded randomly) for reproducible deterministic fingerprints.
+- entity_count metric in tick.rs is 0 placeholder until import pipeline is wired in plan 03/07.
 
 ### Pending Todos
 
@@ -100,5 +104,5 @@ Items acknowledged and carried forward from previous milestone close:
 ## Session Continuity
 
 Last session: 2026-05-28
-Stopped at: Phase 01 Plan 01 complete — workspace scaffold, shared-types crate, server-sim skeleton, persistence stubs. Cargo check could not run (Rust not installed in environment).
-Resume file: .planning/phases/01-ecs-core-determinism-discipline/01-02-PLAN.md
+Stopped at: Phase 01 Plan 02 complete — ECS World bootstrap, 20 Hz tick loop, world_hash(), observability wiring. All 9 sim:: tests pass.
+Resume file: .planning/phases/01-ecs-core-determinism-discipline/01-03-PLAN.md
