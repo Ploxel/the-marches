@@ -1,1 +1,4 @@
-// stub — populated in plan 03 (ECS world bootstrap + tick loop)
+//! Simulation kernel — tick loop, determinism primitives.
+
+pub mod determinism;
+pub mod tick;

@@ -14,6 +14,7 @@
 #![deny(clippy::float_arithmetic)]
 #![deny(unsafe_code)]
 
+pub mod ecs_components;
 pub mod import;
 pub mod spatial;
 pub mod sim;
