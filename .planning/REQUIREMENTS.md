@@ -11,8 +11,8 @@ Requirements for the initial playable/persistent milestone. Each maps to roadmap
 
 Server core, ECS, networking, persistence.
 
-- [ ] **INFRA-01**: Rust server with `flecs_ecs` archetype ECS, SoA component layout, no garbage collector
-- [ ] **INFRA-02**: `tokio` async runtime as the standard for I/O, network, and persistence calls
+- [x] **INFRA-01**: Rust server with `flecs_ecs` archetype ECS, SoA component layout, no garbage collector
+- [x] **INFRA-02**: `tokio` async runtime as the standard for I/O, network, and persistence calls
 - [ ] **INFRA-03**: PostgreSQL 17 + `sqlx` 0.8 for cold persistence (accounts, inventories, character archive, dynastic history)
 - [ ] **INFRA-04**: Redis 7.x via `fred` 10.x for hot persistence (live simulation state, AoI caches)
 - [ ] **INFRA-05**: Distributed-lock layer (Redis-based) for transactional consistency across worker handovers
@@ -34,9 +34,9 @@ Map ingestion, topology, spatial indexing, streaming.
 - [ ] **WORLD-04**: Biome PNG ingestion → tactical-cell tile-type assignment
 - [ ] **WORLD-05**: GeoJSON ingestion for cells and rivers (collision meshes for navigation)
 - [ ] **WORLD-06**: SVG ingestion via `usvg` → vector borders for parchment-style Macro zoom
-- [ ] **WORLD-07**: Adaptive irregular-polygon (Voronoi) world topology — cells inherited from Azgaar
-- [ ] **WORLD-08**: Dual-state cells — Macro metadata (id, owner, resource, value) + Micro 1:1 (geometry, colliders, active entities)
-- [ ] **WORLD-09**: R-Tree spatial index over cell centroids for fast geospatial queries
+- [x] **WORLD-07**: Adaptive irregular-polygon (Voronoi) world topology — cells inherited from Azgaar
+- [x] **WORLD-08**: Dual-state cells — Macro metadata (id, owner, resource, value) + Micro 1:1 (geometry, colliders, active entities)
+- [x] **WORLD-09**: R-Tree spatial index over cell centroids for fast geospatial queries
 - [ ] **WORLD-10**: Hybrid spatial system — R-Tree + flecs archetype queries + flat-grid AoI hash documented and benchmarked
 - [ ] **WORLD-11**: Dynamic Voronoi mutability — player conquest/settlement can redraw borders without rebuilding the index
 - [ ] **WORLD-12**: `RegionManifest` async streaming protocol — zoom triggers manifest request, not full-world load
@@ -88,9 +88,9 @@ Map ingestion, topology, spatial indexing, streaming.
 
 ### Characters & Stats (CHAR)
 
-- [ ] **CHAR-01**: D&D/Pathfinder-style stat sheet (STR, DEX, CON, INT, WIS, CHA) as SoA ECS components
-- [ ] **CHAR-02**: Data-driven modifier system — `(target, operator, value)` triples with ADD → MUL → EXP application order
-- [ ] **CHAR-03**: Derived attributes (HP max, carry capacity, initiative ticks, supply limit) computed from primary stats — no circular derivations
+- [x] **CHAR-01**: D&D/Pathfinder-style stat sheet (STR, DEX, CON, INT, WIS, CHA) as SoA ECS components
+- [x] **CHAR-02**: Data-driven modifier system — `(target, operator, value)` triples with ADD → MUL → EXP application order
+- [x] **CHAR-03**: Derived attributes (HP max, carry capacity, initiative ticks, supply limit) computed from primary stats — no circular derivations
 - [ ] **CHAR-04**: Skill progression by use (Sword, Bow, Smithing, Trade, Logistics) — primary stats modulate XP multiplier
 - [ ] **CHAR-05**: Class as initial archetype template, not rigid container — switchable via veterancy
 - [ ] **CHAR-06**: 3-trait personality system (Ambitious, Honest, Vengeful, Reckless, etc.) → 7-axis behavioral matrix
@@ -155,7 +155,7 @@ Map ingestion, topology, spatial indexing, streaming.
 ### Operations (OPS)
 
 - [ ] **OPS-01**: Worker autoscaling — workers spin up/down based on cell-density load
-- [ ] **OPS-02**: Observability — per-worker tick budget, AoI cache hit rate, handover latency
+- [x] **OPS-02**: Observability — per-worker tick budget, AoI cache hit rate, handover latency
 - [ ] **OPS-03**: Deterministic replay — record-and-replay of tactical battles for bug repro and adjudication
 - [ ] **OPS-04**: Async campaign queues — players schedule build orders / marches days in advance for adult-audience compatibility
 
@@ -205,8 +205,8 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| INFRA-01 | Phase 1 | Pending |
-| INFRA-02 | Phase 1 | Pending |
+| INFRA-01 | Phase 1 | Complete |
+| INFRA-02 | Phase 1 | Complete |
 | INFRA-03 | Phase 1 | Pending |
 | INFRA-04 | Phase 1 | Pending |
 | INFRA-05 | Phase 3 | Pending |
@@ -223,9 +223,9 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | WORLD-04 | Phase 1 | Pending |
 | WORLD-05 | Phase 1 | Pending |
 | WORLD-06 | Phase 1 | Pending |
-| WORLD-07 | Phase 1 | Pending |
-| WORLD-08 | Phase 1 | Pending |
-| WORLD-09 | Phase 1 | Pending |
+| WORLD-07 | Phase 1 | Complete |
+| WORLD-08 | Phase 1 | Complete |
+| WORLD-09 | Phase 1 | Complete |
 | WORLD-10 | Phase 3 | Pending |
 | WORLD-11 | Phase 3 | Pending |
 | WORLD-12 | Phase 3 | Pending |
@@ -262,9 +262,9 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | POL-05 | Phase 6 | Pending |
 | POL-06 | Phase 6 | Pending |
 | POL-07 | Phase 6 | Pending |
-| CHAR-01 | Phase 1 | Pending |
-| CHAR-02 | Phase 1 | Pending |
-| CHAR-03 | Phase 1 | Pending |
+| CHAR-01 | Phase 1 | Complete |
+| CHAR-02 | Phase 1 | Complete |
+| CHAR-03 | Phase 1 | Complete |
 | CHAR-04 | Phase 4 | Pending |
 | CHAR-05 | Phase 4 | Pending |
 | CHAR-06 | Phase 6 | Pending |
@@ -308,7 +308,7 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | DM-04 | Phase 6 | Pending |
 | DM-05 | Phase 6 | Pending |
 | OPS-01 | Phase 7 | Pending |
-| OPS-02 | Phase 1 | Pending |
+| OPS-02 | Phase 1 | Complete |
 | OPS-03 | Phase 2 | Pending |
 | OPS-04 | Phase 6 | Pending |
 

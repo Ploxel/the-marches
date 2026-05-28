@@ -52,7 +52,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   4. Spatial queries — R-Tree by bounding box, flat-grid hash by AOI radius, k-d tree by static-point neighbor — all return identical results to a brute-force reference on the loaded Eryndor map.
   5. Character stat sheets (STR/DEX/CON/INT/WIS/CHA) compute derived attributes (HP, carry, initiative, supply) via the ADD→MUL→EXP modifier pipeline with no circular dependencies, and the Markovian name generator produces 10k unique culture-appropriate names with UUID decoupling.
 
-**Plans:** 7 plansPlans:
+**Plans:** 4/7 plans executed
 **Wave 1**
 
 - [x] 01-01-PLAN.md — Cargo workspace scaffold + shared-types crate + package legitimacy checkpoint (2026-05-28)
@@ -73,7 +73,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 01-07-PLAN.md — 1M entity benchmark + world hash (10k ticks) + full boot sequence + hardware baseline
+- [x] 01-07-PLAN.md — 1M entity benchmark + world hash (10k ticks) + full boot sequence + hardware baseline
 
 **Notes:**
 
@@ -225,7 +225,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. ECS Core + Determinism Discipline | 1/7 | In progress | Plan 01: 2026-05-28 |
+| 1. ECS Core + Determinism Discipline | 4/7 | In Progress|  |
 | 2. Network + Lockstep + Client Bootstrap | 0/TBD | Not started | - |
 | 3. Open-World Streaming Infrastructure | 0/TBD | Not started | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
