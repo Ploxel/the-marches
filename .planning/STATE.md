@@ -73,7 +73,10 @@ Recent decisions affecting current work:
 
 [From .planning/todos/pending/ — ideas captured during sessions]
 
-None yet.
+- **Dynamic map updates (2 paths):** (1) re-export from Azgaar → re-import into running game; (2) in-app admin mode to edit world at macro scale. Admin-mode editing → fits P6 (DM/GM gated API). Re-import + re-runnable importer → DEFERRED (decided 2026-05-28: keep P1 importer one-shot for now).
+- **Azgaar as OPTIONAL/swappable map source (design intent, deferred):** Long-term, Azgaar should be one map source among possibly others — not a hardwired dependency. The world model should stay decoupled from Azgaar specifics so the entire map layout can be changed/replaced in future versions. NOTE: P1 plan 01-03 already parses into a source-agnostic `ParsedWorld` intermediate struct (then 01-04 seeds ECS from it) — that intermediate is the natural seam for plugging in alternate map sources later. Softens CLAUDE.md's "Azgaar is the single source of truth" → "Azgaar is the current/default source." Revisit when alternate-source or admin-edit features are actually built (P3/P6).
+- **Two game modes confirmed:** Strategy (macro chit/token layer) + RPG (micro tactical cell). Already the Macro↔Micro zoom spine in ROADMAP.
+- **Minimalist visuals (scope guardrail):** dots/tokens at macro, small character portrait in a character tab — NO big sprites. Reinforces locked 2D token/chit aesthetic; deliberate counter to pitfall #1 (scope creep) and #24 (minimalism-reads-cheap). Applies to client phases P2 (bootstrap) and P4 (tactical).
 
 ### Blockers/Concerns
 
