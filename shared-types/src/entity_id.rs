@@ -1,0 +1,125 @@
+//! Entity-ID token schema (D-09) — frozen in Plan 01.
+//!
+//! Layout: [shard_id: bits 63-48][generation: bits 47-32][seq: bits 31-0]
+//!
+//! - shard_id: u16  — identifies the ECW worker shard (0 for P1 single-node)
+//! - generation: u16 — entity generation counter (allows reuse of seq slots)
+//! - seq: u32 — monotonic per-shard sequence number
+//!
+//! This schema is frozen here and used by all subsequent plans. Do not change
+//! the bit layout without a migration plan — it is embedded in network protocol
+//! frames and persistence records.
+
+use std::collections::BTreeMap;
+
+/// Packed u64 entity identifier with embedded shard, generation, and sequence.
+///
+/// See module-level docs for the bit layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+pub struct EntityId(pub u64);
+
+impl EntityId {
+    /// Pack a new EntityId from its three components.
+    pub fn new(shard_id: u16, generation: u16, seq: u32) -> Self {
+        let packed = ((shard_id as u64) << 48)
+            | ((generation as u64) << 32)
+            | (seq as u64);
+        EntityId(packed)
+    }
+
+    /// Extract the shard_id (bits 63-48).
+    pub fn shard_id(self) -> u16 {
+        (self.0 >> 48) as u16
+    }
+
+    /// Extract the generation counter (bits 47-32).
+    pub fn generation(self) -> u16 {
+        ((self.0 >> 32) & 0xFFFF) as u16
+    }
+
+    /// Extract the monotonic sequence number (bits 31-0).
+    pub fn seq(self) -> u32 {
+        (self.0 & 0xFFFF_FFFF) as u32
+    }
+}
+
+/// Entity type classification used as BTreeMap key for monotonic sequence counters.
+///
+/// Each EntityKind has its own counter, preventing cross-kind ID collisions and
+/// enabling deterministic ordering (BTreeMap) per D-07.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+pub enum EntityKind {
+    Cell,
+    Burg,
+    Faction,
+    Province,
+    River,
+    TradeRoute,
+    Garrison,
+}
+
+/// Monotonic entity sequence counter per kind, using BTreeMap for determinism (D-07).
+///
+/// Panics on u32::MAX overflow with an explicit message to prevent silent wraparound
+/// that would create duplicate EntityId tokens (T-01-02 mitigation).
+#[derive(Debug, Default)]
+pub struct EntityCounter {
+    counters: BTreeMap<EntityKind, u32>,
+}
+
+impl EntityCounter {
+    /// Create a new counter with all kinds at zero.
+    pub fn new() -> Self {
+        Self {
+            counters: BTreeMap::new(),
+        }
+    }
+
+    /// Return the next sequence number for the given kind and advance the counter.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the counter for `kind` has reached `u32::MAX`, which would cause
+    /// wraparound and duplicate EntityId tokens.
+    pub fn next(&mut self, kind: EntityKind) -> u32 {
+        let counter = self.counters.entry(kind).or_insert(0);
+        if *counter == u32::MAX {
+            panic!(
+                "EntityId seq counter overflow — shard 0 exhausted for kind {:?}",
+                kind
+            );
+        }
+        let seq = *counter;
+        *counter += 1;
+        seq
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_pack_unpack() {
+        let id = EntityId::new(0, 0, 42);
+        assert_eq!(id.shard_id(), 0);
+        assert_eq!(id.generation(), 0);
+        assert_eq!(id.seq(), 42);
+    }
+
+    #[test]
+    fn bit_layout_all_fields() {
+        let id = EntityId::new(1, 2, 3);
+        assert_eq!(id.shard_id(), 1);
+        assert_eq!(id.generation(), 2);
+        assert_eq!(id.seq(), 3);
+    }
+
+    #[test]
+    fn counter_monotonic() {
+        let mut c = EntityCounter::new();
+        assert_eq!(c.next(EntityKind::Burg), 0);
+        assert_eq!(c.next(EntityKind::Burg), 1);
+        assert_eq!(c.next(EntityKind::Cell), 0); // independent counter per kind
+    }
+}

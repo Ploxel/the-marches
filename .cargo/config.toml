@@ -1,0 +1,14 @@
+# Cargo workspace-level configuration for The Marches.
+#
+# Per-crate lint enforcement (deny(unsafe_code), deny(clippy::float_arithmetic), etc.)
+# lives in each crate's src/lib.rs — NOT in rustflags here.
+# This avoids cross-compilation breakage from global RUSTFLAGS.
+#
+# See:
+# - shared-types/src/lib.rs:   #![deny(unsafe_code)]
+# - server-sim/src/lib.rs:     #![deny(unsafe_code)]
+#                               #![deny(clippy::float_arithmetic)]
+
+[build]
+# No global rustflags — per-crate lint attributes are preferred.
+# Add crate-specific config below if needed (e.g. target-specific linkers).
