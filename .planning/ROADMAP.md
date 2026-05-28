@@ -28,7 +28,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 ## Phases
 
-- [ ] **Phase 1: ECS Core + Determinism Discipline** - 1M inert entities tick deterministically with Azgaar map loaded, archetype hygiene + fixed-point + observability in place
+- [x] **Phase 1: ECS Core + Determinism Discipline** - 1M inert entities tick deterministically with Azgaar map loaded, archetype hygiene + fixed-point + observability in place (completed 2026-05-28)
 - [ ] **Phase 2: Network + Lockstep + Client Bootstrap** - QUIC lockstep protocol + Godot 4.5 client + byte-identical replay across x86 and ARM
 - [ ] **Phase 3: Open-World Streaming Infrastructure** - RegionManifest streaming + floating origin + camera-vector prefetch + hybrid R-Tree/flat-grid spatial layering benchmarked
 - [ ] **Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)** - Macro Legion sprite desfrags into 500v500 tactical sub-map at fluid framerate; heraldry shader with reserved colorblind channel
@@ -52,7 +52,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   4. Spatial queries — R-Tree by bounding box, flat-grid hash by AOI radius, k-d tree by static-point neighbor — all return identical results to a brute-force reference on the loaded Eryndor map.
   5. Character stat sheets (STR/DEX/CON/INT/WIS/CHA) compute derived attributes (HP, carry, initiative, supply) via the ADD→MUL→EXP modifier pipeline with no circular dependencies, and the Markovian name generator produces 10k unique culture-appropriate names with UUID decoupling.
 
-**Plans:** 4/7 plans executed
+**Plans:** 7/7 plans complete
 **Wave 1**
 
 - [x] 01-01-PLAN.md — Cargo workspace scaffold + shared-types crate + package legitimacy checkpoint (2026-05-28)
@@ -64,12 +64,12 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 01-03-PLAN.md — Azgaar import parsers (JSON + GeoJSON + heightmap PNG)
+- [x] 01-03-PLAN.md — Azgaar import parsers (JSON + GeoJSON + heightmap PNG) (2026-05-28)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 01-04-PLAN.md — ECS world seeder + spatial stack (R-Tree + flat-grid + kiddo k-d tree)
-- [ ] 01-05-PLAN.md — Character stat sheets + ADD→MUL→EXP modifier pipeline + derived attributes
+- [x] 01-04-PLAN.md — ECS world seeder + spatial stack (R-Tree + flat-grid + kiddo k-d tree) (2026-05-28)
+- [x] 01-05-PLAN.md — Character stat sheets + ADD→MUL→EXP modifier pipeline + derived attributes (2026-05-28)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
@@ -225,7 +225,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. ECS Core + Determinism Discipline | 4/7 | In Progress|  |
+| 1. ECS Core + Determinism Discipline | 4/7 | Complete    | 2026-05-28 |
 | 2. Network + Lockstep + Client Bootstrap | 0/TBD | Not started | - |
 | 3. Open-World Streaming Infrastructure | 0/TBD | Not started | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |

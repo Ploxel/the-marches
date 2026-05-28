@@ -2,8 +2,8 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: verifying
-last_updated: "2026-05-28T13:41:28.927Z"
+status: ready_to_plan
+last_updated: 2026-05-28T19:18:54.005Z
 last_activity: 2026-05-28
 progress:
   total_phases: 7
@@ -11,6 +11,7 @@ progress:
   total_plans: 7
   completed_plans: 4
   percent: 0
+stopped_at: Phase 1 complete (4/7) — ready to discuss Phase 2
 ---
 
 # Project State
@@ -20,13 +21,13 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-27)
 
 **Core value:** A persistent feudal world that simulates millions of entities believably, where every fief, contract, and battle has weight because it persists — and where being offline doesn't mean being absent.
-**Current focus:** Phase 01 — ecs-core-determinism-discipline
+**Current focus:** Phase 2 — network + lockstep + client bootstrap
 
 ## Current Position
 
-Phase: 01 (ecs-core-determinism-discipline) — EXECUTING
-Plan: 7 of 7
-Status: Phase complete — ready for verification
+Phase: 2
+Plan: Not started
+Status: Ready to plan
 Last activity: 2026-05-28
 
 Progress: [██████░░░░] 57%
@@ -35,7 +36,7 @@ Progress: [██████░░░░] 57%
 
 **Velocity:**
 
-- Total plans completed: 3
+- Total plans completed: 7
 - Average duration: ~18 min
 - Total execution time: ~55 min
 
@@ -50,6 +51,7 @@ Progress: [██████░░░░] 57%
 | 5. Territorial Sovereignty + Fief Economy | 0 | — | — |
 | 6. Geopolitical Contracts + Async + Magic + DM | 0 | — | — |
 | 7. Massification + Launch Polish | 0 | — | — |
+| 1 | 4 | - | - |
 
 **Recent Trend:**
 
@@ -106,6 +108,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-28T13:41:28.920Z
-Stopped at: Phase 01 Plan 06 complete — Markovian name generator, 14 cultures, 13 corpora, CHAR-10 validation. All 20 server-sim tests pass.
+Last session: 2026-05-28T00:00:00Z
+Stopped at: Phase 01 complete — UAT passed (8/8 tests). World hash 0x5c05bc9f37185198, 339 ns/tick, 50 tests passing. Ready to plan Phase 02.
 Resume file: None

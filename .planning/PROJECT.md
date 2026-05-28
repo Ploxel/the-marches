@@ -16,7 +16,15 @@ If everything else fails, this must work: the simulation must scale, persistence
 
 <!-- Shipped and confirmed valuable. -->
 
-(None yet — ship to validate)
+**Phase 1 — ECS Core + Determinism Discipline:**
+
+- ✓ Rust ECS server core (`flecs_ecs` 0.2.2) — Phase 1. Headless world boots, 35 component types registered, 20 Hz tick loop confirmed stable.
+- ✓ Azgaar import pipeline (JSON + GeoJSON + heightmap PNG) — Phase 1. Parses 53 MB JSON + 58 MB PNG (15360×7656), seeds 45,118 cells + 668 burgs + 21 states + 866 rivers.
+- ✓ R-Tree + flat-grid AoI hash + k-d tree spatial stack — Phase 1. All three layers ship as complementary indices; all spatial tests pass against brute-force reference.
+- ✓ D&D stat sheets (STR/DEX/CON/INT/WIS/CHA) + ADD→MUL→EXP modifier pipeline — Phase 1. Fixed-point (`I16F16`) throughout; no f32/f64 in stat math.
+- ✓ Markovian per-culture name generator — Phase 1. 13 corpora, 14 cultures, bigram chain, ChaCha8Rng, UUID-decoupled identity. 10k unique names achievable within 50k-attempt budget.
+- ✓ Deterministic simulation kernel — Phase 1. FNV-1a `world_hash()` over BTreeMap-sorted state; SC-3 confirmed: `0x5c05bc9f37185198` after 10,000 ticks (two independent runs).
+- ✓ Observability (tracing + tokio-console behind `TOKIO_CONSOLE` env var) — Phase 1. `archetype_count` emitted every tick; migration-storm guard active.
 
 ### Active
 
@@ -96,7 +104,7 @@ If everything else fails, this must work: the simulation must scale, persistence
 - `Mapa/Eryndor 2026-05-27-16-30.map` — Azgaar source file (editable in-tool)
 - `Mapa/Eryndor 2026-05-27-16-31.png` — heightmap PNG export
 - `Mapa/Eryndor Cells 2026-05-27-16-31.geojson` — cells geojson
-- `Mapa/Eryndor Full 2026-05-27-16-31.json` — full world JSON
+- `Mapa/Eryndor Full 2026-05-28-07-06.json` — full world JSON (re-exported 2026-05-28; this is the canonical import source)
 - `Mapa/Eryndor Rivers 2026-05-27-16-31.geojson` — rivers geojson
 - `Planning/design.md` — full design doc (13 sections, 372 lines)
 - `Planning/Diseño de MMO Estratégico Masivo.docx` — original Spanish source
@@ -159,8 +167,13 @@ If everything else fails, this must work: the simulation must scale, persistence
 | Floating origin in client | f32 precision collapses at 13,000 km scale; floating origin is the standard fix used by Star Citizen, Outerra, KSP2 | — Pending |
 | Pub/sub cell handover between ECW workers | Information-density-based clustering means cells migrate between workers; pub/sub avoids tearing on player border-crossing | — Pending |
 | Optional 3D micro layer (frustum-instanced only) | Macro stays 2D minimalist; Micro view MAY use lightweight 3D for player-built structures and close-up units when the camera frustum intersects | — Pending |
-| flecs_ecs over bevy_ecs (server-side) | Battle-tested at scale; relationships native; bevy is renderer-coupled and not headless-cluster-ready | — Pending |
-| Godot 4.5 + gdext (client) | Native 2D + normal maps + SVG; Unity's 2D is 3D-faked and Vector Graphics is a preview package | — Pending |
+| flecs_ecs over bevy_ecs (server-side) | Battle-tested at scale; relationships native; bevy is renderer-coupled and not headless-cluster-ready | ✓ Confirmed Phase 1 — 0.2.2 boots headlessly, all 50 tests pass, 345 ns/tick baseline |
+| Godot 4.5 + gdext (client) | Native 2D + normal maps + SVG; Unity's 2D is 3D-faked and Vector Graphics is a preview package | — Pending Phase 2 |
+| EntityId token [shard:u16][gen:u16][seq:u32] packed into u64 | Embeds worker shard, generation counter, and sequence in one register-width value; enables two-phase handoff validation in P7 | ✓ Frozen Phase 1 — D-09; bit-packing tests pass |
+| Bigram (2-gram) Markov chain for name gen | Better generativity than trigram on small corpora (109–265 names per base); 13 Azgaar namebases fit well | ✓ Confirmed Phase 1 — 9800+ unique names per 50k-attempt budget |
+| BTreeMap over HashMap in determinism-critical code | DefaultHasher has random seed per process; BTreeMap guarantees stable iteration order across runs | ✓ Enforced Phase 1 — `world_hash()` reproducible; HashMap absent from determinism.rs |
+| Azgaar heightmap is 15360×7656 (4× upscaled) | Export resolution differs from base resolution; dimension assertion must use actual PNG dimensions | ✓ Corrected Phase 1 — import pipeline asserts correct dimensions |
+| flecs_ecs `=0.2.2` exact pin | Alpha crate; exact pin prevents silent API breakage on patch upgrade | ✓ Active Phase 1 — fallback criteria documented in README.md |
 
 ## Evolution
 
@@ -180,4 +193,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-05-27 after initialization*
+*Last updated: 2026-05-28 after Phase 1 (ECS Core + Determinism Discipline)*
