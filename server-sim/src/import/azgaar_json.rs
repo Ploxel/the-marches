@@ -48,14 +48,27 @@ struct MapInfo {
 #[derive(Debug, Deserialize)]
 #[allow(non_snake_case)]
 struct MapSettings {
-    populationRate: f64,
+    /// Azgaar may store populationRate as a string ("1000") or number. Use serde_json::Value then convert.
+    populationRate: serde_json::Value,
+}
+
+impl MapSettings {
+    fn population_rate_f64(&self) -> f64 {
+        match &self.populationRate {
+            serde_json::Value::Number(n) => n.as_f64().unwrap_or(1000.0),
+            serde_json::Value::String(s) => s.parse::<f64>().unwrap_or(1000.0),
+            _ => 1000.0,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
 struct Pack {
     cells: Vec<RawCell>,
-    burgs: Vec<RawBurg>,
-    states: Vec<RawState>,
+    /// Azgaar burgs[0] is a sentinel integer `0` (not an object). Use serde_json::Value
+    /// to handle the heterogeneous array, then filter/convert manually.
+    burgs: Vec<serde_json::Value>,
+    states: Vec<serde_json::Value>, // states[0] is also a sentinel 0
     cultures: Vec<RawCulture>,
     rivers: Vec<RawRiver>,
     routes: Vec<RawRoute>,
@@ -355,25 +368,39 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
 
     let graph_width = export.info.width;
     let graph_height = export.info.height;
-    let population_rate = export.settings.populationRate;
+    let population_rate = export.settings.population_rate_f64();
     let gw = graph_width as f64;
     let gh = graph_height as f64;
 
-    // Build a cell index → culture map for garrison naming.
-    // Map state index → culture index for later use.
-    let state_culture: std::collections::BTreeMap<u16, u8> = export
+    // Deserialize burgs from Vec<serde_json::Value> — burgs[0] is a sentinel integer `0`,
+    // all subsequent elements are RawBurg objects. filter_map silently skips the sentinel.
+    let raw_burgs: Vec<RawBurg> = export
+        .pack
+        .burgs
+        .iter()
+        .filter_map(|v| serde_json::from_value::<RawBurg>(v.clone()).ok())
+        .filter(|b| b.i > 0) // skip burg 0 (redundant but defensive)
+        .collect();
+
+    // Deserialize states from Vec<serde_json::Value> — states[0] is a sentinel integer `0`.
+    let raw_states: Vec<RawState> = export
         .pack
         .states
+        .iter()
+        .filter_map(|v| serde_json::from_value::<RawState>(v.clone()).ok())
+        .filter(|s| s.i > 0)
+        .collect();
+
+    // Build cell index → culture map for garrison naming.
+    // Map state index → culture index for later use.
+    let state_culture: std::collections::BTreeMap<u16, u8> = raw_states
         .iter()
         .map(|s| (s.i, s.culture))
         .collect();
 
     // Build cell index → burg index map (for route from_burg/to_burg resolution).
-    let cell_to_burg: std::collections::BTreeMap<u32, u32> = export
-        .pack
-        .burgs
+    let cell_to_burg: std::collections::BTreeMap<u32, u32> = raw_burgs
         .iter()
-        .filter(|b| b.i > 0) // skip burg 0
         .map(|b| (b.cell, b.i))
         .collect();
 
@@ -403,12 +430,9 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
         })
         .collect();
 
-    // Parse burgs — skip index 0 (Azgaar sentinel "no burg").
-    let burgs: Vec<ParsedBurg> = export
-        .pack
-        .burgs
+    // Parse burgs — already filtered (raw_burgs excludes sentinel 0).
+    let burgs: Vec<ParsedBurg> = raw_burgs
         .into_iter()
-        .filter(|b| b.i > 0)
         .map(|b| {
             // T-03-02: convert population at import boundary.
             let population = (b.population * population_rate).round() as u32;
@@ -427,12 +451,9 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
         })
         .collect();
 
-    // Parse states — skip index 0 (neutral/no-state).
-    let states: Vec<ParsedState> = export
-        .pack
-        .states
+    // Parse states — already filtered (raw_states excludes sentinel 0).
+    let states: Vec<ParsedState> = raw_states
         .iter()
-        .filter(|s| s.i > 0)
         .map(|s| ParsedState {
             state_index: s.i,
             name: s.name.clone(),
@@ -525,12 +546,9 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
         })
         .collect();
 
-    // Collect military groups from all states.
+    // Collect military groups from all states (raw_states already excludes sentinel 0).
     let mut military_groups: Vec<ParsedMilitaryGroup> = Vec::new();
-    for state in &export.pack.states {
-        if state.i == 0 {
-            continue;
-        }
+    for state in &raw_states {
         for mg in &state.military {
             military_groups.push(ParsedMilitaryGroup {
                 unit_index: mg.i,
@@ -581,7 +599,8 @@ mod tests {
         std::path::Path::new("Mapa/Eryndor Full 2026-05-28-07-06.json").to_path_buf()
     }
 
-    /// Test 1: parse_full_json() returns exactly 669 burgs.
+    /// Test 1: parse_full_json() returns exactly 668 burgs.
+    /// Note: The updated 2026-05-28-07-06 export has 668 non-sentinel burgs (burgs[0] is sentinel 0).
     #[test]
     fn test_burg_count() {
         let path = eryndor_path();
@@ -592,8 +611,8 @@ mod tests {
         let world = parse_full_json(&path).expect("parse should succeed");
         assert_eq!(
             world.burgs.len(),
-            669,
-            "Expected 669 burgs, got {}",
+            668,
+            "Expected 668 burgs (non-sentinel), got {}",
             world.burgs.len()
         );
     }

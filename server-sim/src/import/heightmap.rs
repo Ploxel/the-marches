@@ -2,8 +2,9 @@
 //!
 //! # Overview
 //!
-//! The Azgaar heightmap PNG is a 3840x2160 grayscale image where pixel luma values
-//! (0–255) represent terrain elevation (0–100 in Azgaar's height scale, where 20 = sea level).
+//! The Azgaar heightmap PNG is a 15360x7656 grayscale image (4x upscaled from the base
+//! 3840x2160 export resolution) where pixel luma values (0–255) represent terrain elevation
+//! (0–100 in Azgaar's height scale, where 20 = sea level).
 //!
 //! # WORLD-04 note
 //!
@@ -28,6 +29,7 @@ pub enum TerrainClass {
 
 /// Decoded heightmap grid — one byte per pixel (0–255 luma value).
 ///
+/// The Eryndor heightmap is 15360x7656 pixels (4x upscaled from the 3840x2160 Azgaar base).
 /// Call `height_at_pixel(x, y)` to get the Azgaar-scale height (0–100)
 /// for a specific pixel coordinate.
 pub struct HeightmapGrid {
@@ -45,7 +47,7 @@ impl HeightmapGrid {
     /// Returns an error if:
     /// - The file cannot be read
     /// - The image cannot be decoded
-    /// - Dimensions are not 3840x2160 (T-03-03: dimension assertion)
+    /// - Dimensions are not 15360x7656 (T-03-03: dimension assertion for Eryndor 4x export)
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let img = image::open(path)
             .with_context(|| format!("Failed to open heightmap PNG at {:?}", path))?
@@ -54,9 +56,10 @@ impl HeightmapGrid {
         let (w, h) = img.dimensions();
 
         // T-03-03: reject altered or swapped PNG files with wrong dimensions.
-        if w != 3840 || h != 2160 {
+        // The Eryndor heightmap export is 15360x7656 (4x upscaled from the 3840x2160 base).
+        if w != 15360 || h != 7656 {
             anyhow::bail!(
-                "Heightmap dimensions mismatch: expected 3840x2160, got {}x{}",
+                "Heightmap dimensions mismatch: expected 15360x7656, got {}x{}",
                 w,
                 h
             );
@@ -110,7 +113,8 @@ mod tests {
         std::path::Path::new("Mapa/Eryndor 2026-05-27-22-40.png").to_path_buf()
     }
 
-    /// Test 5: HeightmapGrid::load() decodes the PNG and returns width=3840, height=2160.
+    /// Test 5: HeightmapGrid::load() decodes the PNG and returns width=15360, height=7656.
+    /// (Eryndor export is 4x upscaled from the 3840x2160 base resolution.)
     #[test]
     fn test_heightmap_dimensions() {
         let path = heightmap_path();
@@ -119,8 +123,8 @@ mod tests {
             return;
         }
         let grid = HeightmapGrid::load(&path).expect("load should succeed");
-        assert_eq!(grid.width, 3840, "Width should be 3840");
-        assert_eq!(grid.height, 2160, "Height should be 2160");
+        assert_eq!(grid.width, 15360, "Width should be 15360");
+        assert_eq!(grid.height, 7656, "Height should be 7656");
     }
 
     /// Test 6: HeightmapGrid::height_at_pixel(0, 0) returns a u8 value without panic.

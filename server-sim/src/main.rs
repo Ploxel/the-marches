@@ -84,7 +84,7 @@ async fn main() {
     // Step 2c: Decode heightmap PNG.
     tracing::info!("Decoding heightmap PNG...");
     let _heightmap = HeightmapGrid::load(Path::new(AZGAAR_HEIGHTMAP_PNG))
-        .expect("Failed to load heightmap PNG — check path and PNG dimensions (3840x2160)");
+        .expect("Failed to load heightmap PNG — check path and PNG dimensions (15360x7656)");
     tracing::info!(
         width = _heightmap.width,
         height = _heightmap.height,
