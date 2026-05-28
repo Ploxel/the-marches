@@ -12,6 +12,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 **Phase count justification (7 over 6).** The research synthesis recommends 7 phases. Collapsing the open-world streaming infrastructure into the network phase would muddle two distinct exit criteria — byte-identical multi-arch replay (network/determinism) versus floating-origin + RegionManifest + camera-vector prefetch (streaming). Each gate needs its own kill-switch evaluation. Keeping them separate preserves cleaner go/no-go decisions and matches the natural dependency ordering: lockstep determinism is verified *before* streaming infrastructure is layered on top.
 
 **Solo-feasibility framing (from SUMMARY.md §6.4 — adopted explicitly):**
+
 - **P1–P2 vertical slice** (6–12 months solo): single-node Rust + Godot + lockstep + 10k entities + 2-player coop + Azgaar import. Proves the technical core.
 - **P1–P6 small-server feudal sandbox** (18–36 months solo): 50–200 concurrent players, single-node ECS, internal Voronoi-as-topology only (no multi-worker cluster), full politics + construction + simplified combat. Shippable as Early Access "feudal RimWorld MMO-lite."
 - **P7 full massification** (3–5+ years, team of 3–15): conditional on P1–6 success **and** team scaling. Architectural choices through P1–P6 preserve the *option* to scale to ECW multi-worker; the shipped game targets the small-server tier.
@@ -19,6 +20,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 **Cross-cutting risks that span phases (SUMMARY.md §5):** determinism is a whole-stack constraint (P1→forever); two-phase entity handoff is a hidden P1 dependency for P7 (must be designed in, not retrofitted); Home Anchoring is differentiator+exploit+offline-AI worker dependency (planted P2, full in P6); tactical sub-map gates magic Backlash and sieges (P4 is make-or-break); colorblind/heraldry-legibility constraint dictates the P4 shader interface before P6 heraldry ships.
 
 **Scalar 1:1 design tensions resolved in this roadmap (SUMMARY.md §5.7):**
+
 - **R-Tree vs flat-grid layering** — resolved in P1 (both ship; R-Tree for bounding-box / camera-frustum / region-manifest queries, flat-grid hash for O(1) point-update AOI). Hybrid spec written in P1; benchmarked and finalized in P3 (WORLD-10).
 - **Voronoi-as-load-balancing vs world-topology** — resolved in P1 as **two systems**: Azgaar cells define world geometry; centroid spatial-hashing into worker clusters defines load balancing. Confirmed in P3 when worker handover lands and in P7 when ECW scale lands.
 - **3D micro layer vs minimalist 2D pillar** — resolved in P4 as **conditional client-only lazy-load**, instantiated only on camera-frustum intersect with player-built structures and close-up units. Server simulation stays geometry-agnostic.
@@ -37,18 +39,44 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 ## Phase Details
 
 ### Phase 1: ECS Core + Determinism Discipline
+
 **Goal**: Establish a deterministic, archetype-clean ECS simulation kernel that loads the Azgaar map and ticks 1M inert entities reproducibly on a single node, with observability and entity-ID generation tokens designed in from day one.
 **Mode:** mvp
 **Depends on**: Nothing (first phase)
 **Requirements**: INFRA-01, INFRA-02, INFRA-03, INFRA-04, INFRA-07, INFRA-08, WORLD-01, WORLD-02, WORLD-03, WORLD-04, WORLD-05, WORLD-06, WORLD-07, WORLD-08, WORLD-09, CHAR-01, CHAR-02, CHAR-03, CHAR-08, CHAR-09, CHAR-10, OPS-02
 **Success Criteria** (what must be TRUE):
+
   1. The Eryndor Azgaar JSON + heightmap PNG + GeoJSON + SVG load on first boot and instantiate ECS entities (burgs, factions, provinces, Voronoi cells) with deterministic IDs.
   2. 1,000,000 inert entities tick at the macro tick rate (20 Hz target) on a single node for ≥ 60 seconds with no archetype migration storms and a flat `archetype_count` dashboard.
   3. Running the same seed + same map twice produces a byte-identical world hash after 10,000 ticks (single-arch determinism gate; multi-arch CI lands in P2).
   4. Spatial queries — R-Tree by bounding box, flat-grid hash by AOI radius, k-d tree by static-point neighbor — all return identical results to a brute-force reference on the loaded Eryndor map.
   5. Character stat sheets (STR/DEX/CON/INT/WIS/CHA) compute derived attributes (HP, carry, initiative, supply) via the ADD→MUL→EXP modifier pipeline with no circular dependencies, and the Markovian name generator produces 10k unique culture-appropriate names with UUID decoupling.
-**Plans**: TBD
+
+**Plans:** 7 plansPlans:
+**Wave 1**
+
+- [ ] 01-01-PLAN.md — Cargo workspace scaffold + shared-types crate + package legitimacy checkpoint
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 01-02-PLAN.md — ECS world bootstrap + component definitions + tick loop + observability
+- [ ] 01-06-PLAN.md — Markovian name generator + UUID-decoupled identity (CHAR-08/09/10)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 01-03-PLAN.md — Azgaar import parsers (JSON + GeoJSON + heightmap PNG)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 01-04-PLAN.md — ECS world seeder + spatial stack (R-Tree + flat-grid + kiddo k-d tree)
+- [ ] 01-05-PLAN.md — Character stat sheets + ADD→MUL→EXP modifier pipeline + derived attributes
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 01-07-PLAN.md — 1M entity benchmark + world hash (10k ticks) + full boot sequence + hardware baseline
+
 **Notes:**
+
   - **Cross-cutting risk anchors:** two-phase entity handoff prerequisites must be designed in here (entity-ID generation tokens, single-writer-per-entity discipline, handoff-aware persistence flush) per SUMMARY.md §5.2 — retrofitting in P7 is months of rework.
   - **Determinism whole-stack constraint (§5.1):** `#![deny(clippy::float_arithmetic)]` on sim crate; ban `HashMap` iteration (use `BTreeMap` / `IndexMap` / seeded-hasher); `rand_chacha` + `fixed` everywhere.
   - **Scalar 1:1 tension resolutions land here:** (a) R-Tree + flat-grid + k-d tree ship as complementary layers (R-Tree for bounding-box / camera-frustum; flat-grid for AOI; k-d tree for static castles/resources); (b) Voronoi is **two systems** — Azgaar cells as world geometry vs centroid spatial-hashing as worker clustering (clustering implementation defers to P7 but the *schema* lands here).
@@ -56,55 +84,67 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   - **Pitfall focus:** #1 scope creep gate; #2 "millions" defined as spec; #3 #4 determinism; #5 archetype migration; #6 handoff token design.
 
 ### Phase 2: Network + Lockstep + Client Bootstrap
+
 **Goal**: Lock the deterministic lockstep wire protocol and ship a Godot 4.5 client that mirrors server state via logical-event delta streams, with multi-arch (x86 + ARM) replay CI passing byte-identical.
 **Mode:** mvp
 **Depends on**: Phase 1
 **Requirements**: INFRA-06, CLIENT-01, CLIENT-02, CLIENT-09, LIFE-08, OPS-03
 **Success Criteria** (what must be TRUE):
+
   1. QUIC lockstep protocol on `quinn` with custom tick framing transports logical inputs (march, attack, future ritual) from N clients to 1 server with no continuous position replication.
   2. A Godot 4.5 + gdext client renders the Macro view (top-down 2D minimalist token/chit aesthetic on the loaded Eryndor Voronoi cell map) with SVG parchment-style borders, and two players see each other's tokens move in real time.
   3. A recorded tactical scenario replays byte-identical when ingested on both an x86 CI runner and an ARM CI runner (the multi-arch determinism gate from SUMMARY.md §5.1).
   4. A character has a Home cell assigned (basic Home Anchoring transit — bind, disconnect, reconnect to home position); full invulnerability + offline AI defers to P6.
   5. AOI subscription via flat-grid hash filters delta-stream events so a client receives only events from cells within its subscription radius, verified by event-count delta between in-radius and out-of-radius scenarios.
+
 **Plans**: TBD
 **UI hint**: yes
 **Notes:**
+
   - **Custom Rust networking via gdext** — do NOT rely on Godot HighLevelMultiplayer (SUMMARY.md §6.3 P2 research flag).
   - **Pitfall focus:** #3 determinism drift, #27 Godot 4 MMO maturity gaps (validate 10k+ animated tokens ceiling here), #10 Home Anchor exploit surface (initial design), #6 handoff tokens used by gateway routing.
   - **Cross-cutting risk anchor:** Home Anchoring is planted in P2 as transit + cell binding; full offline AI + invulnerability is P6. Designing the transit slow-disconnect bound here (per PITFALLS #10 prevention) prevents exploit retrofitting.
 
 ### Phase 3: Open-World Streaming Infrastructure
+
 **Goal**: Ship the open-world streaming layer that lets the camera zoom from Macro chit map to Micro 1:1 physical view across a 13,000 km landmass without pop-in, without f32 jitter, and without rebuilding the spatial index when player conquest redraws Voronoi borders.
 **Mode:** mvp
 **Depends on**: Phase 2
 **Requirements**: INFRA-05, INFRA-11, WORLD-10, WORLD-11, WORLD-12, WORLD-13, WORLD-14, WORLD-15, CLIENT-06
 **Success Criteria** (what must be TRUE):
+
   1. A camera move from the world-scale Macro view to a 1:1 Micro view in a single cell completes inside the macro↔micro transition latency budget (<100 ms physical asset bake, per PROJECT.md and SUMMARY.md §5.7.4) with no visible pop-in.
   2. Floating origin in the client keeps f32 precision intact: a unit walking 1 meter in a cell ~13,000 km from world origin moves visually by exactly 1 meter with no jitter, verified by automated screen-space diff.
   3. The hybrid spatial system (R-Tree over centroids + flecs archetype queries + flat-grid AOI hash, WORLD-10) is benchmarked head-to-head against a brute-force reference for camera-frustum, range, AOI, and k-NN queries; the doc lands committed with the benchmark numbers.
   4. A player conquest event mutates the Voronoi border between two cells; the R-Tree updates differentially (no full rebuild) and a follow-up bounding-box query returns the new owner within one tick.
   5. The camera-vector prefetcher anticipates the next visible region based on camera velocity and triggers a `RegionManifest` request such that the manifest arrives before the camera frustum enters the new region in 95% of test traversals.
+
 **Plans**: TBD
 **Notes:**
+
   - **Scalar 1:1 tension finalized here:** (a) hybrid spatial benchmark publishes the final layered roles; (b) Voronoi-as-load-balancing vs world-topology — the cross-worker pub/sub handover (INFRA-11) lands here as design + single-node simulation, with multi-node scale deferred to P7. This proves the protocol works without requiring multi-worker infra.
   - **Macro↔micro transition latency budget (§5.7.4)** is the headline exit gate — without it, P4 tactical combat will desync on zoom-defrag.
   - **Distributed locks (INFRA-05)** land here because streaming handover discipline (region migration, manifest delivery atomicity) needs them before P4 piles tactical state on top.
   - **Pitfall focus:** SUMMARY.md §5.7.1 R-Tree+flat-grid layering, §5.7.2 Voronoi dual-role, §5.7.4 latency budget, plus PITFALLS #8 (hot/cold persistence write discipline through the streaming protocol).
 
 ### Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)
+
 **Goal**: Deliver the headline differentiator — a macro army-as-Legion-token that desfragments into per-soldier entities on a 500v500 tactical sub-map at fluid framerate, with tick-based initiative, blind tactical resource allocation, and competent auto-micro AI so the player commands at squad/army level.
 **Mode:** mvp
 **Depends on**: Phase 3
 **Requirements**: COMBAT-01, COMBAT-02, COMBAT-03, COMBAT-04, COMBAT-05, COMBAT-06, COMBAT-07, CLIENT-03, CLIENT-04, CLIENT-05, CLIENT-07, CLIENT-08, CHAR-04, CHAR-05
 **Success Criteria** (what must be TRUE):
+
   1. A 500v500 tactical battle on a single tactical sub-map runs at fluid framerate (≥30 fps client-side, ≥60 Hz tactical tick server-side) on average hardware; a 50v50 baseline never drops a frame.
   2. A macro Legion sprite on the Macro view dissolves into individual soldier entities when the camera zooms into its cell, and the inverse (units coalesce back into the Legion sprite on zoom-out) is symmetric and tick-aligned, with the micro view as authoritative single-source-of-truth (per PITFALLS #11).
   3. Tick-based initiative timeline + blind tactical resource allocation (offensive/defensive postures committed simultaneously by both sides) reveal-then-resolve with a pre-battle deployment grid and a probabilistic forecast preview shown to both players.
   4. Heraldry shader (CLIENT-03) renders dynamic grayscale-mask + RGB-enamel heraldry on NPC tokens AND reserves a pattern channel (stripes/quarters/charges) for colorblind accessibility per SUMMARY.md §5.5 — the channel is wired even though the heraldry designer UI itself ships in P6.
   5. Auto-micro AI (archers retreat when assaulted, shieldwalls hold, forest ambushes trigger from chokepoint flags) executes flow-field + boids movement for hundreds of units under a hierarchical planner taking squad-level objectives, verified by a scripted scenario suite.
+
 **Plans**: TBD
 **UI hint**: yes
 **Notes:**
+
   - **Cross-cutting risk anchor:** tactical sub-map gates magic Backlash (P6 magic interrupt detection needs it) and sieges (P7 wall topology) — P4 is make-or-break per SUMMARY.md §5.6.
   - **Scalar 1:1 tension resolved here:** 3D micro layer (CLIENT-08) ships as **conditional client-only lazy-load** — instantiated only on camera-frustum intersect with player-built structures and close-up units. Server stays geometry-agnostic. If the 50v50 stress fails after best-effort, kill-switch to 50v50 cap (SUMMARY.md §6.5).
   - **Trailer-quality screenshots target by phase end** (research synthesis P3 deliverable).
@@ -112,36 +152,44 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   - **Pitfall focus:** #11 macro↔micro handoff (single-source-of-truth = micro), #15 M&B veteran-loss quit (mitigated by CK heir inheriting % skill memory in P6), #24 minimalism-reads-cheap (heraldry + normal maps + VFX shaders ship together to avoid cheap appearance), #5 archetype fragmentation under tactical load.
 
 ### Phase 5: Territorial Sovereignty + Fief Economy
+
 **Goal**: Ship the closed-alpha gameplay-complete sandbox — players claim land via influence-map sovereignty, build fiefs on a grid, and run a Foxhole-style streaming logistics economy where NPC peasants automate default labor via a RimWorld priority matrix and carts physically move iron from mine to forge.
 **Mode:** mvp
 **Depends on**: Phase 4
 **Requirements**: POL-01, POL-02, LOGI-01, LOGI-02, LOGI-03, LOGI-04, LOGI-05, LOGI-06, HER-01
 **Success Criteria** (what must be TRUE):
+
   1. Influence-map diffusion runs at the Azgaar-cell resolution at a 5–10 s cadence; placing a castle in an empty province causes faction borders (POL-02) to expand radially within seconds, and the net allied-vs-enemy polarity at each cell renders correctly when an enemy army moves into range.
   2. A player places a fief on a grid (AoE-style cell-by-cell building placement) with construction times that are activity-gated (not pure elapsed, per PITFALLS #28 mitigation), and NPC peasant entities with skill components (Agriculture, Masonry, Forge, Carpentry, Transport, Militia) and passion levels follow a numerical priority matrix (1=urgent…4=low) with left-to-right tiebreak to automate labor.
   3. A streaming logistics chain — iron ore extracted at a mine, loaded onto a physical cart, moved to a forge along a road, processed into ingots, moved to a depot — works end-to-end with NO instant resource conversion (LOGI-04), and carts are visibly intercepted/escorted on the map.
   4. A player recruits peasants from a village (Mount & Blade organic recruitment, LOGI-05) and trains them through battles such that they advance along a veteran progression tree (LOGI-06) from peasant to elite knight or heavy crossbow over many survived engagements.
   5. Commoners (HER-01) display first name only with gray neutral tokens and no surname/arms; the knight-rank threshold unlock condition is wired but the heraldry designer + dynastic surname grant ship in P6.
+
 **Plans**: TBD
 **UI hint**: yes
 **Notes:**
+
   - **Pitfall focus:** #9 Foxhole logistics burnout — mitigated up-front by NPC peasants doing default logistics + Artisan/Trader as protagonist role (which lands in P6) + caravan escort mechanic + anti-hoarding caps; #16 CK3 contracts UI deferred to P6 with templates+preview+hooks-visible; #17 tyranny meter calibration also P6; #21 influence-map tower-spam solved here with cost scaling + supply + capital-connection rule; #28 build-time activity-gated formula lands here.
   - **Closed-alpha milestone candidate** — the small-server feudal sandbox is feature-shaped by end of P5 even though contracts/magic/async land in P6.
 
 ### Phase 6: Geopolitical Contracts + Async + Magic + DM
+
 **Goal**: Complete the political simulator — feudal contracts as live multiplayer negotiation, asymmetric mortality with CK heirs taking over dynasties, full Home Anchoring with offline AI roles (the #1 moat), ritual magic as geopolitical weapon, DM/GM mode with Destiny Points, asymmetric non-lord roles, and async campaign queues for adult-audience compatibility.
 **Mode:** mvp
 **Depends on**: Phase 5
 **Requirements**: POL-03, POL-04, POL-05, POL-06, POL-07, CHAR-06, CHAR-07, HER-02, HER-03, HER-04, HER-05, CLIENT-10, LIFE-01, LIFE-02, LIFE-03, LIFE-04, LIFE-05, LIFE-06, LIFE-07, LIFE-09, ASYNC-01, ASYNC-02, ASYNC-03, ASYNC-04, ASYNC-05, ROLE-01, ROLE-02, ROLE-03, MAG-01, MAG-02, MAG-03, MAG-04, MAG-05, MAG-06, MAG-07, MAG-08, DM-01, DM-02, DM-03, DM-04, DM-05, OPS-04
 **Success Criteria** (what must be TRUE):
+
   1. Feudal vassalage contracts (POL-03) — troop levies, taxes, council rights, religion protection, mint rights — can be authored from templates, previewed for consequences, and signed; the tyranny meter (POL-04) increases on over-leonine terms; Hooks (POL-05) modify contracts unilaterally without spiking tyranny; vassals can secretly join rebellion factions (POL-06) during succession crises.
   2. Asymmetric mortality is complete: a tactical defeat triggers PK (LIFE-01) with respawn at Home Anchor under NLR amnesia and consumes a fraction of the ~10–14 month life-pool reserve (LIFE-03); status-multiplier decay (LIFE-04) makes kings/emperors lose life-pool faster; a CK (LIFE-02) archives the character and the heir takes over (LIFE-07) inheriting lands, surname, arms, dynastic chest, and % of skill memory; Home Anchor invulnerability (LIFE-09) holds for offline characters.
   3. Home Anchoring offline AI roles ship (ASYNC-01..05): an offline shopkeeper runs a buy/sell loop within user-defined price bands; an offline garrison commander runs patrol routines; an offline mercenary is listed in the local tavern at hourly rates; an offline quest generator validates lord-defined contract templates server-side and pays from offline inventory; personality-trait-driven behavior (high Greed shopkeepers price to max; high Audacity knights take dangerous patrols) is observable in logs.
   4. Ritual magic (MAG-01..08) is server-deterministic with no per-tick client-side casting effects: a cast adds permanent Soul Corruption (penalizes CON and CHA), accelerates life-pool aging, demands silver/grain/relic/peasant sacrifice for major rituals; ritual interruption triggers Backlash damage to caster and adjacent allies (using P4 tactical interrupt detection); info/fog/weather/structural spells take effect at the appropriate scope (adjacent chunk, regional, palisade durability, production boost).
   5. DM/GM mode (DM-01..05) ships with a restrictive resource-gated API (no raw console), Destiny Points accumulated by elected community DMs / Emperor / Great Archdruid, region-quest injection with neutral-tax escrow rewards, localized environmental events (locust plague, brutal winter), and NPC horde flow-field coordination — all under public audit + dynasty-isolation + recall per PITFALLS #19 prevention.
+
 **Plans**: TBD
 **UI hint**: yes
 **Notes:**
+
   - **Cross-cutting risk anchor:** Home Anchoring is the #1 retention moat AND the biggest unsolved design problem AND a complete exploit surface AND the reason for the Offline-AI Worker tier (SUMMARY.md §5.4). Kill-switch criterion (§6.5): if offline AI demonstrates research-grade un-shippability, revert to "offline = invulnerable static token, no AI roleplay" — the rest of the political sim ships independently.
   - **CK ships with a working heir-as-protagonist narrative** to address PITFALLS #22 permadeath account abandonment; the heir inherits % skill memory (CHAR-04 from P4) and dynastic chest to lower the re-onboarding cliff.
   - **Heraldry designer (CLIENT-10) lands here**, using the colorblind pattern channel that was reserved in P4's CLIENT-03 shader; heraldry vocabulary is constrained (enamels × metals × partitions × charges) per PITFALLS #23 prevention; commoners stay gray from P5's HER-01.
@@ -150,18 +198,22 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   - **Pitfall focus:** #14 alpha-clan dominance (tyranny + hooks + rebellion provide counterweights), #16 contracts UI (templates+preview+hooks-visible), #17 tyranny calibration, #18 time-zone raid imbalance (async scheduling), #19 DM abuse prevention, #20 magic Soul Corruption calibration, #22 CK heir narrative, #23 heraldry moderation, #25 colorblind pass.
 
 ### Phase 7: Massification + Launch Polish
+
 **Goal**: Production-ready scaling — ECW two-phase entity handoff at multi-worker stress, worker autoscaling driven by cell-density load, adaptive Voronoi load balancing that migrates cell ownership between workers under congestion without ghost or black-hole entities. Explicitly conditional on P1–P6 success AND team scaling per SUMMARY.md §6.4 tier 3.
 **Mode:** mvp
 **Depends on**: Phase 6
 **Requirements**: INFRA-09, INFRA-10, INFRA-12, OPS-01
 **Success Criteria** (what must be TRUE):
+
   1. The ECW cluster (custom on tokio + ractor, INFRA-09) runs across ≥4 worker nodes with workers grouped by information-density and centroid spatial-hashing (INFRA-10) — not by geometric shape — and entity-locator queries (UUID→worker) resolve in <5 ms P99.
   2. A two-phase entity handoff under faction-war hot-zone stress moves 10,000 entities across worker boundaries in a sliding 60-second window with ZERO ghost entities (entity exists on neither worker) and ZERO black-hole entities (entity exists on both workers), verified by a continuous chaos-test runner against the generation-token discipline laid in P1.
   3. Adaptive Voronoi load balancing (INFRA-12) migrates cell ownership between workers when one worker's tick budget exceeds the P95 SLO; hysteresis prevents thrash; pre-allocated siege workers absorb planned mass events per PITFALLS #7 prevention.
   4. Worker autoscaling (OPS-01) spins workers up under cell-density load and down when sustained idle, with the cluster sustaining the target hot/warm/cold entity stratification (~50k hot, ~500k warm, millions cold per the P1 spec) over a 24-hour soak test.
   5. The launch playbook is complete: weekly cooperation events scheduled, full sieges with wall topology breach detection (using P4 tactical and P3 streaming) shipped, deterministic replay (OPS-03 from P2) at distributed scale verified, observability dashboards (OPS-02 from P1) hardened, monetization design executing.
+
 **Plans**: TBD
 **Notes:**
+
   - **Kill-switch criterion (§6.5):** if solo/small-team cannot reach ECW multi-worker correctness, ship as single-node small-server and market accordingly — P1–P6 architectural choices preserved this option deliberately.
   - **The entire phase is a stress test of P1's two-phase handoff token design** — if the tokens were not designed in P1, retrofitting here is months of rework (SUMMARY.md §5.2).
   - **Pitfall focus:** #6 ECW ghost/black-hole entities, #7 Voronoi edge-overload (TIDI in the playbook), #8 hot/cold persistence at distributed scale with snapshot/restore, #10 Home Anchor exploit surface catalog, #12 live-service operating cost projection, #13 lock starvation/deadlock, #26 Godot 4 launch-polish gaps.
@@ -169,11 +221,11 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal phases (e.g., 3.1) may be inserted via `/gsd-phase --insert` for urgent work between integers.
+Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal phases (e.g., 3.1) may be inserted via `/gsd-phase --insert` for urgent work between intervals.
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. ECS Core + Determinism Discipline | 0/TBD | Not started | - |
+| 1. ECS Core + Determinism Discipline | 0/7 | Not started | - |
 | 2. Network + Lockstep + Client Bootstrap | 0/TBD | Not started | - |
 | 3. Open-World Streaming Infrastructure | 0/TBD | Not started | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
@@ -183,4 +235,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 
 ---
 *Created: 2026-05-27*
+*Updated: 2026-05-28 — Phase 1 planned (7 plans, 5 waves)*
 *Coverage: 106/106 v1 requirements mapped to exactly one phase each.*
