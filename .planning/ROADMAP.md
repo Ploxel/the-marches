@@ -55,7 +55,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 **Plans:** 7 plansPlans:
 **Wave 1**
 
-- [ ] 01-01-PLAN.md — Cargo workspace scaffold + shared-types crate + package legitimacy checkpoint
+- [x] 01-01-PLAN.md — Cargo workspace scaffold + shared-types crate + package legitimacy checkpoint (2026-05-28)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -225,7 +225,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. ECS Core + Determinism Discipline | 0/7 | Not started | - |
+| 1. ECS Core + Determinism Discipline | 1/7 | In progress | Plan 01: 2026-05-28 |
 | 2. Network + Lockstep + Client Bootstrap | 0/TBD | Not started | - |
 | 3. Open-World Streaming Infrastructure | 0/TBD | Not started | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |

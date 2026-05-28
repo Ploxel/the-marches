@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-28T07:21:47.331Z"
-last_activity: 2026-05-28 -- Phase 1 planning complete
+last_updated: "2026-05-28T08:00:00.000Z"
+last_activity: 2026-05-28 -- Phase 01 Plan 01 completed (Cargo Workspace Scaffold)
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 7
-  completed_plans: 0
-  percent: 0
+  completed_plans: 1
+  percent: 14
 ---
 
 # Project State
@@ -20,30 +20,30 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-27)
 
 **Core value:** A persistent feudal world that simulates millions of entities believably, where every fief, contract, and battle has weight because it persists — and where being offline doesn't mean being absent.
-**Current focus:** Phase 1 — ECS Core + Determinism Discipline
+**Current focus:** Phase 01 — ecs-core-determinism-discipline
 
 ## Current Position
 
-Phase: 1 of 7 (ECS Core + Determinism Discipline)
-Plan: 0 of TBD in current phase
-Status: Ready to execute
-Last activity: 2026-05-28 -- Phase 1 planning complete
+Phase: 01 (ecs-core-determinism-discipline) — EXECUTING
+Plan: 2 of 7
+Status: Executing Phase 01
+Last activity: 2026-05-28 -- Plan 01 complete (workspace scaffold, shared-types, server-sim skeleton, persistence stubs)
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [█░░░░░░░░░] 14%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 0
-- Average duration: —
-- Total execution time: 0 hours
+- Total plans completed: 1
+- Average duration: ~5 min
+- Total execution time: ~5 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. ECS Core + Determinism Discipline | 0 | — | — |
+| 1. ECS Core + Determinism Discipline | 1 | ~5 min | ~5 min |
 | 2. Network + Lockstep + Client Bootstrap | 0 | — | — |
 | 3. Open-World Streaming Infrastructure | 0 | — | — |
 | 4. Tactical Scale | 0 | — | — |
@@ -68,6 +68,11 @@ Recent decisions affecting current work:
 - Roadmap: 7 phases (not 6) per SUMMARY.md §6.2 — open-world streaming infrastructure gets its own phase between Network and Tactical.
 - P1 lands the *design* of two-phase entity handoff tokens, hot/warm/cold stratification, and the R-Tree + flat-grid + k-d tree complementary spatial layering — even though multi-worker scale is P7.
 - Voronoi is two systems: Azgaar cells as world topology vs centroid spatial-hashing as worker clustering.
+- EntityId token [shard_id:u16][gen:u16][seq:u32] packed into u64 is frozen (D-09) — implemented in shared-types/src/entity_id.rs.
+- flecs_ecs pinned to =0.2.2 exact — fallback trigger (>48h build breakage or >5% regression vs bevy_ecs 0.17) documented in server-sim/README.md.
+- Per-crate lint attributes preferred over global RUSTFLAGS (.cargo/config.toml is documentation-only).
+- rand_chacha 0.3 is a deliberate older pin (compatible with rand 0.8 ecosystem).
+- usvg intentionally absent from server-sim — SVG is client-only per D-04.
 
 ### Pending Todos
 
@@ -94,6 +99,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-27
-Stopped at: Phase 1 context gathered (Azgaar first-boot scope discussion complete).
-Resume file: .planning/phases/01-ecs-core-determinism-discipline/01-CONTEXT.md
+Last session: 2026-05-28
+Stopped at: Phase 01 Plan 01 complete — workspace scaffold, shared-types crate, server-sim skeleton, persistence stubs. Cargo check could not run (Rust not installed in environment).
+Resume file: .planning/phases/01-ecs-core-determinism-discipline/01-02-PLAN.md
