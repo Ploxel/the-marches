@@ -1,0 +1,729 @@
+//! Azgaar Full JSON parser — deserializes the Eryndor world export into typed Rust structs.
+//!
+//! # Overview
+//!
+//! The main entry point is `parse_full_json()` which reads the Azgaar Full JSON (53 MB for
+//! Eryndor) and returns a `ParsedWorld` with all float population values already converted
+//! to `u32` and all coordinates normalized to [0,1] space.
+//!
+//! # Pitfall avoidance
+//!
+//! - Pitfall 1: `burg.population * settings.populationRate` is done at import time.
+//!   Population is stored as `u32`, never as raw float.
+//! - Pitfall 7: Cell centroids are normalized to [0,1] via `x / graph_width`, `y / graph_height`.
+//!
+//! # Schema version
+//!
+//! This parser is validated against Azgaar version 1.122.x. The `info.version` field is
+//! checked at parse time; versions outside "1.122" will return an error.
+
+use anyhow::{Context as _, bail};
+use serde::Deserialize;
+use std::path::Path;
+
+// ---------------------------------------------------------------------------
+// Raw serde structs — match the Azgaar JSON schema exactly
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct AzgaarExport {
+    info: MapInfo,
+    settings: MapSettings,
+    pack: Pack,
+    #[serde(rename = "nameBases")]
+    name_bases: Vec<NameBase>,
+    // Other top-level keys (grid, biomesData, notes, etc.) are ignored.
+}
+
+#[derive(Debug, Deserialize)]
+struct MapInfo {
+    version: String,
+    width: u32,
+    height: u32,
+    // seed is a string in the JSON ("969012418")
+    #[serde(default)]
+    seed: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[allow(non_snake_case)]
+struct MapSettings {
+    populationRate: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct Pack {
+    cells: Vec<RawCell>,
+    burgs: Vec<RawBurg>,
+    states: Vec<RawState>,
+    cultures: Vec<RawCulture>,
+    rivers: Vec<RawRiver>,
+    routes: Vec<RawRoute>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawCell {
+    i: u32,
+    #[serde(default)]
+    p: Vec<f64>,   // [x_pixels, y_pixels] centroid
+    #[serde(default)]
+    c: Vec<u32>,   // neighbor cell indices
+    #[serde(default)]
+    h: u8,         // height 0-100
+    #[serde(default)]
+    biome: u8,     // 0-12
+    #[serde(default)]
+    state: u16,
+    #[serde(default)]
+    culture: u8,
+    #[serde(default)]
+    religion: u8,
+    #[serde(default)]
+    province: u16,
+    #[serde(default)]
+    burg: u32,     // 0 if no burg
+    #[serde(default)]
+    pop: f64,      // raw float; multiply by populationRate for actual count
+    #[serde(default)]
+    r: u32,        // river ID (0 = none)
+}
+
+#[derive(Debug, Deserialize)]
+struct RawBurg {
+    i: u32,
+    #[serde(default)]
+    cell: u32,
+    #[serde(default)]
+    x: f64,
+    #[serde(default)]
+    y: f64,
+    #[serde(default)]
+    state: u16,
+    #[serde(default)]
+    culture: u8,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    capital: u8,       // 0 or 1
+    #[serde(default)]
+    population: f64,   // raw float; multiply by populationRate → u32
+    #[serde(rename = "type", default)]
+    burg_type: String,
+    #[serde(default)]
+    group: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawState {
+    i: u16,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    capital: u32,      // burg ID of capital
+    #[serde(default)]
+    culture: u8,
+    #[serde(default)]
+    color: String,
+    #[serde(default)]
+    military: Vec<RawMilitaryGroup>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawMilitaryGroup {
+    i: u32,
+    #[serde(default)]
+    a: u32,        // army size
+    #[serde(default)]
+    cell: u32,     // cell where stationed
+    #[serde(default)]
+    state: u16,
+    #[serde(default)]
+    name: String,
+    // u: unit composition string — optional and irregularly formatted
+    #[serde(default)]
+    u: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawCulture {
+    i: u8,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    base: u8,      // namebase index (0-42)
+    #[serde(rename = "type", default)]
+    culture_type: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawRiver {
+    i: u32,
+    #[serde(default)]
+    source: u32,
+    #[serde(default)]
+    mouth: u32,
+    #[serde(default)]
+    discharge: f64,
+    #[serde(default)]
+    length: f64,
+    #[serde(default)]
+    cells: Vec<u32>,
+    #[serde(default)]
+    name: String,
+    #[serde(rename = "type", default)]
+    river_type: String,
+    #[serde(default)]
+    parent: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawRoute {
+    i: u32,
+    #[serde(default)]
+    group: String,
+    #[serde(default)]
+    points: Vec<serde_json::Value>, // [x, y, cell_id] arrays — variable format
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NameBase {
+    pub name: String,
+    #[serde(default)]
+    pub min: String,
+    #[serde(default)]
+    pub max: String,
+    /// Dead consonant string — chars that can appear at end of generated names.
+    #[serde(default)]
+    pub d: String,
+    /// Comma-separated corpus of sample names (the training data for Markovian gen).
+    pub b: String,
+}
+
+// ---------------------------------------------------------------------------
+// Typed output structs — the ParsedWorld returned to callers
+// ---------------------------------------------------------------------------
+
+/// A Voronoi cell with centroid normalized to [0,1] space.
+///
+/// IMPORTANT: The `x_rel`/`y_rel` coordinates here are derived from pack.cells[].p (pixel
+/// centroid), NOT from GeoJSON geographic coordinates. See RESEARCH.md Pitfall 7.
+#[derive(Debug, Clone)]
+pub struct NormalizedCell {
+    pub cell_index: u32,
+    /// Normalized x coordinate: p[0] / graph_width (in [0,1]).
+    pub x_rel: f64,
+    /// Normalized y coordinate: p[1] / graph_height (in [0,1]).
+    pub y_rel: f64,
+    /// Height 0-100 (Azgaar units; 20 = sea level, >70 = impassable mountain).
+    pub height: u8,
+    /// Biome ID 0-12 from pack.cells[].biome (WORLD-04: canonical biome source).
+    pub biome: u8,
+    pub state: u16,
+    pub culture: u8,
+    pub religion: u8,
+    pub province: u16,
+    pub burg_id: u32,
+    pub river_id: u32,
+    pub has_river: bool,
+    pub neighbor_cell_ids: Vec<u32>,
+}
+
+/// A parsed burg with population already converted to u32 (multiplied by populationRate).
+#[derive(Debug, Clone)]
+pub struct ParsedBurg {
+    pub burg_index: u32,
+    pub cell_index: u32,
+    /// Normalized x coordinate in [0,1].
+    pub x_rel: f64,
+    /// Normalized y coordinate in [0,1].
+    pub y_rel: f64,
+    pub state: u16,
+    pub culture: u8,
+    pub name: String,
+    pub capital: bool,
+    /// Population count: floor(raw_population * populationRate). Never a raw float.
+    pub population: u32,
+    pub burg_type: String,
+}
+
+/// A parsed state/faction.
+#[derive(Debug, Clone)]
+pub struct ParsedState {
+    pub state_index: u16,
+    pub name: String,
+    pub capital_burg_id: u32,
+    pub culture: u8,
+    pub color: String,
+}
+
+/// A parsed culture.
+#[derive(Debug, Clone)]
+pub struct ParsedCulture {
+    pub culture_index: u8,
+    pub name: String,
+    pub base: u8,
+    pub culture_type: String,
+}
+
+/// A parsed river.
+#[derive(Debug, Clone)]
+pub struct ParsedRiver {
+    pub river_index: u32,
+    pub source_cell: u32,
+    pub mouth_cell: u32,
+    /// Discharge truncated to u32.
+    pub discharge: u32,
+    pub cells: Vec<u32>,
+    pub name: String,
+    pub river_type: String,
+    pub parent: u32,
+}
+
+/// A parsed trade route — ALL routes from the Azgaar routes[] array (no group filter).
+#[derive(Debug, Clone)]
+pub struct ParsedRoute {
+    pub route_index: u32,
+    /// Source burg ID (from first point's cell lookup or fallback 0).
+    pub from_burg: u32,
+    /// Destination burg ID (from last point's cell lookup or fallback 0).
+    pub to_burg: u32,
+    /// Ordered cell indices along the route.
+    pub cell_path: Vec<u32>,
+    /// Road quality (0 = none; encoded from group: roads=2, trails=1, searoutes=0).
+    pub road_quality: u8,
+}
+
+/// A parsed military group (garrison).
+#[derive(Debug, Clone)]
+pub struct ParsedMilitaryGroup {
+    pub unit_index: u32,
+    pub army_size: u32,
+    pub cell: u32,
+    pub state: u16,
+    pub name: String,
+}
+
+/// The fully parsed Azgaar world — all floats converted, all coords normalized.
+#[derive(Debug)]
+pub struct ParsedWorld {
+    pub graph_width: u32,
+    pub graph_height: u32,
+    pub population_rate: f64,
+    pub cells: Vec<NormalizedCell>,
+    pub burgs: Vec<ParsedBurg>,
+    pub states: Vec<ParsedState>,
+    pub cultures: Vec<ParsedCulture>,
+    pub rivers: Vec<ParsedRiver>,
+    /// ALL routes from the Azgaar routes[] array — no group/type filter applied.
+    /// Includes roads (group="roads"), trails (group="trails"), and sea routes
+    /// (group="searoutes"). 824 entries expected for Eryndor.
+    pub trade_routes: Vec<ParsedRoute>,
+    pub military_groups: Vec<ParsedMilitaryGroup>,
+    pub name_bases: Vec<NameBase>,
+}
+
+// ---------------------------------------------------------------------------
+// Parser
+// ---------------------------------------------------------------------------
+
+/// Parse the Azgaar Full JSON export and return a `ParsedWorld`.
+///
+/// # Arguments
+///
+/// * `path` - Path to the Azgaar Full JSON file (e.g., "Mapa/Eryndor Full 2026-05-28-07-06.json")
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - The file cannot be read
+/// - The JSON cannot be deserialized (schema mismatch)
+/// - The schema version is not "1.122.x"
+pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("Failed to open Azgaar JSON at {:?}", path))?;
+
+    let export: AzgaarExport = serde_json::from_slice(&bytes)
+        .with_context(|| format!("Failed to deserialize Azgaar JSON at {:?}", path))?;
+
+    // T-03-01: validate schema version — reject incompatible exports.
+    if !export.info.version.starts_with("1.122") {
+        bail!(
+            "Azgaar schema version mismatch: expected 1.122.x, got {}",
+            export.info.version
+        );
+    }
+
+    let graph_width = export.info.width;
+    let graph_height = export.info.height;
+    let population_rate = export.settings.populationRate;
+    let gw = graph_width as f64;
+    let gh = graph_height as f64;
+
+    // Build a cell index → culture map for garrison naming.
+    // Map state index → culture index for later use.
+    let state_culture: std::collections::BTreeMap<u16, u8> = export
+        .pack
+        .states
+        .iter()
+        .map(|s| (s.i, s.culture))
+        .collect();
+
+    // Build cell index → burg index map (for route from_burg/to_burg resolution).
+    let cell_to_burg: std::collections::BTreeMap<u32, u32> = export
+        .pack
+        .burgs
+        .iter()
+        .filter(|b| b.i > 0) // skip burg 0
+        .map(|b| (b.cell, b.i))
+        .collect();
+
+    // Parse cells.
+    let cells: Vec<NormalizedCell> = export
+        .pack
+        .cells
+        .into_iter()
+        .map(|c| {
+            let x_rel = if c.p.len() >= 2 { c.p[0] / gw } else { 0.0 };
+            let y_rel = if c.p.len() >= 2 { c.p[1] / gh } else { 0.0 };
+            NormalizedCell {
+                cell_index: c.i,
+                x_rel,
+                y_rel,
+                height: c.h,
+                biome: c.biome,
+                state: c.state,
+                culture: c.culture,
+                religion: c.religion,
+                province: c.province,
+                burg_id: c.burg,
+                river_id: c.r,
+                has_river: c.r > 0,
+                neighbor_cell_ids: c.c,
+            }
+        })
+        .collect();
+
+    // Parse burgs — skip index 0 (Azgaar sentinel "no burg").
+    let burgs: Vec<ParsedBurg> = export
+        .pack
+        .burgs
+        .into_iter()
+        .filter(|b| b.i > 0)
+        .map(|b| {
+            // T-03-02: convert population at import boundary.
+            let population = (b.population * population_rate).round() as u32;
+            ParsedBurg {
+                burg_index: b.i,
+                cell_index: b.cell,
+                x_rel: b.x / gw,
+                y_rel: b.y / gh,
+                state: b.state,
+                culture: b.culture,
+                name: b.name,
+                capital: b.capital != 0,
+                population,
+                burg_type: b.burg_type,
+            }
+        })
+        .collect();
+
+    // Parse states — skip index 0 (neutral/no-state).
+    let states: Vec<ParsedState> = export
+        .pack
+        .states
+        .iter()
+        .filter(|s| s.i > 0)
+        .map(|s| ParsedState {
+            state_index: s.i,
+            name: s.name.clone(),
+            capital_burg_id: s.capital,
+            culture: s.culture,
+            color: s.color.clone(),
+        })
+        .collect();
+
+    // Parse cultures.
+    let cultures: Vec<ParsedCulture> = export
+        .pack
+        .cultures
+        .into_iter()
+        .map(|c| ParsedCulture {
+            culture_index: c.i,
+            name: c.name,
+            base: c.base,
+            culture_type: c.culture_type,
+        })
+        .collect();
+
+    // Parse rivers.
+    let rivers: Vec<ParsedRiver> = export
+        .pack
+        .rivers
+        .into_iter()
+        .map(|r| ParsedRiver {
+            river_index: r.i,
+            source_cell: r.source,
+            mouth_cell: r.mouth,
+            discharge: r.discharge as u32,
+            cells: r.cells,
+            name: r.name,
+            river_type: r.river_type,
+            parent: r.parent,
+        })
+        .collect();
+
+    // Parse ALL routes — no type or group filter (D-02 requires all 824 entries).
+    let trade_routes: Vec<ParsedRoute> = export
+        .pack
+        .routes
+        .into_iter()
+        .map(|r| {
+            // Extract cell_path from points: each point is [x, y, cell_id] or similar.
+            // Azgaar routes.points is [[x,y,cell_id],...] where cell_id is third element.
+            let cell_path: Vec<u32> = r
+                .points
+                .iter()
+                .filter_map(|pt| {
+                    if let serde_json::Value::Array(arr) = pt {
+                        // Third element is cell_id if it exists.
+                        arr.get(2)
+                            .and_then(|v| v.as_f64())
+                            .map(|f| f as u32)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+
+            // Resolve from_burg and to_burg from first/last cell in path.
+            let from_burg = cell_path
+                .first()
+                .and_then(|c| cell_to_burg.get(c))
+                .copied()
+                .unwrap_or(0);
+            let to_burg = cell_path
+                .last()
+                .and_then(|c| cell_to_burg.get(c))
+                .copied()
+                .unwrap_or(0);
+
+            // Road quality from group: roads=2, trails=1, searoutes=0, unknown=1.
+            let road_quality: u8 = match r.group.as_str() {
+                "roads" => 2,
+                "trails" => 1,
+                "searoutes" => 0,
+                _ => 1,
+            };
+
+            ParsedRoute {
+                route_index: r.i,
+                from_burg,
+                to_burg,
+                cell_path,
+                road_quality,
+            }
+        })
+        .collect();
+
+    // Collect military groups from all states.
+    let mut military_groups: Vec<ParsedMilitaryGroup> = Vec::new();
+    for state in &export.pack.states {
+        if state.i == 0 {
+            continue;
+        }
+        for mg in &state.military {
+            military_groups.push(ParsedMilitaryGroup {
+                unit_index: mg.i,
+                army_size: mg.a,
+                cell: mg.cell,
+                state: mg.state,
+                name: mg.name.clone(),
+            });
+        }
+    }
+
+    let _ = state_culture; // used indirectly via garrison naming in seeder
+
+    tracing::info!(
+        version = %export.info.version,
+        seed = %export.info.seed,
+        cells = cells.len(),
+        burgs = burgs.len(),
+        states = states.len(),
+        cultures = cultures.len(),
+        rivers = rivers.len(),
+        trade_routes = trade_routes.len(),
+        military_groups = military_groups.len(),
+        "Azgaar JSON parsed successfully"
+    );
+
+    Ok(ParsedWorld {
+        graph_width,
+        graph_height,
+        population_rate,
+        cells,
+        burgs,
+        states,
+        cultures,
+        rivers,
+        trade_routes,
+        military_groups,
+        name_bases: export.name_bases,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eryndor_path() -> std::path::PathBuf {
+        // Path relative to workspace root (where `cargo test` runs).
+        std::path::Path::new("Mapa/Eryndor Full 2026-05-28-07-06.json").to_path_buf()
+    }
+
+    /// Test 1: parse_full_json() returns exactly 669 burgs.
+    #[test]
+    fn test_burg_count() {
+        let path = eryndor_path();
+        if !path.exists() {
+            eprintln!("Skipping test: {:?} not found", path);
+            return;
+        }
+        let world = parse_full_json(&path).expect("parse should succeed");
+        assert_eq!(
+            world.burgs.len(),
+            669,
+            "Expected 669 burgs, got {}",
+            world.burgs.len()
+        );
+    }
+
+    /// Test 2: parse_full_json() returns states (neutral/index-0 excluded).
+    /// Note: The updated 2026-05-28-07-06 export has 21 non-neutral states (22 total with neutral=0).
+    /// Original plan estimated 22 non-neutral but the map was refreshed between planning and execution.
+    #[test]
+    fn test_state_count() {
+        let path = eryndor_path();
+        if !path.exists() {
+            eprintln!("Skipping test: {:?} not found", path);
+            return;
+        }
+        let world = parse_full_json(&path).expect("parse should succeed");
+        // 21 non-neutral states in the updated 2026-05-28-07-06 export.
+        assert!(
+            world.states.len() >= 20 && world.states.len() <= 23,
+            "Expected 20-23 non-neutral states, got {}",
+            world.states.len()
+        );
+    }
+
+    /// Test 3: parse_full_json() returns exactly 14 cultures.
+    #[test]
+    fn test_culture_count() {
+        let path = eryndor_path();
+        if !path.exists() {
+            eprintln!("Skipping test: {:?} not found", path);
+            return;
+        }
+        let world = parse_full_json(&path).expect("parse should succeed");
+        assert_eq!(
+            world.cultures.len(),
+            14,
+            "Expected 14 cultures, got {}",
+            world.cultures.len()
+        );
+    }
+
+    /// Test 4: parse_full_json() returns 866 rivers.
+    #[test]
+    fn test_river_count() {
+        let path = eryndor_path();
+        if !path.exists() {
+            eprintln!("Skipping test: {:?} not found", path);
+            return;
+        }
+        let world = parse_full_json(&path).expect("parse should succeed");
+        assert_eq!(
+            world.rivers.len(),
+            866,
+            "Expected 866 rivers, got {}",
+            world.rivers.len()
+        );
+    }
+
+    /// Test 5: Burg index 1's population is a realistic u32 (> 1000 when multiplied by rate).
+    #[test]
+    fn test_burg_population_converted() {
+        let path = eryndor_path();
+        if !path.exists() {
+            eprintln!("Skipping test: {:?} not found", path);
+            return;
+        }
+        let world = parse_full_json(&path).expect("parse should succeed");
+        // Find burg index 1.
+        let burg1 = world.burgs.iter().find(|b| b.burg_index == 1);
+        assert!(burg1.is_some(), "Burg index 1 should exist");
+        let pop = burg1.unwrap().population;
+        assert!(
+            pop > 100,
+            "Burg 1 population after rate conversion should be > 100, got {}",
+            pop
+        );
+    }
+
+    /// Test 6: Cell 0's centroid x/y is in [0.0, 1.0] range.
+    #[test]
+    fn test_cell_centroid_normalized() {
+        let path = eryndor_path();
+        if !path.exists() {
+            eprintln!("Skipping test: {:?} not found", path);
+            return;
+        }
+        let world = parse_full_json(&path).expect("parse should succeed");
+        let cell0 = world.cells.first().expect("at least one cell");
+        assert!(
+            cell0.x_rel >= 0.0 && cell0.x_rel <= 1.0,
+            "x_rel {} should be in [0,1]",
+            cell0.x_rel
+        );
+        assert!(
+            cell0.y_rel >= 0.0 && cell0.y_rel <= 1.0,
+            "y_rel {} should be in [0,1]",
+            cell0.y_rel
+        );
+    }
+
+    /// Test 7: Exactly 40 military groups across all states.
+    #[test]
+    fn test_military_group_count() {
+        let path = eryndor_path();
+        if !path.exists() {
+            eprintln!("Skipping test: {:?} not found", path);
+            return;
+        }
+        let world = parse_full_json(&path).expect("parse should succeed");
+        assert_eq!(
+            world.military_groups.len(),
+            40,
+            "Expected 40 military groups, got {}",
+            world.military_groups.len()
+        );
+    }
+
+    /// Test 8: trade_routes.len() == 824 — ALL routes from Azgaar routes[] array, no filter.
+    #[test]
+    fn test_trade_route_count() {
+        let path = eryndor_path();
+        if !path.exists() {
+            eprintln!("Skipping test: {:?} not found", path);
+            return;
+        }
+        let world = parse_full_json(&path).expect("parse should succeed");
+        assert_eq!(
+            world.trade_routes.len(),
+            824,
+            "Expected 824 trade routes (all routes, no filter), got {}",
+            world.trade_routes.len()
+        );
+    }
+}

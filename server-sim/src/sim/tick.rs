@@ -33,6 +33,77 @@ pub fn run_n_ticks(world: &World, ticks: u32) {
     }
 }
 
+/// Run the world for exactly `n` u64 ticks, emitting world_hash every `emit_hash_every` ticks.
+///
+/// This is the primary function for SC-3 (determinism gate) verification. It tracks
+/// archetype_count before and after and warns if it grows (T-07-03).
+///
+/// Records per-tick timings and emits min/max/avg summary at the end.
+///
+/// # Arguments
+///
+/// * `world` - Reference to the flecs World.
+/// * `n` - Number of ticks to execute.
+/// * `emit_hash_every` - Emit world_hash every N ticks (0 = never).
+pub fn run_for_n_ticks(world: &World, n: u64, emit_hash_every: u64) {
+    use crate::sim::determinism::world_hash;
+
+    let initial_archetype_count = world.info().table_count;
+    let mut tick_times_us: Vec<u64> = Vec::with_capacity(n as usize);
+
+    for tick_num in 0..n {
+        let tick_start = std::time::Instant::now();
+        world.progress();
+        let elapsed_us = tick_start.elapsed().as_micros() as u64;
+        tick_times_us.push(elapsed_us);
+
+        let archetype_count = world.info().table_count as u64;
+
+        // Emit world_hash checkpoint every N ticks.
+        if emit_hash_every > 0 && (tick_num + 1) % emit_hash_every == 0 {
+            let hash = world_hash(world, tick_num + 1);
+            info!(
+                world_hash = %hash,
+                tick = %(tick_num + 1),
+                "hash checkpoint"
+            );
+        }
+
+        // Check for archetype migration storm (T-07-03).
+        let current_archetype_count = world.info().table_count;
+        if current_archetype_count > initial_archetype_count {
+            tracing::warn!(
+                initial_archetype_count,
+                current_archetype_count,
+                tick = tick_num,
+                "archetype_count grew — possible migration storm (T-07-03)"
+            );
+        }
+
+        info!(
+            tick = tick_num,
+            tick_us = elapsed_us,
+            archetype_count,
+            "tick complete"
+        );
+    }
+
+    // Emit min/max/avg summary.
+    if !tick_times_us.is_empty() {
+        let min_us = tick_times_us.iter().copied().min().unwrap_or(0);
+        let max_us = tick_times_us.iter().copied().max().unwrap_or(0);
+        let avg_us = tick_times_us.iter().sum::<u64>() / tick_times_us.len() as u64;
+
+        info!(
+            ticks = n,
+            min_tick_us = min_us,
+            max_tick_us = max_us,
+            avg_tick_us = avg_us,
+            "tick loop complete — timing summary"
+        );
+    }
+}
+
 /// Run the simulation tick loop for the given wall-clock duration.
 ///
 /// The loop calls `world.progress()` repeatedly, sleeping any remaining budget
