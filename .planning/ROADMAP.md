@@ -60,7 +60,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 **Wave 2** *(blocked on Wave 1 completion)*
 
 - [x] 01-02-PLAN.md — ECS world bootstrap + component definitions + tick loop + observability (2026-05-28)
-- [ ] 01-06-PLAN.md — Markovian name generator + UUID-decoupled identity (CHAR-08/09/10)
+- [x] 01-06-PLAN.md — Markovian name generator + UUID-decoupled identity (CHAR-08/09/10) (2026-05-28)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 

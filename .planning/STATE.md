@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-28T10:00:00.000Z"
-last_activity: 2026-05-28 -- Phase 01 Plan 02 completed (ECS World + 20Hz Tick Loop)
+last_updated: "2026-05-28T12:00:00.000Z"
+last_activity: 2026-05-28 -- Phase 01 Plan 06 completed (Markovian per-culture name generator)
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 7
-  completed_plans: 2
-  percent: 29
+  completed_plans: 3
+  percent: 43
 ---
 
 # Project State
@@ -25,25 +25,25 @@ See: .planning/PROJECT.md (updated 2026-05-27)
 ## Current Position
 
 Phase: 01 (ecs-core-determinism-discipline) — EXECUTING
-Plan: 3 of 7
+Plan: 7 of 7
 Status: Executing Phase 01
-Last activity: 2026-05-28 -- Plan 02 complete (ECS World bootstrap, 20Hz tick loop, world_hash, observability wiring)
+Last activity: 2026-05-28 -- Plan 06 complete (Markovian name generator, 14 cultures, bigram Markov chain, CHAR-10 validation)
 
-Progress: [██░░░░░░░░] 29%
+Progress: [████░░░░░░] 43%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 2
-- Average duration: ~15 min
-- Total execution time: ~30 min
+- Total plans completed: 3
+- Average duration: ~18 min
+- Total execution time: ~55 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. ECS Core + Determinism Discipline | 2 | ~30 min | ~15 min |
+| 1. ECS Core + Determinism Discipline | 3 | ~55 min | ~18 min |
 | 2. Network + Lockstep + Client Bootstrap | 0 | — | — |
 | 3. Open-World Streaming Infrastructure | 0 | — | — |
 | 4. Tactical Scale | 0 | — | — |
@@ -77,6 +77,9 @@ Recent decisions affecting current work:
 - ECS component types defined in server-sim/src/ecs_components.rs (not shared-types) to keep flecs_ecs dep isolated.
 - world_hash() uses hand-rolled FNV-1a DetHasher (not DefaultHasher which is seeded randomly) for reproducible deterministic fingerprints.
 - entity_count metric in tick.rs is 0 placeholder until import pipeline is wired in plan 03/07.
+- Bigram (2-gram) chain chosen over trigram for name generator — better generativity on small corpora (109-265 names per base).
+- SC-5 uniqueness threshold (9800/10000) achievable within 50k attempt budget; naively 10k sequential produces only 89% unique due to small corpora (Goblin: 109 training names).
+- Corpus extracted from Eryndor Full 2026-05-28-07-06.json (updated map re-export vs plan's 2026-05-27 reference).
 
 ### Pending Todos
 
@@ -104,5 +107,5 @@ Items acknowledged and carried forward from previous milestone close:
 ## Session Continuity
 
 Last session: 2026-05-28
-Stopped at: Phase 01 Plan 02 complete — ECS World bootstrap, 20 Hz tick loop, world_hash(), observability wiring. All 9 sim:: tests pass.
-Resume file: .planning/phases/01-ecs-core-determinism-discipline/01-03-PLAN.md
+Stopped at: Phase 01 Plan 06 complete — Markovian name generator, 14 cultures, 13 corpora, CHAR-10 validation. All 20 server-sim tests pass.
+Resume file: .planning/phases/01-ecs-core-determinism-discipline/01-07-PLAN.md

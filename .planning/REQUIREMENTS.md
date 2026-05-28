@@ -95,9 +95,9 @@ Map ingestion, topology, spatial indexing, streaming.
 - [ ] **CHAR-05**: Class as initial archetype template, not rigid container — switchable via veterancy
 - [ ] **CHAR-06**: 3-trait personality system (Ambitious, Honest, Vengeful, Reckless, etc.) → 7-axis behavioral matrix
 - [ ] **CHAR-07**: Stress system — acting against your traits accrues Stress → reduces combat efficiency, can trigger Mental Crises
-- [ ] **CHAR-08**: Markovian per-culture name generator (Nordic/Celtic/Germanic phonetic dictionaries)
-- [ ] **CHAR-09**: UUID-decoupled identity — visible name vs network ID, no "name taken" friction
-- [ ] **CHAR-10**: Restricted-syntax naming (alphabetic only, auto-capitalization, no repetition)
+- [x] **CHAR-08**: Markovian per-culture name generator (Nordic/Celtic/Germanic phonetic dictionaries)
+- [x] **CHAR-09**: UUID-decoupled identity — visible name vs network ID, no "name taken" friction
+- [x] **CHAR-10**: Restricted-syntax naming (alphabetic only, auto-capitalization, no repetition)
 
 ### Heraldry & Nobility (HER)
 
@@ -269,9 +269,9 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | CHAR-05 | Phase 4 | Pending |
 | CHAR-06 | Phase 6 | Pending |
 | CHAR-07 | Phase 6 | Pending |
-| CHAR-08 | Phase 1 | Pending |
-| CHAR-09 | Phase 1 | Pending |
-| CHAR-10 | Phase 1 | Pending |
+| CHAR-08 | Phase 1 | Shipped (01-06) |
+| CHAR-09 | Phase 1 | Shipped (01-06) |
+| CHAR-10 | Phase 1 | Shipped (01-06) |
 | HER-01 | Phase 5 | Pending |
 | HER-02 | Phase 6 | Pending |
 | HER-03 | Phase 6 | Pending |
