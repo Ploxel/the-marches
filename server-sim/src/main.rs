@@ -207,14 +207,18 @@ async fn main() {
     tracing::info!(cells_geojson_count = cells_geojson.len(), "Cells GeoJSON parsed");
 
     // Step 2c: Decode heightmap PNG.
+    // Non-fatal: the heightmap is not consumed in P2 (only decoded for validation), and
+    // re-exports vary in dimensions. A decode/dimension failure logs a warning and the
+    // server continues — it should not crash the whole boot over an unused artifact.
     tracing::info!("Decoding heightmap PNG...");
-    let _heightmap = HeightmapGrid::load(&azgaar_paths.heightmap_png)
-        .expect("Failed to load heightmap PNG — check path and PNG dimensions (15360x7656)");
-    tracing::info!(
-        width = _heightmap.width,
-        height = _heightmap.height,
-        "Heightmap PNG decoded"
-    );
+    match HeightmapGrid::load(&azgaar_paths.heightmap_png) {
+        Ok(hm) => tracing::info!(width = hm.width, height = hm.height, "Heightmap PNG decoded"),
+        Err(e) => tracing::warn!(
+            error = %e,
+            path = %azgaar_paths.heightmap_png.display(),
+            "Heightmap PNG load failed — continuing without it (unused in P2)"
+        ),
+    }
 
     // Step 3: Create flecs World + EntityCounter + CultureNameGen.
     let world = World::new();

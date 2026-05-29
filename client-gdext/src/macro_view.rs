@@ -439,11 +439,10 @@ impl MacroView {
 
     /// Initialize MultiMesh for GPU-instanced player tokens (8-gon circle, radius 4.0).
     fn init_token_multimesh(&mut self) {
-        // Token radius in world units. The map spans ~WORLD_SCALE (8192) wide and the
-        // macro fit-zoom is ~0.15–0.25, so a radius of 4 rendered sub-pixel (invisible).
-        // ~0.9% of WORLD_SCALE keeps tokens clearly visible at macro zoom without
-        // swallowing cells.
-        let radius = WORLD_SCALE * 0.009_f32;
+        // Token radius in world units. Small dots at macro scale (per design: macro tokens
+        // are army-stack markers / active-population dots, not big sprites). ~0.0035 of
+        // WORLD_SCALE reads as a small but visible dot at the macro fit-zoom.
+        let radius = WORLD_SCALE * 0.0035_f32;
         let sides = 8;
         let mut circle_verts: Vec<Vector2> = Vec::new();
         let mut circle_colors: Vec<Color> = Vec::new();
