@@ -97,8 +97,22 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   4. A character has a Home cell assigned (basic Home Anchoring transit — bind, disconnect, reconnect to home position); full invulnerability + offline AI defers to P6.
   5. AOI subscription via flat-grid hash filters delta-stream events so a client receives only events from cells within its subscription radius, verified by event-count delta between in-radius and out-of-radius scenarios.
 
-**Plans**: TBD
+**Plans:** 4 plans in 3 waves
 **UI hint**: yes
+
+**Wave 1**
+
+- [ ] 02-01-PLAN.md — Wire protocol types (shared-types) + quinn server scaffold + gdext cdylib skeleton + package legitimacy checkpoint
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 02-02-PLAN.md — Tick loop network integration (ActionFrame dequeue + DeltaEvent fanout + AOI filter) + Home Anchor grace timer (LIFE-08)
+- [ ] 02-03-PLAN.md — Godot 4.5 Macro view: 45k cell mesh + GPU-instanced tokens + SVG borders + camera + HUD + NetClient quinn connection
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 02-04-PLAN.md — Replay recorder + runner + multi-arch CI matrix (OPS-03)
+
 **Notes:**
 
   - **Custom Rust networking via gdext** — do NOT rely on Godot HighLevelMultiplayer (SUMMARY.md §6.3 P2 research flag).
@@ -226,7 +240,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. ECS Core + Determinism Discipline | 4/7 | Complete    | 2026-05-28 |
-| 2. Network + Lockstep + Client Bootstrap | 0/TBD | Not started | - |
+| 2. Network + Lockstep + Client Bootstrap | 0/4 | Not started | - |
 | 3. Open-World Streaming Infrastructure | 0/TBD | Not started | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |
@@ -235,5 +249,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 
 ---
 *Created: 2026-05-27*
-*Updated: 2026-05-28 — Phase 1 planned (7 plans, 5 waves)*
+*Updated: 2026-05-29 — Phase 2 planned (4 plans, 3 waves)*
 *Coverage: 106/106 v1 requirements mapped to exactly one phase each.*
