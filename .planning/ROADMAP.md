@@ -29,7 +29,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 ## Phases
 
 - [x] **Phase 1: ECS Core + Determinism Discipline** - 1M inert entities tick deterministically with Azgaar map loaded, archetype hygiene + fixed-point + observability in place (completed 2026-05-28)
-- [ ] **Phase 2: Network + Lockstep + Client Bootstrap** - QUIC lockstep protocol + Godot 4.5 client + byte-identical replay across x86 and ARM
+- [x] **Phase 2: Network + Lockstep + Client Bootstrap** - QUIC lockstep protocol + Godot 4.5 client + byte-identical replay across x86 and ARM (completed 2026-05-29)
 - [ ] **Phase 3: Open-World Streaming Infrastructure** - RegionManifest streaming + floating origin + camera-vector prefetch + hybrid R-Tree/flat-grid spatial layering benchmarked
 - [ ] **Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)** - Macro Legion sprite desfrags into 500v500 tactical sub-map at fluid framerate; heraldry shader with reserved colorblind channel
 - [ ] **Phase 5: Territorial Sovereignty + Fief Economy** - Influence-map borders, fief construction grid, RimWorld priority matrix, streaming logistics with caravans
@@ -97,7 +97,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   4. A character has a Home cell assigned (basic Home Anchoring transit — bind, disconnect, reconnect to home position); full invulnerability + offline AI defers to P6.
   5. AOI subscription via flat-grid hash filters delta-stream events so a client receives only events from cells within its subscription radius, verified by event-count delta between in-radius and out-of-radius scenarios.
 
-**Plans:** 4 plans in 3 waves
+**Plans:** 4/4 plans complete
 **UI hint**: yes
 
 **Wave 1**
@@ -111,7 +111,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 02-04-PLAN.md — Replay recorder + runner + multi-arch CI matrix (OPS-03)
+- [x] 02-04-PLAN.md — Replay recorder + runner + multi-arch CI matrix (OPS-03) (2026-05-29)
 
 **Notes:**
 

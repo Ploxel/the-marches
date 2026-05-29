@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-29T12:00:00.000Z"
-last_activity: 2026-05-29 -- Phase 02 Plan 03 complete
+last_updated: "2026-05-29T13:30:00.000Z"
+last_activity: 2026-05-29 -- Phase 02 Plan 04 complete (FINAL PLAN — phase 02 done)
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 11
-  completed_plans: 6
+  completed_plans: 7
   percent: 0
 ---
 
@@ -24,18 +24,18 @@ See: .planning/PROJECT.md (updated 2026-05-27)
 
 ## Current Position
 
-Phase: 2
-Plan: 3 complete, 4 next
-Status: Executing
-Last activity: 2026-05-29 -- Phase 02 Plan 03 complete
+Phase: 2 (complete — all 4 plans done)
+Plan: 4 complete (FINAL PLAN OF PHASE 02)
+Status: Phase complete — advance to Phase 3
+Last activity: 2026-05-29 -- Phase 02 Plan 04 complete
 
-Progress: [██████░░░░] 65%
+Progress: [███████░░░] 70%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 7
+- Total plans completed: 8
 - Average duration: ~18 min
 - Total execution time: ~55 min
 
@@ -95,6 +95,12 @@ Recent decisions affecting current work:
 - VarArray (Array<Variant>) is the correct type for ArrayMesh surface arrays in gdext 0.5.
 - cells_export module produces cells.bin (postcard Vec<CellExport>) for client geometry — non-fatal at server startup.
 - SVG overlay deferred: no Eryndor SVG file in repository; TextureRect omitted from MacroView.tscn.
+- Replay file format: postcard length-prefixed frames + FNV-1a world_hash footer (D-18) — binary, not JSON, for size efficiency.
+- run_ingress extended with client_id + optional ReplayRecorderHandle — None disables recording without changing call site in default server path.
+- world_hash.txt written as 16-char zero-padded hex for unambiguous cross-platform string equality in CI compare job (not decimal).
+- CI compare uses shell string equality — avoids platform-specific numeric parsing edge cases.
+- QEMU fallback (uraimo/run-on-arch-action@v2) documented in YAML comment per D-19 — prefer native ubuntu-24.04-arm runners.
+- create_seeded_world ignores seed in P2 (world starts empty; seed reserved for P3+ random entity placement).
 
 ### Pending Todos
 
@@ -121,6 +127,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-29T12:00:00.000Z
-Stopped at: Completed Phase 02 Plan 03 (Godot 4.5 Macro view client + cells.bin export + NetClient QUIC)
-Resume file: .planning/phases/02-network-lockstep-client-bootstrap/02-04-PLAN.md
+Last session: 2026-05-29T13:30:00.000Z
+Stopped at: Completed Phase 02 Plan 04 (Replay recorder + runner + multi-arch CI workflow — OPS-03 closed)
+Resume file: .planning/phases/03-open-world-streaming-infrastructure/ (Phase 3 not yet planned)

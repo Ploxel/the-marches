@@ -13,12 +13,12 @@ Server core, ECS, networking, persistence.
 
 - [x] **INFRA-01**: Rust server with `flecs_ecs` archetype ECS, SoA component layout, no garbage collector
 - [x] **INFRA-02**: `tokio` async runtime as the standard for I/O, network, and persistence calls
-- [ ] **INFRA-03**: PostgreSQL 17 + `sqlx` 0.8 for cold persistence (accounts, inventories, character archive, dynastic history)
-- [ ] **INFRA-04**: Redis 7.x via `fred` 10.x for hot persistence (live simulation state, AoI caches)
+- [x] **INFRA-03**: PostgreSQL 17 + `sqlx` 0.8 for cold persistence (accounts, inventories, character archive, dynastic history)
+- [x] **INFRA-04**: Redis 7.x via `fred` 10.x for hot persistence (live simulation state, AoI caches)
 - [ ] **INFRA-05**: Distributed-lock layer (Redis-based) for transactional consistency across worker handovers
 - [ ] **INFRA-06**: Deterministic lockstep network protocol on `quinn` QUIC with custom tick framing
-- [ ] **INFRA-07**: Fixed-point math (`fixed` crate) on all hot determinism paths to eliminate f32/f64 cross-CPU drift
-- [ ] **INFRA-08**: Lockless SPMC queues (`crossbeam-queue` / `crossfire`) for the per-worker tick scheduler
+- [x] **INFRA-07**: Fixed-point math (`fixed` crate) on all hot determinism paths to eliminate f32/f64 cross-CPU drift
+- [x] **INFRA-08**: Lockless SPMC queues (`crossbeam-queue` / `crossfire`) for the per-worker tick scheduler
 - [ ] **INFRA-09**: ECW (Entity-Component-Worker) cluster: custom on `tokio` + `ractor` actors, no off-the-shelf framework
 - [ ] **INFRA-10**: Worker grouping by information-density and centroid spatial-hashing (not by geometric shape)
 - [ ] **INFRA-11**: Cross-worker pub/sub state handover so units cross region boundaries without visible stitching
@@ -28,12 +28,12 @@ Server core, ECS, networking, persistence.
 
 Map ingestion, topology, spatial indexing, streaming.
 
-- [ ] **WORLD-01**: Azgaar JSON parser — burgs/cities/factions/provinces/Voronoi cells → ECS entities
-- [ ] **WORLD-02**: Coordinate normalization `x_rel = x_burg / graphWidth`, `y_rel = y_burg / graphHeight` mapped to a 13,000 km world
-- [ ] **WORLD-03**: Heightmap PNG ingestion → terrain mesh classification (impassable mountain / hill / plain)
-- [ ] **WORLD-04**: Biome PNG ingestion → tactical-cell tile-type assignment
-- [ ] **WORLD-05**: GeoJSON ingestion for cells and rivers (collision meshes for navigation)
-- [ ] **WORLD-06**: SVG ingestion via `usvg` → vector borders for parchment-style Macro zoom
+- [x] **WORLD-01**: Azgaar JSON parser — burgs/cities/factions/provinces/Voronoi cells → ECS entities
+- [x] **WORLD-02**: Coordinate normalization `x_rel = x_burg / graphWidth`, `y_rel = y_burg / graphHeight` mapped to a 13,000 km world
+- [x] **WORLD-03**: Heightmap PNG ingestion → terrain mesh classification (impassable mountain / hill / plain)
+- [x] **WORLD-04**: Biome PNG ingestion → tactical-cell tile-type assignment
+- [x] **WORLD-05**: GeoJSON ingestion for cells and rivers (collision meshes for navigation)
+- [x] **WORLD-06**: SVG ingestion via `usvg` → vector borders for parchment-style Macro zoom
 - [x] **WORLD-07**: Adaptive irregular-polygon (Voronoi) world topology — cells inherited from Azgaar
 - [x] **WORLD-08**: Dual-state cells — Macro metadata (id, owner, resource, value) + Micro 1:1 (geometry, colliders, active entities)
 - [x] **WORLD-09**: R-Tree spatial index over cell centroids for fast geospatial queries
@@ -156,7 +156,7 @@ Map ingestion, topology, spatial indexing, streaming.
 
 - [ ] **OPS-01**: Worker autoscaling — workers spin up/down based on cell-density load
 - [x] **OPS-02**: Observability — per-worker tick budget, AoI cache hit rate, handover latency
-- [ ] **OPS-03**: Deterministic replay — record-and-replay of tactical battles for bug repro and adjudication
+- [x] **OPS-03**: Deterministic replay — record-and-replay of tactical battles for bug repro and adjudication
 - [ ] **OPS-04**: Async campaign queues — players schedule build orders / marches days in advance for adult-audience compatibility
 
 ## v2 Requirements
@@ -207,22 +207,22 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 |-------------|-------|--------|
 | INFRA-01 | Phase 1 | Complete |
 | INFRA-02 | Phase 1 | Complete |
-| INFRA-03 | Phase 1 | Pending |
-| INFRA-04 | Phase 1 | Pending |
+| INFRA-03 | Phase 1 | Complete |
+| INFRA-04 | Phase 1 | Complete |
 | INFRA-05 | Phase 3 | Pending |
 | INFRA-06 | Phase 2 | Pending |
-| INFRA-07 | Phase 1 | Pending |
-| INFRA-08 | Phase 1 | Pending |
+| INFRA-07 | Phase 1 | Complete |
+| INFRA-08 | Phase 1 | Complete |
 | INFRA-09 | Phase 7 | Pending |
 | INFRA-10 | Phase 7 | Pending |
 | INFRA-11 | Phase 3 | Pending |
 | INFRA-12 | Phase 7 | Pending |
-| WORLD-01 | Phase 1 | Pending |
-| WORLD-02 | Phase 1 | Pending |
-| WORLD-03 | Phase 1 | Pending |
-| WORLD-04 | Phase 1 | Pending |
-| WORLD-05 | Phase 1 | Pending |
-| WORLD-06 | Phase 1 | Pending |
+| WORLD-01 | Phase 1 | Complete |
+| WORLD-02 | Phase 1 | Complete |
+| WORLD-03 | Phase 1 | Complete |
+| WORLD-04 | Phase 1 | Complete |
+| WORLD-05 | Phase 1 | Complete |
+| WORLD-06 | Phase 1 | Complete |
 | WORLD-07 | Phase 1 | Complete |
 | WORLD-08 | Phase 1 | Complete |
 | WORLD-09 | Phase 1 | Complete |
@@ -309,7 +309,7 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | DM-05 | Phase 6 | Pending |
 | OPS-01 | Phase 7 | Pending |
 | OPS-02 | Phase 1 | Complete |
-| OPS-03 | Phase 2 | Pending |
+| OPS-03 | Phase 2 | Complete |
 | OPS-04 | Phase 6 | Pending |
 
 **Coverage:**
