@@ -48,10 +48,18 @@ Declared values — multiples of 4 only. Applied to Godot Control/HUD layout off
 | 2xl | 48px | Reserved — major layout break (unused P3) |
 | 3xl | 64px | Reserved — page-level (unused P3) |
 
-Exceptions:
+Spacing-scale exceptions (standard tokens only):
 - **Micro scale-bar widget:** height 8px (sm), width 64px (3xl) — fixed instrument size.
-- **Connection status label:** offset_left 1720, offset_top 10 — preserves existing P2 layout exact; do NOT move.
-- **Cell hover tooltip:** offset_top 1020 — preserves existing P2 layout exact; expand rightward for added fields.
+
+### Legacy Layout Positions (P2 pixel-exact — NOT spacing-scale tokens)
+
+These are absolute pixel positions inherited verbatim from the Phase 2 HUD. They are
+intentionally outside the spacing-scale contract above (which contains only multiples of 4)
+and MUST NOT be treated as design tokens or "rounded" to the grid — they preserve the exact
+existing P2 layout. Do NOT modify these values.
+
+- **Connection status label:** `offset_left 1720`, `offset_top 10` — preserve P2 layout exact; do NOT move.
+- **Cell hover tooltip:** `offset_top 1020` — preserve P2 layout exact; expand rightward for added fields.
 
 ---
 
