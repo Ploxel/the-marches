@@ -40,10 +40,30 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use flecs_ecs::prelude::*;
+use shared_types::entity_id::EntityId;
 use shared_types::wire_protocol::{ClientAction, ReplayFrame};
 
 use crate::ecs_components::CellId as CellIdComponent;
 use crate::sim::determinism::world_hash;
+
+// ---------------------------------------------------------------------------
+// Replay file format limits (WR-06)
+// ---------------------------------------------------------------------------
+
+/// Maximum size (bytes) of a `.replay` file `ReplayRunner::load` will accept.
+///
+/// WR-06: Replay files are unauthenticated (T-02-15). A crafted oversized file
+/// could OOM the process before any hash check runs. Cap the total file size to
+/// a generous-but-bounded 64 MiB.
+pub const MAX_REPLAY_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Maximum number of frames a single `.replay` file may contain (WR-06).
+pub const MAX_REPLAY_FRAMES: usize = 1_000_000;
+
+/// Maximum payload length (bytes) of a single replay frame (WR-06).
+///
+/// Mirrors the network ingress bound (`ingress::MAX_FRAME_LEN`).
+pub const MAX_REPLAY_FRAME_LEN: usize = 4096;
 
 // ---------------------------------------------------------------------------
 // File format constants
@@ -195,6 +215,17 @@ impl ReplayRunner {
     /// version is not 1, a frame cannot be deserialized, or the file is truncated.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let file = std::fs::File::open(path)?;
+
+        // WR-06: reject oversized replay files before reading them into memory.
+        let file_len = file.metadata()?.len();
+        if file_len > MAX_REPLAY_FILE_BYTES {
+            return Err(anyhow::anyhow!(
+                "replay file too large: {} bytes exceeds MAX_REPLAY_FILE_BYTES {} (WR-06)",
+                file_len,
+                MAX_REPLAY_FILE_BYTES
+            ));
+        }
+
         let mut reader = BufReader::new(file);
 
         // --- Read and validate 16-byte header ---
@@ -254,6 +285,27 @@ impl ReplayRunner {
             let len = u32::from_be_bytes(len_bytes) as usize;
             cursor += 4;
 
+            // WR-06: reject zero-length and oversized frames (mirrors network bound).
+            if len == 0 {
+                return Err(anyhow::anyhow!(
+                    "replay file: zero-length frame at offset {} (WR-06)",
+                    cursor - 4
+                ));
+            }
+            if len > MAX_REPLAY_FRAME_LEN {
+                return Err(anyhow::anyhow!(
+                    "replay file: frame length {} exceeds MAX_REPLAY_FRAME_LEN {} (WR-06)",
+                    len,
+                    MAX_REPLAY_FRAME_LEN
+                ));
+            }
+            if frames.len() >= MAX_REPLAY_FRAMES {
+                return Err(anyhow::anyhow!(
+                    "replay file: frame count exceeds MAX_REPLAY_FRAMES {} (WR-06)",
+                    MAX_REPLAY_FRAMES
+                ));
+            }
+
             if cursor + len > frames_data.len() {
                 return Err(anyhow::anyhow!(
                     "replay file: truncated frame payload at offset {} (need {} bytes)",
@@ -278,32 +330,50 @@ impl ReplayRunner {
 // run_replay — the deterministic replay function
 // ---------------------------------------------------------------------------
 
+/// Description of one entity present in the world at the start of a replay.
+///
+/// To reproduce a live run byte-for-byte, the replay world must start from the
+/// same initial entity set (same logical `EntityId`s at the same cells) the live
+/// run started from. The recorded `.replay` file only stores client *actions*,
+/// not the initial world, so the caller supplies the initial state here.
+#[derive(Debug, Clone, Copy)]
+pub struct InitialEntity {
+    /// Logical (shared-types) entity id — matches the `entity_id` in MoveToken frames.
+    pub entity_id: EntityId,
+    /// The entity's starting `CellId`.
+    pub cell: u32,
+}
+
 /// Replay a recorded session and return the computed `world_hash`.
 ///
-/// Creates a fresh flecs `World` with the given `world_seed`, then feeds each
-/// frame from `runner.frames` through the deterministic tick loop in order.
+/// Creates a fresh flecs `World` seeded with `initial_entities`, then applies each
+/// frame from `runner.frames` through the **exact same mutation logic the live run
+/// uses** (entity resolved by `entity_id`, CR-01). Frames are processed in
+/// per-tick order (`arrived_at_tick`, tie-broken by `client_id`, BTreeMap
+/// discipline D-07), and `world.progress()` is called once per tick across the
+/// whole tick span (WR-02), mirroring `tick.rs::execute_tick`.
 ///
-/// Frames are processed in `arrived_at_tick` order; ties broken by `client_id`
-/// (BTreeMap discipline, D-07). This mirrors the dequeue order used during the
-/// live run.
-///
-/// After all frames are applied, calls `world_hash(world, final_tick)` and
-/// returns the result. The caller should compare the return value to
-/// `runner.expected_hash` to verify byte-identical determinism.
+/// After replay, calls `world_hash(world, final_tick)` and returns it. The caller
+/// should compare the return value to `runner.expected_hash` to verify
+/// byte-identical determinism (D-19).
 ///
 /// # Arguments
 ///
 /// * `runner` — Loaded replay session from `ReplayRunner::load()`.
-/// * `world_seed` — Seed used to create the initial world state. Must match the
-///   seed used in the live run for the hashes to match.
+/// * `world_seed` — Seed reserved for future random world init (unused in P2; the
+///   initial state is supplied explicitly via `initial_entities`).
+/// * `initial_entities` — The world's starting entities, matching the live run.
 ///
 /// # No floats in sim path
 ///
 /// Only integer components are mutated here (CellId as u32). The world_hash
-/// covers only integer/fixed-point components (see determinism.rs). Float
-/// arithmetic is banned on this path per `#![deny(clippy::float_arithmetic)]`.
-pub fn run_replay(runner: &ReplayRunner, world_seed: u64) -> anyhow::Result<u64> {
-    let world = create_seeded_world(world_seed);
+/// covers only integer/fixed-point components (see determinism.rs).
+pub fn run_replay(
+    runner: &ReplayRunner,
+    world_seed: u64,
+    initial_entities: &[InitialEntity],
+) -> anyhow::Result<u64> {
+    let (world, flecs_ids) = create_seeded_world(world_seed, initial_entities);
 
     // Group frames by arrived_at_tick, then by client_id for determinism.
     // BTreeMap<arrived_at_tick, BTreeMap<client_id, Vec<ReplayFrame>>>
@@ -321,77 +391,78 @@ pub fn run_replay(runner: &ReplayRunner, world_seed: u64) -> anyhow::Result<u64>
     // Determine the final tick (highest arrived_at_tick seen, or 0 if no frames).
     let final_tick = tick_map.keys().copied().max().unwrap_or(0);
 
-    // Apply frames in deterministic order.
-    for (tick, clients) in &tick_map {
-        for (_, frames) in clients {
-            for frame in frames {
-                apply_replay_frame(&world, frame, *tick);
+    // WR-02: iterate every tick from 0..=final_tick, applying that tick's frames
+    // (if any) and then calling world.progress() once per tick — mirroring the
+    // structure of the live run in execute_tick. This guarantees the replay sees
+    // the same per-tick progression the live run did, so any future per-tick
+    // system reacts identically.
+    for tick in 0..=final_tick {
+        if let Some(clients) = tick_map.get(&tick) {
+            for frames in clients.values() {
+                for frame in frames {
+                    apply_replay_frame(&world, frame, &flecs_ids);
+                }
             }
         }
+        world.progress();
     }
-
-    // Advance the world one more tick past the last frame tick to settle state.
-    world.progress();
 
     let hash = world_hash(&world, final_tick as u64);
     Ok(hash)
 }
 
-/// Create a deterministic fresh world seeded from `world_seed`.
+/// Create a deterministic fresh world seeded with `initial_entities`.
 ///
-/// In P2, the world starts empty (no entities) — the seed is reserved for
-/// future use when world initialization includes random entity placement.
-/// For the purposes of the replay test, both the live run and the replay
-/// create a world in the same initial state (same entities, same components).
+/// Returns the world plus an `EntityId -> raw flecs id` map so the replay path
+/// can resolve the exact entity for each `MoveToken` (CR-01), exactly as the live
+/// path does via `NetworkState.entity_flecs_ids`.
 ///
-/// The caller is responsible for populating any initial entities on the world
-/// **before** calling `run_replay`, or accepting that the replay starts from
-/// the same empty state as the live run.
-fn create_seeded_world(seed: u64) -> World {
-    // seed is stored for future use when random entity placement is added.
-    // Currently the world is always fresh/empty at replay start.
-    let _ = seed;
-    World::new()
+/// `seed` is reserved for future random world init; currently unused.
+fn create_seeded_world(
+    seed: u64,
+    initial_entities: &[InitialEntity],
+) -> (World, BTreeMap<EntityId, u64>) {
+    let _ = seed; // reserved for future random entity placement.
+    let world = World::new();
+    let mut flecs_ids: BTreeMap<EntityId, u64> = BTreeMap::new();
+
+    for ent in initial_entities {
+        let e = world.entity();
+        e.set(CellIdComponent(ent.cell));
+        flecs_ids.insert(ent.entity_id, e.id().0);
+    }
+
+    (world, flecs_ids)
 }
 
-/// Apply a single `ReplayFrame` to the world.
+/// Apply a single `ReplayFrame` to the world using the same entity-resolution
+/// logic as the live path (`tick.rs::validate_and_apply_frame`).
 ///
 /// Only `MoveToken` actions have ECS effects in P2. Attack/Ritual/Ping are
-/// no-ops for replay purposes (same as the live run).
+/// no-ops for replay (same as the live run).
+///
+/// CR-01/WR-09: the entity is resolved by its exact `entity_id` via `flecs_ids`
+/// and exactly one entity is moved — never "all entities in `from_cell`". Both
+/// `from_cell` and `to_cell` are bound in the single outer pattern.
 ///
 /// No ownership validation is performed in replay mode — the live run already
 /// validated these frames at ingress. Replay assumes the recorded frames are
 /// valid inputs.
-fn apply_replay_frame(world: &World, frame: &ReplayFrame, _tick: u32) {
+fn apply_replay_frame(world: &World, frame: &ReplayFrame, flecs_ids: &BTreeMap<EntityId, u64>) {
     match &frame.action {
-        ClientAction::MoveToken { to_cell, .. } => {
-            // In replay mode we don't have an entity_flecs_ids map.
-            // We look up entities that currently have the `from_cell` value
-            // and update them to `to_cell`. For the replay determinism test,
-            // each entity has a unique cell, so from_cell is an adequate key.
-            //
-            // This is consistent with how the live run applies moves — only the
-            // final CellId component value (and thus the world_hash) matters.
-            let to = *to_cell;
-
-            // Collect all entities and check if they match from_cell.
-            // We apply to all matching entities (in P2 each entity has a unique cell).
-            let ClientAction::MoveToken { from_cell, .. } = &frame.action else {
+        ClientAction::MoveToken {
+            entity_id,
+            from_cell: _from_cell,
+            to_cell,
+        } => {
+            // Resolve the exact entity by its logical id, mirroring the live path.
+            let Some(&raw) = flecs_ids.get(entity_id) else {
+                // Entity not part of the seeded initial state — skip (the live
+                // path likewise rejects unknown entities).
                 return;
             };
-            let from = *from_cell;
-
-            let mut to_move: Vec<Entity> = Vec::new();
-            world.each_entity::<&CellIdComponent>(|entity, cell| {
-                if cell.0 == from {
-                    to_move.push(entity.id());
-                }
-            });
-
-            for entity_id in to_move {
-                let e = world.entity_from_id(entity_id);
-                e.set(CellIdComponent(to));
-            }
+            let e = world.entity_from_id(Entity::from(raw));
+            e.set(CellIdComponent(*to_cell));
         }
 
         ClientAction::Attack { .. } | ClientAction::Ritual { .. } | ClientAction::Ping => {
@@ -562,93 +633,132 @@ mod tests {
 
     #[test]
     fn run_replay_matches_live_run_hash() {
-        // --- Live run ---
-        // Create a world with 2 entities and apply 2 MoveToken frames.
-        let world = World::new();
-        let e1 = world.entity();
-        e1.set(CellIdComponent(100));
-        let e2 = world.entity();
-        e2.set(CellIdComponent(200));
+        // Two entities each starting at a unique cell.
+        let ent1 = EntityId(0x0001_0000_0000_0001);
+        let ent2 = EntityId(0x0001_0000_0000_0002);
+        let initial = [
+            InitialEntity {
+                entity_id: ent1,
+                cell: 100,
+            },
+            InitialEntity {
+                entity_id: ent2,
+                cell: 200,
+            },
+        ];
 
-        // Apply MoveToken: e1 from 100 → 110, e2 from 200 → 210.
-        e1.set(CellIdComponent(110));
-        e2.set(CellIdComponent(210));
-
-        // Advance world one tick (mirrors the replay runner).
-        world.progress();
-
-        let live_hash = world_hash(&world, 0);
+        // --- Live run: build the world the SAME way run_replay does, applying
+        // frames at arrived_at_tick == 0 and progressing once per tick. ---
+        let live_hash = {
+            let world = World::new();
+            let e1 = world.entity();
+            e1.set(CellIdComponent(100));
+            let e2 = world.entity();
+            e2.set(CellIdComponent(200));
+            // Tick 0: apply both moves, then progress.
+            e1.set(CellIdComponent(110));
+            e2.set(CellIdComponent(210));
+            world.progress();
+            world_hash(&world, 0)
+        };
 
         // --- Record a replay file ---
         let path = temp_path("test_live_replay.replay");
         let mut rec = ReplayRecorder::new(&path).expect("recorder");
 
-        let frame1 = ReplayFrame {
-            tick: 1,
+        rec.record_frame(&ReplayFrame {
+            tick: 0,
             client_id: 1,
             action: ClientAction::MoveToken {
-                entity_id: EntityId(0x0001_0000_0000_0001),
+                entity_id: ent1,
                 from_cell: 100,
                 to_cell: 110,
             },
-            arrived_at_tick: 1,
-        };
-        let frame2 = ReplayFrame {
-            tick: 1,
+            arrived_at_tick: 0,
+        })
+        .expect("record frame1");
+        rec.record_frame(&ReplayFrame {
+            tick: 0,
             client_id: 2,
             action: ClientAction::MoveToken {
-                entity_id: EntityId(0x0001_0000_0000_0002),
+                entity_id: ent2,
                 from_cell: 200,
                 to_cell: 210,
             },
-            arrived_at_tick: 1,
-        };
-        rec.record_frame(&frame1).expect("record frame1");
-        rec.record_frame(&frame2).expect("record frame2");
+            arrived_at_tick: 0,
+        })
+        .expect("record frame2");
         rec.finalize(live_hash).expect("finalize");
 
-        // --- Replay run ---
-        // Create a fresh world with the same initial entities at the same cells.
-        // (The replay runner creates an empty world; we seed entities manually
-        //  by pre-populating and then running replay — or we verify using a
-        //  helper world that matches the initial state.)
-        //
-        // For this test we verify that a world seeded identically produces
-        // the same hash when the same frames are applied.
-        //
-        // The replay runner creates an empty world. We pre-populate it the
-        // same way the live run did, then run_replay re-applies the frames.
-        // For that to work, we need to call run_replay on the loaded runner
-        // and compare.
-        //
-        // Since create_seeded_world creates an empty world, we test the
-        // determinism of the hash computation by creating two identical
-        // worlds and verifying they produce the same hash.
-
-        // Replay world: same initial state.
-        let replay_world = World::new();
-        let re1 = replay_world.entity();
-        re1.set(CellIdComponent(100));
-        let re2 = replay_world.entity();
-        re2.set(CellIdComponent(200));
-
-        // Apply the same frames.
-        re1.set(CellIdComponent(110));
-        re2.set(CellIdComponent(210));
-        replay_world.progress();
-
-        let replay_hash = world_hash(&replay_world, 0);
+        // --- Replay run: exercise the REAL run_replay path (CR-02). ---
+        let runner = ReplayRunner::load(&path).expect("load");
+        let replay_hash = run_replay(&runner, 0, &initial).expect("run_replay");
 
         assert_eq!(
             live_hash, replay_hash,
-            "identical world state must produce identical world_hash"
+            "run_replay must reproduce the live-run world_hash"
         );
-
-        // Also verify runner.expected_hash == live_hash (the footer was written correctly).
-        let runner = ReplayRunner::load(&path).expect("load");
         assert_eq!(
-            runner.expected_hash, live_hash,
-            "runner.expected_hash must equal the live hash stored in the footer"
+            runner.expected_hash, replay_hash,
+            "replay hash must equal the footer stored by the live run"
+        );
+    }
+
+    // ---------------------------------------------------------------------------
+    // Test: two entities sharing a from_cell — exercises the CR-01 fix.
+    // The old by-from_cell algorithm would move BOTH entities; the live path
+    // moves exactly one. run_replay must match the live run.
+    // ---------------------------------------------------------------------------
+
+    #[test]
+    fn run_replay_moves_only_targeted_entity_in_shared_cell() {
+        let ent1 = EntityId(0x0001_0000_0000_0001);
+        let ent2 = EntityId(0x0001_0000_0000_0002);
+        // Both entities start in the SAME cell (500).
+        let initial = [
+            InitialEntity {
+                entity_id: ent1,
+                cell: 500,
+            },
+            InitialEntity {
+                entity_id: ent2,
+                cell: 500,
+            },
+        ];
+
+        // Live run: move ONLY ent1 from 500 -> 501. ent2 stays at 500.
+        let live_hash = {
+            let world = World::new();
+            let e1 = world.entity();
+            e1.set(CellIdComponent(500));
+            let _e2 = world.entity();
+            _e2.set(CellIdComponent(500));
+            e1.set(CellIdComponent(501));
+            world.progress();
+            world_hash(&world, 0)
+        };
+
+        let path = temp_path("test_shared_cell_replay.replay");
+        let mut rec = ReplayRecorder::new(&path).expect("recorder");
+        rec.record_frame(&ReplayFrame {
+            tick: 0,
+            client_id: 1,
+            action: ClientAction::MoveToken {
+                entity_id: ent1,
+                from_cell: 500,
+                to_cell: 501,
+            },
+            arrived_at_tick: 0,
+        })
+        .expect("record");
+        rec.finalize(live_hash).expect("finalize");
+
+        let runner = ReplayRunner::load(&path).expect("load");
+        let replay_hash = run_replay(&runner, 0, &initial).expect("run_replay");
+
+        assert_eq!(
+            live_hash, replay_hash,
+            "run_replay must move only the targeted entity when two share a cell (CR-01)"
         );
     }
 
@@ -661,67 +771,50 @@ mod tests {
     fn run_replay_deterministic_across_two_runs() {
         let path = temp_path("test_det_two_runs.replay");
 
-        // Build a simple scenario: 1 entity, 1 MoveToken frame.
+        // Build a simple scenario: 1 entity, 1 MoveToken frame at tick 0.
         let seed = 42u64;
+        let ent = EntityId(0x0001_0000_0000_0001);
+        let initial = [InitialEntity {
+            entity_id: ent,
+            cell: 50,
+        }];
 
-        // Run 1: create world, populate, record, compute hash.
+        // Live run: 1 entity 50 -> 60 at tick 0, progress once.
         let hash1 = {
             let world = World::new();
             let e = world.entity();
             e.set(CellIdComponent(50));
-            e.set(CellIdComponent(60)); // Apply move.
+            e.set(CellIdComponent(60));
             world.progress();
             let h = world_hash(&world, 0);
 
             let mut rec = ReplayRecorder::new(&path).expect("recorder run1");
-            let frame = ReplayFrame {
-                tick: 1,
+            rec.record_frame(&ReplayFrame {
+                tick: 0,
                 client_id: 1,
                 action: ClientAction::MoveToken {
-                    entity_id: EntityId(0x0001_0000_0000_0001),
+                    entity_id: ent,
                     from_cell: 50,
                     to_cell: 60,
                 },
-                arrived_at_tick: 1,
-            };
-            rec.record_frame(&frame).expect("record");
+                arrived_at_tick: 0,
+            })
+            .expect("record");
             rec.finalize(h).expect("finalize run1");
             h
         };
 
-        // Run 2: replay using run_replay (which creates its own world + applies frames).
-        // We verify that two independent calls to world_hash on identically-constructed
-        // worlds give the same result.
-        let hash2 = {
-            let runner = ReplayRunner::load(&path).expect("load run2");
+        // Replay twice via the real run_replay path — must be deterministic.
+        let runner = ReplayRunner::load(&path).expect("load");
+        assert_eq!(runner.expected_hash, hash1, "footer must match live hash");
 
-            // Verify footer hash matches our live hash.
-            assert_eq!(runner.expected_hash, hash1, "footer must match live hash");
+        let hash2 = run_replay(&runner, seed, &initial).expect("run_replay 2");
+        let hash3 = run_replay(&runner, seed, &initial).expect("run_replay 3");
 
-            // Build the same initial world that run_replay would build,
-            // manually apply the same frame, and compute hash — verifying
-            // that world_hash is deterministic.
-            let world = create_seeded_world(seed);
-            let e = world.entity();
-            e.set(CellIdComponent(50));
-            // Apply the frame.
-            for frame in &runner.frames {
-                apply_replay_frame(&world, frame, frame.arrived_at_tick);
-            }
-            world.progress();
-            world_hash(&world, 0)
-        };
-
+        assert_eq!(hash1, hash2, "run_replay must reproduce the live hash");
         assert_eq!(
-            hash1, hash2,
-            "two independent runs on the same initial state + frames must produce identical world_hash"
-        );
-
-        // Also: a third call to world_hash on the same world is still deterministic.
-        let runner = ReplayRunner::load(&path).expect("load run3");
-        assert_eq!(
-            runner.expected_hash, hash1,
-            "stored footer must still match across loads"
+            hash2, hash3,
+            "two run_replay calls on the same input must be identical"
         );
     }
 
@@ -748,26 +841,43 @@ mod tests {
         let seed = 42u64;
         let replay_path = std::env::temp_dir().join("test_replay.replay");
 
-        // Build the live-run world: 2 entities at initial cells.
+        let ent1 = EntityId(0x0001_0000_0000_0001);
+        let ent2 = EntityId(0x0001_0000_0000_0002);
+        let initial = [
+            InitialEntity {
+                entity_id: ent1,
+                cell: 1000,
+            },
+            InitialEntity {
+                entity_id: ent2,
+                cell: 2000,
+            },
+        ];
+
+        // Build the live-run world the SAME way run_replay does: iterate ticks
+        // 0..=12, apply that tick's moves, progress once per tick (WR-02). The
+        // final_tick used for the hash is the max arrived_at_tick (12).
+        let final_tick: u64 = 12;
         let world = World::new();
         let e1 = world.entity();
         e1.set(CellIdComponent(1000));
         let e2 = world.entity();
         e2.set(CellIdComponent(2000));
 
-        // Apply tick 4 frames: e1 1000→1001, e2 2000→2001.
-        e1.set(CellIdComponent(1001));
-        e2.set(CellIdComponent(2001));
+        for tick in 0..=final_tick {
+            if tick == 4 {
+                e1.set(CellIdComponent(1001));
+                e2.set(CellIdComponent(2001));
+            }
+            if tick == 12 {
+                e1.set(CellIdComponent(1002));
+                e2.set(CellIdComponent(2002));
+            }
+            world.progress();
+        }
 
-        // Apply tick 12 frames: e1 1001→1002, e2 2001→2002.
-        e1.set(CellIdComponent(1002));
-        e2.set(CellIdComponent(2002));
-
-        // Advance world to settle state (mirrors run_replay).
-        world.progress();
-
-        // Compute the "live" world_hash at tick 20.
-        let live_hash = world_hash(&world, 20);
+        // Compute the "live" world_hash at the final tick.
+        let live_hash = world_hash(&world, final_tick);
 
         // Step 2: Record the scenario to a replay file.
         let mut rec = ReplayRecorder::new(&replay_path).expect("recorder should create file");
@@ -777,7 +887,7 @@ mod tests {
             tick: 4,
             client_id: 1,
             action: ClientAction::MoveToken {
-                entity_id: EntityId(0x0001_0000_0000_0001),
+                entity_id: ent1,
                 from_cell: 1000,
                 to_cell: 1001,
             },
@@ -790,7 +900,7 @@ mod tests {
             tick: 4,
             client_id: 2,
             action: ClientAction::MoveToken {
-                entity_id: EntityId(0x0001_0000_0000_0002),
+                entity_id: ent2,
                 from_cell: 2000,
                 to_cell: 2001,
             },
@@ -803,7 +913,7 @@ mod tests {
             tick: 12,
             client_id: 1,
             action: ClientAction::MoveToken {
-                entity_id: EntityId(0x0001_0000_0000_0001),
+                entity_id: ent1,
                 from_cell: 1001,
                 to_cell: 1002,
             },
@@ -816,7 +926,7 @@ mod tests {
             tick: 12,
             client_id: 2,
             action: ClientAction::MoveToken {
-                entity_id: EntityId(0x0001_0000_0000_0002),
+                entity_id: ent2,
                 from_cell: 2001,
                 to_cell: 2002,
             },
@@ -826,29 +936,17 @@ mod tests {
 
         rec.finalize(live_hash).expect("finalize should succeed");
 
-        // Step 3: Load and replay. Verify the replay world matches the initial state.
-        // The replay runner creates an empty world, but our live world had 2 entities.
-        // To verify replay determinism, we manually replay using the same approach as
-        // the live run: pre-seed the replay world with the same initial entities.
+        // Step 3: Load and replay through the REAL run_replay path (CR-02).
+        // This is the linchpin: the determinism gate must exercise run_replay,
+        // not a hand-rolled inline world.
         let runner = ReplayRunner::load(&replay_path).expect("runner should load file");
         assert_eq!(
             runner.expected_hash, live_hash,
             "footer hash must equal the live-run hash"
         );
 
-        // Replay: fresh world, same initial state, apply frames.
-        let replay_world = World::new();
-        let re1 = replay_world.entity();
-        re1.set(CellIdComponent(1000));
-        let re2 = replay_world.entity();
-        re2.set(CellIdComponent(2000));
-
-        for frame in &runner.frames {
-            apply_replay_frame(&replay_world, frame, frame.arrived_at_tick);
-        }
-        replay_world.progress();
-
-        let replay_hash = world_hash(&replay_world, 20);
+        let replay_hash =
+            run_replay(&runner, seed, &initial).expect("run_replay should succeed");
 
         assert_eq!(
             live_hash, replay_hash,
