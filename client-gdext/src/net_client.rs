@@ -178,6 +178,12 @@ impl NetClient {
         }
     }
 
+    /// GDScript-readable connection status (true = connected to server).
+    #[func]
+    pub fn is_connected_to_server(&self) -> bool {
+        self.connected
+    }
+
     /// Take all pending DeltaEvents accumulated since the last call.
     ///
     /// Called by MacroView in process() to apply network events to the token display.

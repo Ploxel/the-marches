@@ -1,39 +1,471 @@
 //! Macro view GodotClass — renders the full Eryndor Voronoi map and player tokens.
 //!
-//! In P3 this node will:
-//! - Build an ArrayMesh from the 45,118 Eryndor Voronoi cell polygons (biome-colored fills)
-//! - Overlay the SVG parchment-style faction borders via Godot's native SVG rasterization
-//! - Render player tokens as GPU-instanced colored circles via MultiMeshInstance2D
-//! - Support free-floating Camera2D pan (mouse drag) and zoom (scroll wheel)
-//! - Show a cell hover tooltip (Azgaar name, owner faction, biome) on mouse hover
+//! # Architecture
 //!
-//! # Visual style (D-09, D-10, D-11, D-12, D-13)
+//! - One static `ArrayMesh` with biome-colored triangles built from 45k Voronoi cells
+//!   at startup (fan-triangulation from vertex[0], one draw call for the whole continent)
+//! - One `MultiMeshInstance2D` for GPU-instanced player tokens (colored circles, D-09)
+//! - Camera2D supporting free pan (middle-mouse drag) and scroll-wheel zoom (D-12)
 //!
-//! Minimalist chit/token aesthetic. No sprites or icons in P2/P3 — colored circles only.
-//! This is a deliberate anti-scope-creep guardrail.
+//! # Visual style (locked decisions D-09..D-13)
+//!
+//! Minimalist chit/token aesthetic. No sprites — colored circles only (D-09).
+//! Full 45,118-cell Eryndor map from startup (D-11).
+//! Pan + zoom free-floating camera (D-12).
+//!
+//! # cells.bin loading (T-02-14)
+//!
+//! cells.bin is loaded from the executable's parent directory at ready().
+//! A malformed or missing file logs an error and uses an empty cell list
+//! (graceful degradation — no panic, no crash on missing file).
 
+use std::collections::HashMap;
+
+use godot::classes::{
+    ArrayMesh, Camera2D, INode2D, InputEvent, InputEventMouseButton, InputEventMouseMotion,
+    MeshInstance2D, MultiMesh, MultiMeshInstance2D,
+};
+use godot::global::{godot_print, MouseButton};
 use godot::prelude::*;
+use godot::builtin::VarArray;
+use shared_types::wire_protocol::DeltaEvent;
+
+use crate::net_client::NetClient;
+
+/// Mirror of server-sim CellExport — identical postcard wire format.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CellExport {
+    pub cell_id: u32,
+    pub centroid_x: f32,
+    pub centroid_y: f32,
+    pub biome_id: u8,
+    pub polygon_vertices: Vec<[f32; 2]>,
+}
+
+/// World-space scale factor: Azgaar normalized [0,1] → Godot pixels.
+/// 8192px gives a comfortable full-world view.
+const WORLD_SCALE: f32 = 8192.0;
+
+/// Number of token instances to pre-allocate in the MultiMesh (max concurrent players).
+const MAX_TOKEN_INSTANCES: i32 = 64;
+
+/// Camera zoom limits.
+const ZOOM_MIN: f32 = 0.05; // full-map view
+const ZOOM_MAX: f32 = 8.0;
+const ZOOM_STEP: f32 = 1.1;
+
+/// Pan speed (pixels per pixel of mouse drag).
+const PAN_SPEED: f32 = 1.0;
+
+/// Faction color palette (indexed by owner_faction u16 % FACTION_COLORS.len()).
+const FACTION_COLORS: &[[f32; 3]] = &[
+    [0.85, 0.20, 0.20], // 0: red
+    [0.20, 0.45, 0.85], // 1: blue
+    [0.20, 0.75, 0.30], // 2: green
+    [0.90, 0.75, 0.15], // 3: yellow
+    [0.80, 0.45, 0.15], // 4: orange
+    [0.65, 0.20, 0.80], // 5: purple
+    [0.20, 0.80, 0.80], // 6: teal
+    [0.90, 0.30, 0.65], // 7: pink
+];
+
+/// Azgaar biome color palette — 23 entries (indices 0–22).
+///
+/// Index 0 = Ocean/Marine. Indices 1–22 match Azgaar biome IDs.
+/// See RESEARCH.md §Azgaar Biome Palette. [LOW confidence: 2017 source]
+const BIOME_COLORS: &[[f32; 3]] = &[
+    [0.329, 0.490, 0.541], // 0:  Ocean / Marine  (#547d8a)
+    [0.984, 0.980, 0.682], // 1:  Hot desert (#fbfaae)
+    [0.933, 0.961, 0.525], // 2:  Savanna (#eef586)
+    [0.714, 0.851, 0.365], // 3:  Tropical dry forest (#b6d95d)
+    [0.490, 0.796, 0.208], // 4:  Tropical wet forest (#7dcb35)
+    [0.839, 0.867, 0.498], // 5:  Xeric shrubland (#d6dd7f)
+    [0.741, 0.871, 0.510], // 6:  Temperate dry grassland (#bdde82)
+    [0.631, 0.843, 0.478], // 7:  Temperate wet grassland (#a1d77a)
+    [0.161, 0.737, 0.337], // 8:  Temperate deciduous forest (#29bc56)
+    [0.463, 0.741, 0.196], // 9:  Subtropical rain forest (#76bd32)
+    [0.882, 0.875, 0.608], // 10: Cold desert (#e1df9b)
+    [0.271, 0.702, 0.282], // 11: Temperate rain forest (#45b348)
+    [0.322, 0.643, 0.267], // 12: Coniferous wet forest (#52a444)
+    [0.435, 0.698, 0.322], // 13: Temperate coniferous forest (#6fb252)
+    [0.337, 0.486, 0.173], // 14: Subtaiga (#567c2c)
+    [0.380, 0.541, 0.220], // 15: Boreal wet forest (#618a38)
+    [0.643, 0.702, 0.427], // 16: Boreal dry forest (#a4b36d)
+    [0.675, 0.690, 0.463], // 17: Subpolar scrub (#acb076)
+    [0.710, 0.678, 0.545], // 18: Subpolar desert (#b5ad8b)
+    [0.835, 0.835, 0.616], // 19: Tundra (#d5d59d)
+    [0.749, 0.749, 0.749], // 20: Rocky desert (#bfbfbf)
+    [0.949, 0.949, 0.949], // 21: Polar desert (#f2f2f2)
+    [0.980, 0.996, 1.000], // 22: Glacier (#fafeff)
+];
+
+fn biome_color(biome_id: u8) -> Color {
+    let idx = (biome_id as usize).min(BIOME_COLORS.len() - 1);
+    let [r, g, b] = BIOME_COLORS[idx];
+    Color::from_rgb(r, g, b)
+}
+
+fn faction_color(owner_faction: u16) -> Color {
+    let idx = (owner_faction as usize) % FACTION_COLORS.len();
+    let [r, g, b] = FACTION_COLORS[idx];
+    Color::from_rgb(r, g, b)
+}
+
+fn centroid_to_world(cx: f32, cy: f32) -> Vector2 {
+    Vector2::new(cx * WORLD_SCALE, cy * WORLD_SCALE)
+}
 
 /// Macro view node — renders the full Eryndor Voronoi map at strategic scale.
-///
-/// TODO CLIENT-02: macro view rendering in Plan 03.
 #[derive(GodotClass)]
 #[class(base=Node2D)]
 pub struct MacroView {
     base: Base<Node2D>,
+    cells_loaded: bool,
+    token_count: i32,
+    /// entity_id → multimesh instance index (T-02-12).
+    token_indices: HashMap<u64, i32>,
+    token_entity_ids: HashMap<i32, u64>,
+    /// Centroid lookup: cell_id → Godot world-space position.
+    centroid_lookup: Vec<Vector2>,
+    panning: bool,
+    zoom_level: f32,
 }
 
 #[godot_api]
 impl INode2D for MacroView {
     fn init(base: Base<Node2D>) -> Self {
-        todo!("CLIENT-02: macro view rendering in Plan 03")
+        Self {
+            base,
+            cells_loaded: false,
+            token_count: 0,
+            token_indices: HashMap::new(),
+            token_entity_ids: HashMap::new(),
+            centroid_lookup: Vec::new(),
+            panning: false,
+            zoom_level: 0.12,
+        }
     }
 
     fn ready(&mut self) {
-        todo!("CLIENT-02: macro view rendering in Plan 03")
+        let cells = self.load_cells_bin();
+        if !cells.is_empty() {
+            self.build_cell_mesh(&cells);
+            self.build_centroid_lookup(&cells);
+            self.cells_loaded = true;
+            godot_print!("MacroView: loaded {} cells, mesh built", cells.len());
+        } else {
+            godot_print!("MacroView: cells.bin empty or missing — map will not render");
+        }
+        self.init_token_multimesh();
+        self.init_camera();
     }
 
     fn process(&mut self, _delta: f64) {
-        todo!("CLIENT-02: macro view rendering in Plan 03")
+        self.poll_net_events();
+    }
+
+    fn unhandled_input(&mut self, event: Gd<InputEvent>) {
+        if let Ok(mouse_motion) = event.clone().try_cast::<InputEventMouseMotion>() {
+            if self.panning {
+                let delta = mouse_motion.get_relative();
+                // Apply pan: move camera opposite to mouse direction, scaled by zoom.
+                let mut base = self.base_mut();
+                if let Some(mut cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
+                    let current_pos = cam.get_position();
+                    let zoom = cam.get_zoom();
+                    let pan = delta * (PAN_SPEED / zoom.x);
+                    cam.set_position(current_pos - pan);
+                }
+            }
+        }
+
+        if let Ok(mouse_btn) = event.try_cast::<InputEventMouseButton>() {
+            let btn = mouse_btn.get_button_index();
+            let pressed = mouse_btn.is_pressed();
+
+            match btn {
+                MouseButton::MIDDLE => {
+                    self.panning = pressed;
+                }
+                MouseButton::WHEEL_UP => {
+                    if pressed {
+                        self.zoom_level = (self.zoom_level * ZOOM_STEP).min(ZOOM_MAX);
+                        let z = self.zoom_level;
+                        let mut base = self.base_mut();
+                        if let Some(mut cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
+                            cam.set_zoom(Vector2::new(z, z));
+                        }
+                    }
+                }
+                MouseButton::WHEEL_DOWN => {
+                    if pressed {
+                        self.zoom_level = (self.zoom_level / ZOOM_STEP).max(ZOOM_MIN);
+                        let z = self.zoom_level;
+                        let mut base = self.base_mut();
+                        if let Some(mut cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
+                            cam.set_zoom(Vector2::new(z, z));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl MacroView {
+    fn load_cells_bin(&self) -> Vec<CellExport> {
+        let paths: Vec<std::path::PathBuf> = vec![
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.join("cells.bin")))
+                .unwrap_or_default(),
+            std::path::PathBuf::from("cells.bin"),
+        ];
+
+        for path in &paths {
+            if path.as_os_str().is_empty() {
+                continue;
+            }
+            match std::fs::read(path) {
+                Ok(data) => match postcard::from_bytes::<Vec<CellExport>>(&data) {
+                    Ok(cells) => {
+                        tracing::info!(path = %path.display(), count = cells.len(), "cells.bin loaded");
+                        return cells;
+                    }
+                    Err(e) => {
+                        tracing::error!(path = %path.display(), err = %e, "cells.bin bad — empty cell list (T-02-14)");
+                        return Vec::new();
+                    }
+                },
+                Err(_) => continue,
+            }
+        }
+        tracing::warn!("cells.bin not found — rendering empty map");
+        Vec::new()
+    }
+
+    /// Build ArrayMesh via fan-triangulation. Each polygon → N-2 triangles.
+    fn build_cell_mesh(&mut self, cells: &[CellExport]) {
+        let mut vertices: Vec<Vector2> = Vec::new();
+        let mut colors: Vec<Color> = Vec::new();
+
+        for cell in cells {
+            let verts = &cell.polygon_vertices;
+            if verts.len() < 3 {
+                continue;
+            }
+            let color = biome_color(cell.biome_id);
+            let v0 = Vector2::new(verts[0][0] * WORLD_SCALE, verts[0][1] * WORLD_SCALE);
+            for i in 1..(verts.len() - 1) {
+                let vi = Vector2::new(verts[i][0] * WORLD_SCALE, verts[i][1] * WORLD_SCALE);
+                let vi1 = Vector2::new(verts[i + 1][0] * WORLD_SCALE, verts[i + 1][1] * WORLD_SCALE);
+                vertices.push(v0);
+                vertices.push(vi);
+                vertices.push(vi1);
+                colors.push(color);
+                colors.push(color);
+                colors.push(color);
+            }
+        }
+
+        if vertices.is_empty() {
+            godot_print!("MacroView: no vertices generated");
+            return;
+        }
+
+        // Build VariantArray for add_surface_from_arrays.
+        // Godot Mesh.ARRAY_MAX = 13; surface array slots:
+        //   0 = ARRAY_VERTEX, 1 = ARRAY_NORMAL, 2 = ARRAY_TANGENT,
+        //   3 = ARRAY_COLOR, 4 = ARRAY_TEX_UV, ... 12 = ARRAY_INDEX
+        let mut surface_arrays = VarArray::new();
+        surface_arrays.resize(13, &Variant::nil());
+
+        let verts_packed: PackedVector2Array = vertices.iter().cloned().collect();
+        surface_arrays.set(0, &verts_packed.to_variant());
+
+        let colors_packed: PackedColorArray = colors.iter().cloned().collect();
+        surface_arrays.set(3, &colors_packed.to_variant());
+
+        let mut array_mesh = ArrayMesh::new_gd();
+        array_mesh.add_surface_from_arrays(
+            godot::classes::mesh::PrimitiveType::TRIANGLES,
+            &surface_arrays,
+        );
+
+        let mut mesh_node = MeshInstance2D::new_alloc();
+        mesh_node.set_mesh(&array_mesh);
+        mesh_node.set_name("CellMesh");
+        self.base_mut().add_child(&mesh_node);
+
+        godot_print!("MacroView: ArrayMesh built, {} triangles", vertices.len() / 3);
+    }
+
+    fn build_centroid_lookup(&mut self, cells: &[CellExport]) {
+        let max_id = cells.iter().map(|c| c.cell_id as usize).max().unwrap_or(0);
+        self.centroid_lookup = vec![Vector2::ZERO; max_id + 1];
+        for cell in cells {
+            let idx = cell.cell_id as usize;
+            if idx < self.centroid_lookup.len() {
+                self.centroid_lookup[idx] = centroid_to_world(cell.centroid_x, cell.centroid_y);
+            }
+        }
+    }
+
+    /// Initialize MultiMesh for GPU-instanced player tokens (8-gon circle, radius 4.0).
+    fn init_token_multimesh(&mut self) {
+        let radius = 4.0_f32;
+        let sides = 8;
+        let mut circle_verts: Vec<Vector2> = Vec::new();
+        let mut circle_colors: Vec<Color> = Vec::new();
+
+        for i in 0..sides {
+            let a0 = (i as f32) * std::f32::consts::TAU / (sides as f32);
+            let a1 = ((i + 1) as f32) * std::f32::consts::TAU / (sides as f32);
+            let v0 = Vector2::ZERO;
+            let v1 = Vector2::new(a0.cos() * radius, a0.sin() * radius);
+            let v2 = Vector2::new(a1.cos() * radius, a1.sin() * radius);
+            circle_verts.extend([v0, v1, v2]);
+            circle_colors.extend([Color::WHITE, Color::WHITE, Color::WHITE]);
+        }
+
+        let mut circle_arrays = VarArray::new();
+        circle_arrays.resize(13, &Variant::nil());
+        let vp: PackedVector2Array = circle_verts.iter().cloned().collect();
+        circle_arrays.set(0, &vp.to_variant());
+        let cp: PackedColorArray = circle_colors.iter().cloned().collect();
+        circle_arrays.set(3, &cp.to_variant());
+
+        let mut circle_mesh = ArrayMesh::new_gd();
+        circle_mesh.add_surface_from_arrays(
+            godot::classes::mesh::PrimitiveType::TRIANGLES,
+            &circle_arrays,
+        );
+
+        let mut multi_mesh = MultiMesh::new_gd();
+        multi_mesh.set_transform_format(
+            godot::classes::multi_mesh::TransformFormat::TRANSFORM_2D,
+        );
+        multi_mesh.set_use_colors(true);
+        multi_mesh.set_instance_count(MAX_TOKEN_INSTANCES);
+        multi_mesh.set_visible_instance_count(0);
+        multi_mesh.set_mesh(&circle_mesh);
+
+        let mut token_node = MultiMeshInstance2D::new_alloc();
+        token_node.set_multimesh(&multi_mesh);
+        token_node.set_name("TokenMesh");
+        self.base_mut().add_child(&token_node);
+    }
+
+    fn init_camera(&mut self) {
+        let mut camera = Camera2D::new_alloc();
+        camera.set_name("MapCamera");
+        // Set position and zoom BEFORE adding to tree.
+        camera.set_position(Vector2::new(WORLD_SCALE * 0.5, WORLD_SCALE * 0.5));
+        let z = self.zoom_level;
+        camera.set_zoom(Vector2::new(z, z));
+        // Add to tree FIRST, then make_current (requires is_inside_tree()).
+        self.base_mut().add_child(&camera);
+        // Re-fetch from tree to call make_current.
+        if let Some(mut cam) = self.base_mut().try_get_node_as::<Camera2D>("MapCamera") {
+            cam.make_current();
+        }
+    }
+
+    fn poll_net_events(&mut self) {
+        let maybe_client: Option<Gd<NetClient>> = self
+            .base()
+            .get_parent()
+            .and_then(|parent| parent.try_get_node_as::<NetClient>("NetClient"));
+
+        let events = match maybe_client {
+            Some(mut client_gd) => client_gd.bind_mut().take_pending_events(),
+            None => return,
+        };
+
+        for event in events {
+            self.apply_delta_event(event);
+        }
+    }
+
+    /// Apply a single DeltaEvent (T-02-12: ignore unknown entity IDs).
+    fn apply_delta_event(&mut self, event: DeltaEvent) {
+        match event {
+            DeltaEvent::EntitySpawned {
+                id,
+                cell,
+                owner_faction,
+            } => {
+                let idx = self.token_count;
+                if idx >= MAX_TOKEN_INSTANCES {
+                    tracing::warn!(entity_id = id.0, "EntitySpawned: token capacity exceeded");
+                    return;
+                }
+                self.token_indices.insert(id.0, idx);
+                self.token_entity_ids.insert(idx, id.0);
+                self.token_count += 1;
+
+                let pos = self.cell_centroid(cell);
+                let color = faction_color(owner_faction);
+                self.set_token_transform(idx, pos);
+                self.set_token_color(idx, color);
+                self.update_visible_count();
+            }
+
+            DeltaEvent::EntityMoved { id, to_cell, .. } => {
+                if let Some(&idx) = self.token_indices.get(&id.0) {
+                    let pos = self.cell_centroid(to_cell);
+                    self.set_token_transform(idx, pos);
+                }
+            }
+
+            DeltaEvent::EntityDespawned { id } => {
+                if let Some(idx) = self.token_indices.remove(&id.0) {
+                    self.token_entity_ids.remove(&idx);
+                    self.token_count = (self.token_count - 1).max(0);
+                    self.update_visible_count();
+                }
+            }
+        }
+    }
+
+    fn cell_centroid(&self, cell_id: u32) -> Vector2 {
+        self.centroid_lookup
+            .get(cell_id as usize)
+            .copied()
+            .unwrap_or(Vector2::ZERO)
+    }
+
+    fn set_token_transform(&mut self, idx: i32, pos: Vector2) {
+        let mut base = self.base_mut();
+        if let Some(mut tok) = base.try_get_node_as::<MultiMeshInstance2D>("TokenMesh") {
+            if let Some(mut mm) = tok.get_multimesh() {
+                let t = Transform2D::from_cols(
+                    Vector2::new(1.0, 0.0),
+                    Vector2::new(0.0, 1.0),
+                    pos,
+                );
+                mm.set_instance_transform_2d(idx, t);
+            }
+        }
+    }
+
+    fn set_token_color(&mut self, idx: i32, color: Color) {
+        let mut base = self.base_mut();
+        if let Some(mut tok) = base.try_get_node_as::<MultiMeshInstance2D>("TokenMesh") {
+            if let Some(mut mm) = tok.get_multimesh() {
+                mm.set_instance_color(idx, color);
+            }
+        }
+    }
+
+    fn update_visible_count(&mut self) {
+        let count = self.token_count;
+        let mut base = self.base_mut();
+        if let Some(mut tok) = base.try_get_node_as::<MultiMeshInstance2D>("TokenMesh") {
+            if let Some(mut mm) = tok.get_multimesh() {
+                mm.set_visible_instance_count(count);
+            }
+        }
     }
 }

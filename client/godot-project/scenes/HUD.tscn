@@ -1,0 +1,48 @@
+[gd_scene load_steps=2 format=3 uid="uid://hud_scene"]
+
+[ext_resource type="Script" path="res://scripts/hud.gd" id="1_hud_script"]
+
+[node name="HUD" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+script = ExtResource("1_hud_script")
+
+[node name="ConnectionStatus" type="Label" parent="."]
+layout_mode = 0
+offset_left = 1720.0
+offset_top = 10.0
+offset_right = 1910.0
+offset_bottom = 35.0
+text = "Disconnected"
+horizontal_alignment = 1
+modulate = Color(1, 0.3, 0.3, 1)
+
+[node name="PlayerList" type="VBoxContainer" parent="."]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 200.0
+offset_bottom = 210.0
+
+[node name="PlayerListLabel" type="Label" parent="PlayerList"]
+text = "Players Online:"
+modulate = Color(0.9, 0.9, 0.7, 1)
+
+[node name="HoverTooltip" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 1020.0
+offset_right = 410.0
+offset_bottom = 1070.0
+visible = false
+
+[node name="TooltipLabel" type="Label" parent="HoverTooltip"]
+text = "Cell: — | Owner: — | Biome: —"
