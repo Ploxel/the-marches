@@ -299,6 +299,12 @@ async fn recv_framed(recv: &mut quinn::RecvStream) -> anyhow::Result<TickFrame> 
     recv.read_exact(&mut len_buf).await?;
     let len = u32::from_be_bytes(len_buf) as usize;
 
+    // WR-07: reject zero-length frames before allocating a 0-byte buffer and
+    // feeding an empty slice to postcard.
+    if len == 0 {
+        return Err(anyhow::anyhow!("zero-length frame (WR-07)"));
+    }
+
     // T-02-13: Bound check before allocation.
     if len > MAX_FRAME_BYTES {
         return Err(anyhow::anyhow!(

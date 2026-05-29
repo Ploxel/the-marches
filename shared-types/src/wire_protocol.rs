@@ -83,7 +83,11 @@ pub enum DeltaEvent {
         owner_faction: u16,
     },
     /// An entity left the client's AOI or was destroyed.
-    EntityDespawned { id: EntityId },
+    ///
+    /// `cell` is the entity's last-known cell, carried so the server can
+    /// AOI-filter the despawn correctly (WR-05) — without it, despawns could not
+    /// be matched to a client's area of interest and tokens would linger forever.
+    EntityDespawned { id: EntityId, cell: u32 },
 }
 
 /// A record of a single client action used for deterministic replay (D-18).
@@ -224,12 +228,13 @@ mod tests {
             _ => panic!("expected EntitySpawned"),
         }
 
-        let despawned = DeltaEvent::EntityDespawned { id };
+        let despawned = DeltaEvent::EntityDespawned { id, cell: 77 };
         let bytes = postcard::to_allocvec(&despawned).unwrap();
         let decoded: DeltaEvent = postcard::from_bytes(&bytes).unwrap();
         match decoded {
-            DeltaEvent::EntityDespawned { id: eid } => {
+            DeltaEvent::EntityDespawned { id: eid, cell } => {
                 assert_eq!(eid, id);
+                assert_eq!(cell, 77);
             }
             _ => panic!("expected EntityDespawned"),
         }

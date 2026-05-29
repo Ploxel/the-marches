@@ -121,10 +121,17 @@ fn centroid_to_world(cx: f32, cy: f32) -> Vector2 {
 pub struct MacroView {
     base: Base<Node2D>,
     cells_loaded: bool,
+    /// High-water mark: number of instance slots ever allocated. Used as the
+    /// `visible_instance_count` so live tokens are never hidden by a shrinking
+    /// count (WR-03).
     token_count: i32,
     /// entity_id → multimesh instance index (T-02-12).
     token_indices: HashMap<u64, i32>,
     token_entity_ids: HashMap<i32, u64>,
+    /// Released instance indices available for reuse on the next spawn (WR-03).
+    /// Without this, spawning after a despawn would reuse `idx = token_count` and
+    /// alias a live token's slot.
+    free_indices: Vec<i32>,
     /// Centroid lookup: cell_id → Godot world-space position.
     centroid_lookup: Vec<Vector2>,
     panning: bool,
@@ -140,6 +147,7 @@ impl INode2D for MacroView {
             token_count: 0,
             token_indices: HashMap::new(),
             token_entity_ids: HashMap::new(),
+            free_indices: Vec::new(),
             centroid_lookup: Vec::new(),
             panning: false,
             zoom_level: 0.12,
@@ -396,14 +404,27 @@ impl MacroView {
                 cell,
                 owner_faction,
             } => {
-                let idx = self.token_count;
-                if idx >= MAX_TOKEN_INSTANCES {
-                    tracing::warn!(entity_id = id.0, "EntitySpawned: token capacity exceeded");
+                // Ignore a duplicate spawn for an already-tracked entity.
+                if self.token_indices.contains_key(&id.0) {
                     return;
                 }
+
+                // WR-03: reuse a previously released slot if one exists; otherwise
+                // allocate a fresh slot at the high-water mark.
+                let idx = if let Some(free) = self.free_indices.pop() {
+                    free
+                } else {
+                    let next = self.token_count;
+                    if next >= MAX_TOKEN_INSTANCES {
+                        tracing::warn!(entity_id = id.0, "EntitySpawned: token capacity exceeded");
+                        return;
+                    }
+                    self.token_count += 1;
+                    next
+                };
+
                 self.token_indices.insert(id.0, idx);
                 self.token_entity_ids.insert(idx, id.0);
-                self.token_count += 1;
 
                 let pos = self.cell_centroid(cell);
                 let color = faction_color(owner_faction);
@@ -419,10 +440,14 @@ impl MacroView {
                 }
             }
 
-            DeltaEvent::EntityDespawned { id } => {
+            DeltaEvent::EntityDespawned { id, .. } => {
                 if let Some(idx) = self.token_indices.remove(&id.0) {
                     self.token_entity_ids.remove(&idx);
-                    self.token_count = (self.token_count - 1).max(0);
+                    // WR-03: keep token_count (the high-water mark) so live tokens
+                    // at higher indices stay visible. Release the slot for reuse and
+                    // hide it by moving the instance far offscreen until reused.
+                    self.hide_token_instance(idx);
+                    self.free_indices.push(idx);
                     self.update_visible_count();
                 }
             }
@@ -448,6 +473,16 @@ impl MacroView {
                 mm.set_instance_transform_2d(idx, t);
             }
         }
+    }
+
+    /// Hide a released instance slot by moving it far offscreen (WR-03).
+    ///
+    /// `visible_instance_count` stays at the high-water mark so other live tokens
+    /// remain rendered; the freed slot is parked offscreen until a future spawn
+    /// reuses it.
+    fn hide_token_instance(&mut self, idx: i32) {
+        const FAR_OFFSCREEN: f32 = 1.0e9;
+        self.set_token_transform(idx, Vector2::new(FAR_OFFSCREEN, FAR_OFFSCREEN));
     }
 
     fn set_token_color(&mut self, idx: i32, color: Color) {
