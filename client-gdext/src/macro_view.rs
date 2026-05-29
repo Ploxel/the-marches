@@ -513,10 +513,11 @@ impl MacroView {
     }
 
     fn poll_net_events(&mut self) {
-        let maybe_client: Option<Gd<NetClient>> = self
-            .base()
-            .get_parent()
-            .and_then(|parent| parent.try_get_node_as::<NetClient>("NetClient"));
+        // NetClient is a CHILD of MacroView (see MacroView.tscn: NetClient parent=".").
+        // The previous code looked for it as a sibling via get_parent(), found nothing,
+        // and silently drained no events — so tokens never rendered despite "Connected".
+        let maybe_client: Option<Gd<NetClient>> =
+            self.base().try_get_node_as::<NetClient>("NetClient");
 
         let events = match maybe_client {
             Some(mut client_gd) => client_gd.bind_mut().take_pending_events(),
