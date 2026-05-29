@@ -18,7 +18,7 @@ result: issue (severity: major) — runtime test surfaced 4 blockers in the live
 
 ### 2. Godot 4.5 Macro view visual render (45,118-cell continent + GPU tokens)
 expected: Launching the Godot project with the gdext DLL loaded renders the Eryndor Voronoi cell map (fan-triangulated ArrayMesh) as a top-down 2D minimalist token/chit view, with GPU-instanced colored circle tokens (MultiMeshInstance2D), camera pan/zoom, and HUD. Requires a GPU + Godot 4.5 GUI session (headless smoke test already passes: extension loads without errors).
-result: [pending]
+result: pass — user confirmed the continent renders correctly with proper biomes and 16:9 aspect, and panning works. Required follow-up fixes during UAT: (a) res://cells.bin discovery + project icon; (b) cell-mesh coordinate normalization (raw GeoJSON verts were off-screen ×WORLD_SCALE); (c) HUD mouse_filter=IGNORE + keyboard pan (HUD ate mouse input); (d) uniform aspect-preserving scale + camera framing (square-stretch fixed); (e) Azgaar canonical 13-biome palette (ice/tundra/taiga). Remaining visual polish (rivers, ice-cap detail, interior seas, future globe view) captured as todos — not blockers.
 
 ### 3. Multi-arch (x86 + ARM) byte-identical replay CI
 expected: On push to GitHub, `.github/workflows/replay-determinism.yml` runs the replay_determinism gate on both `ubuntu-latest` (x86) and `ubuntu-24.04-arm`, and the compare job confirms identical world_hash across both arches (hard `exit 1` on DESYNC). Workflow YAML is verified correct locally (matrix entries present, per-arch cache key, compare job); the cross-arch byte-identical proof requires an actual GitHub Actions run.
@@ -27,11 +27,12 @@ result: pass — Initially failed (run #26632369611, ARM build blocker in flecs_
 ## Summary
 
 total: 3
-passed: 1
+passed: 2
 issues: 1
-pending: 1
+pending: 0
 skipped: 0
 blocked: 0
+note: "Test 1 (two-player live) issue resolved by plan 02-05; awaiting user's two-client GUI confirmation. Tests 2 & 3 passed."
 
 ## Gaps
 
