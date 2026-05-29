@@ -240,7 +240,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. ECS Core + Determinism Discipline | 4/7 | Complete    | 2026-05-28 |
-| 2. Network + Lockstep + Client Bootstrap | 0/4 | Not started | - |
+| 2. Network + Lockstep + Client Bootstrap | 4/4 | Complete    | 2026-05-29 |
 | 3. Open-World Streaming Infrastructure | 0/TBD | Not started | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |

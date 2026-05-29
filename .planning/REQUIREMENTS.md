@@ -16,7 +16,7 @@ Server core, ECS, networking, persistence.
 - [x] **INFRA-03**: PostgreSQL 17 + `sqlx` 0.8 for cold persistence (accounts, inventories, character archive, dynastic history)
 - [x] **INFRA-04**: Redis 7.x via `fred` 10.x for hot persistence (live simulation state, AoI caches)
 - [ ] **INFRA-05**: Distributed-lock layer (Redis-based) for transactional consistency across worker handovers
-- [ ] **INFRA-06**: Deterministic lockstep network protocol on `quinn` QUIC with custom tick framing
+- [x] **INFRA-06**: Deterministic lockstep network protocol on `quinn` QUIC with custom tick framing
 - [x] **INFRA-07**: Fixed-point math (`fixed` crate) on all hot determinism paths to eliminate f32/f64 cross-CPU drift
 - [x] **INFRA-08**: Lockless SPMC queues (`crossbeam-queue` / `crossfire`) for the per-worker tick scheduler
 - [ ] **INFRA-09**: ECW (Entity-Component-Worker) cluster: custom on `tokio` + `ractor` actors, no off-the-shelf framework
@@ -46,15 +46,15 @@ Map ingestion, topology, spatial indexing, streaming.
 
 ### Client & Rendering (CLIENT)
 
-- [ ] **CLIENT-01**: Godot 4.5 + `gdext` Rust bindings as the client engine
-- [ ] **CLIENT-02**: Macro view — top-down 2D minimalist token/chit aesthetic on the Voronoi cell map
+- [x] **CLIENT-01**: Godot 4.5 + `gdext` Rust bindings as the client engine
+- [x] **CLIENT-02**: Macro view — top-down 2D minimalist token/chit aesthetic on the Voronoi cell map
 - [ ] **CLIENT-03**: Shader-stamped dynamic heraldry on NPC tokens (grayscale mask + RGB enamels)
 - [ ] **CLIENT-04**: 2D normal-map dynamic lighting (torches, fires, catapult flames) on flat sprites
 - [ ] **CLIENT-05**: Postprocess VFX shaders — Perlin-noise weather, magic distortion, bloom on rituals
 - [ ] **CLIENT-06**: Hierarchical zoom — Macro chit map ↔ Micro 1:1 physical view
 - [ ] **CLIENT-07**: Legion desfragmentation — macro Legion sprite dissolves into individual soldier entities on micro zoom
 - [ ] **CLIENT-08**: Optional lightweight 3D micro layer — player-built structures and close-up units instantiated only on camera-frustum intersect
-- [ ] **CLIENT-09**: SVG parchment-style border rendering via Godot native SVG
+- [x] **CLIENT-09**: SVG parchment-style border rendering via Godot native SVG
 - [ ] **CLIENT-10**: Heraldry designer UI — enamels, metals, partitions, charges (unlocked at knight-rank)
 
 ### Combat (COMBAT)
@@ -116,7 +116,7 @@ Map ingestion, topology, spatial indexing, streaming.
 - [ ] **LIFE-05**: Sudden-death rule — initiating an extermination assault exposes the agressor to immediate CK on defeat
 - [ ] **LIFE-06**: Backdown-breach rule — violating surrender terms voids PK protection, next defeat is CK
 - [ ] **LIFE-07**: Dynastic reincarnation — heir inherits lands, surname, arms, dynastic chest, % of skill memory
-- [ ] **LIFE-08**: Home Anchoring — character bound to a Home cell (rented room, owned house, or fortress chamber)
+- [x] **LIFE-08**: Home Anchoring — character bound to a Home cell (rented room, owned house, or fortress chamber)
 - [ ] **LIFE-09**: Home Anchor invulnerability — offline characters at home cannot be harmed, robbed, or destroyed
 
 ### Asynchronous Roles (ASYNC)
@@ -210,7 +210,7 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | INFRA-03 | Phase 1 | Complete |
 | INFRA-04 | Phase 1 | Complete |
 | INFRA-05 | Phase 3 | Pending |
-| INFRA-06 | Phase 2 | Pending |
+| INFRA-06 | Phase 2 | Complete |
 | INFRA-07 | Phase 1 | Complete |
 | INFRA-08 | Phase 1 | Complete |
 | INFRA-09 | Phase 7 | Pending |
@@ -232,15 +232,15 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | WORLD-13 | Phase 3 | Pending |
 | WORLD-14 | Phase 3 | Pending |
 | WORLD-15 | Phase 3 | Pending |
-| CLIENT-01 | Phase 2 | Pending |
-| CLIENT-02 | Phase 2 | Pending |
+| CLIENT-01 | Phase 2 | Complete |
+| CLIENT-02 | Phase 2 | Complete |
 | CLIENT-03 | Phase 4 | Pending |
 | CLIENT-04 | Phase 4 | Pending |
 | CLIENT-05 | Phase 4 | Pending |
 | CLIENT-06 | Phase 3 | Pending |
 | CLIENT-07 | Phase 4 | Pending |
 | CLIENT-08 | Phase 4 | Pending |
-| CLIENT-09 | Phase 2 | Pending |
+| CLIENT-09 | Phase 2 | Complete |
 | CLIENT-10 | Phase 6 | Pending |
 | COMBAT-01 | Phase 4 | Pending |
 | COMBAT-02 | Phase 4 | Pending |
@@ -284,7 +284,7 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | LIFE-05 | Phase 6 | Pending |
 | LIFE-06 | Phase 6 | Pending |
 | LIFE-07 | Phase 6 | Pending |
-| LIFE-08 | Phase 2 | Pending |
+| LIFE-08 | Phase 2 | Complete |
 | LIFE-09 | Phase 6 | Pending |
 | ASYNC-01 | Phase 6 | Pending |
 | ASYNC-02 | Phase 6 | Pending |
