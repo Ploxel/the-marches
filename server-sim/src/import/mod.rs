@@ -21,4 +21,5 @@ pub mod azgaar_json;
 pub mod cells_export;
 pub mod geojson;
 pub mod heightmap;
+pub mod rivers_export;
 pub mod seeder;

@@ -44,6 +44,19 @@ pub struct RiverFeature {
     pub river_id: u32,
     pub river_name: Option<String>,
     pub river_type: String,
+    /// Discharge value from Azgaar GeoJSON "discharge" property (D-09).
+    /// Falls back to 1.0 if the property is absent.
+    pub discharge: Option<f32>,
+    /// LineString coordinates in geographic (lon/lat) coordinates.
+    pub points: Vec<[f64; 2]>,
+}
+
+/// A single route/road feature parsed from the GeoJSON routes file.
+#[derive(Debug, Clone)]
+pub struct RouteFeature {
+    pub route_id: u32,
+    /// Route type from Azgaar "group" property (e.g. "roads", "searoutes", "trails").
+    pub route_type: String,
     /// LineString coordinates in geographic (lon/lat) coordinates.
     pub points: Vec<[f64; 2]>,
 }
@@ -183,17 +196,80 @@ pub fn parse_rivers_geojson(path: &Path) -> anyhow::Result<Vec<RiverFeature>> {
             .unwrap_or("River")
             .to_string();
 
+        // D-09: Extract discharge from Azgaar "discharge" property (numeric, controls
+        // river width on client). Falls back to 1.0 if absent.
+        let discharge = props
+            .get("discharge")
+            .and_then(|v| v.as_f64())
+            .map(|f| f as f32);
+
         let points = extract_linestring_points(&feat.geometry);
 
         rivers.push(RiverFeature {
             river_id,
             river_name,
             river_type,
+            discharge,
             points,
         });
     }
 
     Ok(rivers)
+}
+
+/// Parse the Azgaar Routes GeoJSON file into a Vec of RouteFeature.
+///
+/// Routes use the "group" property (not "type") for categorization.
+/// Expected groups: "roads", "searoutes", "trails".
+///
+/// # Arguments
+///
+/// * `path` - Path to the GeoJSON routes file.
+pub fn parse_routes_geojson(path: &std::path::Path) -> anyhow::Result<Vec<RouteFeature>> {
+    let file = std::fs::File::open(path)
+        .with_context(|| format!("Failed to open routes GeoJSON at {:?}", path))?;
+    let reader = std::io::BufReader::new(file);
+
+    let geojson_str = std::io::read_to_string(reader)
+        .with_context(|| format!("Failed to read routes GeoJSON at {:?}", path))?;
+
+    let gj: geojson::GeoJson = geojson_str
+        .parse()
+        .with_context(|| format!("Failed to parse routes GeoJSON at {:?}", path))?;
+
+    let fc = match gj {
+        geojson::GeoJson::FeatureCollection(fc) => fc,
+        _ => anyhow::bail!("Expected FeatureCollection in routes GeoJSON"),
+    };
+
+    let mut routes = Vec::with_capacity(fc.features.len());
+
+    for feat in fc.features {
+        let props = feat.properties.as_ref().unwrap_or(&serde_json::Map::new()).clone();
+
+        let route_id = props
+            .get("id")
+            .and_then(|v| v.as_f64())
+            .map(|f| f as u32)
+            .unwrap_or(0);
+
+        // Azgaar Routes GeoJSON uses "group" for route categorization.
+        let route_type = props
+            .get("group")
+            .and_then(|v| v.as_str())
+            .unwrap_or("roads")
+            .to_string();
+
+        let points = extract_linestring_points(&feat.geometry);
+
+        routes.push(RouteFeature {
+            route_id,
+            route_type,
+            points,
+        });
+    }
+
+    Ok(routes)
 }
 
 /// Extract exterior ring vertices from a GeoJSON Polygon geometry.
