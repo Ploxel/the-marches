@@ -6,3 +6,6 @@ edition = "2021"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 fixed = "1.31"
+
+[dev-dependencies]
+postcard = { version = "1", features = ["alloc"] }

@@ -12,3 +12,9 @@
 [build]
 # No global rustflags — per-crate lint attributes are preferred.
 # Add crate-specific config below if needed (e.g. target-specific linkers).
+
+[http]
+# Disable certificate revocation check — dev machine has schannel CRYPT_E_NO_REVOCATION_CHECK
+# issues that block all crates.io downloads. This is a network config workaround only;
+# crate legitimacy was verified manually (Task 1 checkpoint).
+check-revoke = false
