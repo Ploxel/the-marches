@@ -102,7 +102,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 **Wave 1**
 
-- [ ] 02-01-PLAN.md — Wire protocol types (shared-types) + quinn server scaffold + gdext cdylib skeleton + package legitimacy checkpoint
+- [x] 02-01-PLAN.md — Wire protocol types (shared-types) + quinn server scaffold + gdext cdylib skeleton + package legitimacy checkpoint (2026-05-29)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 

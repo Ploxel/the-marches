@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-29T04:56:03.898Z"
-last_activity: 2026-05-29 -- Phase 02 planning complete
+last_updated: "2026-05-29T06:30:00.000Z"
+last_activity: 2026-05-29 -- Phase 02 Plan 01 complete
 progress:
   total_phases: 7
   completed_phases: 0
@@ -25,11 +25,11 @@ See: .planning/PROJECT.md (updated 2026-05-27)
 ## Current Position
 
 Phase: 2
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-05-29 -- Phase 02 planning complete
+Plan: 1 complete, 2 next
+Status: Executing
+Last activity: 2026-05-29 -- Phase 02 Plan 01 complete
 
-Progress: [██████░░░░] 57%
+Progress: [██████░░░░] 60%
 
 ## Performance Metrics
 
@@ -81,6 +81,11 @@ Recent decisions affecting current work:
 - Bigram (2-gram) chain chosen over trigram for name generator — better generativity on small corpora (109-265 names per base).
 - SC-5 uniqueness threshold (9800/10000) achievable within 50k attempt budget; naively 10k sequential produces only 89% unique due to small corpora (Goblin: 109 training names).
 - Corpus extracted from Eryndor Full 2026-05-28-07-06.json (updated map re-export vs plan's 2026-05-27 reference).
+- postcard 1.1.3 chosen over bincode for wire serialization (bincode unmaintained since late 2025; postcard has stable wire format + active maintenance).
+- Two unidirectional quinn streams per client: client→server ingress + server→client egress (avoids bidirectional half-close complexity).
+- gdext unsafe impl ExtensionLibrary isolated to mod entry with #[allow(unsafe_code)] — crate-wide deny(unsafe_code) preserved.
+- MAX_FRAME_LEN=4096 bytes (T-02-02 OOM guard), INGRESS_QUEUE_CAPACITY=64 (T-02-03 DoS mitigation).
+- .cargo/config.toml http.check-revoke=false required for dev machine schannel SSL revocation issue (same root cause as [ASSUMED] tags in research).
 
 ### Pending Todos
 
@@ -107,6 +112,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-28T19:55:53.781Z
-Stopped at: Phase 2 context gathered
-Resume file: .planning/phases/02-network-lockstep-client-bootstrap/02-CONTEXT.md
+Last session: 2026-05-29T06:30:00.000Z
+Stopped at: Completed Phase 02 Plan 01 (wire protocol + QUIC scaffold + gdext)
+Resume file: .planning/phases/02-network-lockstep-client-bootstrap/02-02-PLAN.md
