@@ -239,12 +239,19 @@ async fn main() {
     // Step 4b: Export cells.bin for the Godot client rendering pipeline.
     //
     // The client loads this file at startup to build the static 45k-cell ArrayMesh
-    // and centroid lookup table. Written to the working directory ("cells.bin").
+    // and centroid lookup table. Written into the Godot project dir so the client
+    // resolves it via `res://cells.bin` regardless of process cwd; falls back to the
+    // working directory if the project dir is absent (e.g. headless server-only runs).
     // T-02-14: cells.bin contains only public Azgaar geometry — no secrets.
     // Failure to export is non-fatal; logged as a warning to allow headless server use.
     tracing::info!("Exporting cells.bin for client rendering...");
-    match export_cells_bin(&cells_geojson, &parsed_world.cells, Path::new("cells.bin")) {
-        Ok(()) => {} // logged inside export_cells_bin
+    let cells_bin_path = if Path::new("client/godot-project").is_dir() {
+        Path::new("client/godot-project/cells.bin")
+    } else {
+        Path::new("cells.bin")
+    };
+    match export_cells_bin(&cells_geojson, &parsed_world.cells, cells_bin_path) {
+        Ok(()) => tracing::info!(path = %cells_bin_path.display(), "cells.bin exported"),
         Err(e) => tracing::warn!(error = %e, "cells.bin export failed — client will render empty map"),
     }
 

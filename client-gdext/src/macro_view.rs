@@ -245,7 +245,16 @@ impl INode2D for MacroView {
 
 impl MacroView {
     fn load_cells_bin(&self) -> Vec<CellExport> {
+        // First candidate: res://cells.bin resolved to a real filesystem path. This is
+        // robust regardless of the process cwd (Godot sets cwd to the project dir when
+        // launched with --path, so a bare "cells.bin" relative lookup misses the repo root).
+        let res_path = std::path::PathBuf::from(
+            godot::classes::ProjectSettings::singleton()
+                .globalize_path("res://cells.bin")
+                .to_string(),
+        );
         let paths: Vec<std::path::PathBuf> = vec![
+            res_path,
             std::env::current_exe()
                 .ok()
                 .and_then(|p| p.parent().map(|d| d.join("cells.bin")))
