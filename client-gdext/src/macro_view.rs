@@ -73,30 +73,23 @@ const FACTION_COLORS: &[[f32; 3]] = &[
 ///
 /// Index 0 = Ocean/Marine. Indices 1–22 match Azgaar biome IDs.
 /// See RESEARCH.md §Azgaar Biome Palette. [LOW confidence: 2017 source]
+// Azgaar Fantasy Map Generator's canonical 13-biome palette (indices 0–12).
+// The GeoJSON `biome` field uses these IDs; the old 23-entry palette belonged to a
+// different taxonomy, which is why Glacier (11), Tundra (10) and Taiga (9) rendered wrong.
 const BIOME_COLORS: &[[f32; 3]] = &[
-    [0.329, 0.490, 0.541], // 0:  Ocean / Marine  (#547d8a)
-    [0.984, 0.980, 0.682], // 1:  Hot desert (#fbfaae)
-    [0.933, 0.961, 0.525], // 2:  Savanna (#eef586)
-    [0.714, 0.851, 0.365], // 3:  Tropical dry forest (#b6d95d)
-    [0.490, 0.796, 0.208], // 4:  Tropical wet forest (#7dcb35)
-    [0.839, 0.867, 0.498], // 5:  Xeric shrubland (#d6dd7f)
-    [0.741, 0.871, 0.510], // 6:  Temperate dry grassland (#bdde82)
-    [0.631, 0.843, 0.478], // 7:  Temperate wet grassland (#a1d77a)
-    [0.161, 0.737, 0.337], // 8:  Temperate deciduous forest (#29bc56)
-    [0.463, 0.741, 0.196], // 9:  Subtropical rain forest (#76bd32)
-    [0.882, 0.875, 0.608], // 10: Cold desert (#e1df9b)
-    [0.271, 0.702, 0.282], // 11: Temperate rain forest (#45b348)
-    [0.322, 0.643, 0.267], // 12: Coniferous wet forest (#52a444)
-    [0.435, 0.698, 0.322], // 13: Temperate coniferous forest (#6fb252)
-    [0.337, 0.486, 0.173], // 14: Subtaiga (#567c2c)
-    [0.380, 0.541, 0.220], // 15: Boreal wet forest (#618a38)
-    [0.643, 0.702, 0.427], // 16: Boreal dry forest (#a4b36d)
-    [0.675, 0.690, 0.463], // 17: Subpolar scrub (#acb076)
-    [0.710, 0.678, 0.545], // 18: Subpolar desert (#b5ad8b)
-    [0.835, 0.835, 0.616], // 19: Tundra (#d5d59d)
-    [0.749, 0.749, 0.749], // 20: Rocky desert (#bfbfbf)
-    [0.949, 0.949, 0.949], // 21: Polar desert (#f2f2f2)
-    [0.980, 0.996, 1.000], // 22: Glacier (#fafeff)
+    [0.275, 0.431, 0.671], // 0:  Marine / ocean            (#466eab)
+    [0.984, 0.906, 0.624], // 1:  Hot desert                (#fbe79f)
+    [0.710, 0.722, 0.529], // 2:  Cold desert               (#b5b887)
+    [0.824, 0.816, 0.510], // 3:  Savanna                   (#d2d082)
+    [0.784, 0.839, 0.561], // 4:  Grassland                 (#c8d68f)
+    [0.714, 0.851, 0.365], // 5:  Tropical seasonal forest  (#b6d95d)
+    [0.161, 0.737, 0.337], // 6:  Temperate deciduous forest(#29bc56)
+    [0.490, 0.796, 0.208], // 7:  Tropical rainforest       (#7dcb35)
+    [0.251, 0.612, 0.263], // 8:  Temperate rainforest      (#409c43)
+    [0.294, 0.420, 0.196], // 9:  Taiga                     (#4b6b32)
+    [0.588, 0.471, 0.294], // 10: Tundra                    (#96784b)
+    [0.835, 0.906, 0.922], // 11: Glacier / ice             (#d5e7eb)
+    [0.043, 0.569, 0.192], // 12: Wetland                   (#0b9131)
 ];
 
 fn biome_color(biome_id: u8) -> Color {
