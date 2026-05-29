@@ -578,6 +578,10 @@ impl MacroView {
                 self.set_token_transform(idx, pos);
                 self.set_token_color(idx, color);
                 self.update_visible_count();
+                godot_print!(
+                    "MacroView: token spawned entity={} cell={} pos=({:.0},{:.0}) owned={}",
+                    id.0, cell, pos.x, pos.y, self.owned_entity_id == Some(id.0)
+                );
             }
 
             DeltaEvent::EntityMoved { id, to_cell, .. } => {

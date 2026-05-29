@@ -183,21 +183,28 @@ async fn handle_connection(
         }
     };
 
-    // Client→Server: accept a unidirectional receive stream.
+    // Start egress FIRST, before accepting the ingress stream. A QUIC unidirectional
+    // stream is not visible to the peer until bytes are written to it; run_egress writes
+    // the buffered TickFrames (EntityAssigned + EntitySpawned) as soon as the tick loop
+    // produces them, which makes the client's `accept_uni()` resolve. Previously this was
+    // spawned AFTER `accept_uni().await` below, which deadlocked: the server waited for the
+    // client to write (ingress) while the client waited for the server to write (egress),
+    // and neither side wrote first — so nothing ever rendered despite "Connected".
+    let egress_handle = tokio::spawn(run_egress(send, egress_rx));
+
+    // Client→Server: accept a unidirectional receive stream. This may stay pending until
+    // the client sends its first action — that's fine, it no longer blocks egress.
     let recv = match conn.accept_uni().await {
         Ok(r) => r,
         Err(e) => {
             tracing::warn!(client_id = client_id.0, err = %e, "failed to accept ingress stream");
+            egress_handle.abort();
             deregister_ingress(&ingress_registry, client_id.0);
             deregister_egress(&egress_registry, client_id.0);
             push_disconnect(&disconnect_events, client_id.0);
             return;
         }
     };
-
-    // Spawn the egress task; await the ingress task so we can deregister the
-    // queue when the client's stream closes.
-    let egress_handle = tokio::spawn(run_egress(send, egress_rx));
 
     // Run ingress inline (not detached) so we know when the stream ends and can
     // remove the client's queue from the registry — otherwise the tick loop would
