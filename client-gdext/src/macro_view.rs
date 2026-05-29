@@ -111,10 +111,6 @@ fn faction_color(owner_faction: u16) -> Color {
     Color::from_rgb(r, g, b)
 }
 
-fn centroid_to_world(cx: f32, cy: f32) -> Vector2 {
-    Vector2::new(cx * WORLD_SCALE, cy * WORLD_SCALE)
-}
-
 /// Macro view node — renders the full Eryndor Voronoi map at strategic scale.
 #[derive(GodotClass)]
 #[class(base=Node2D)]
@@ -140,6 +136,11 @@ pub struct MacroView {
     owned_entity_id: Option<u64>,
     /// The cell currently occupied by our owned entity (for MoveToken from_cell).
     owned_entity_cell: Option<u32>,
+    /// Bounding box of all polygon vertices (raw GeoJSON space), used to normalize
+    /// both the cell mesh and the token centroids into a shared [0,1]*WORLD_SCALE
+    /// space so the map is framed by the camera and tokens land on their cells.
+    bbox_min: Vector2,
+    bbox_span: Vector2,
 }
 
 #[godot_api]
@@ -157,12 +158,15 @@ impl INode2D for MacroView {
             zoom_level: 0.12,
             owned_entity_id: None,
             owned_entity_cell: None,
+            bbox_min: Vector2::ZERO,
+            bbox_span: Vector2::new(1.0, 1.0),
         }
     }
 
     fn ready(&mut self) {
         let cells = self.load_cells_bin();
         if !cells.is_empty() {
+            self.compute_bbox(&cells);
             self.build_cell_mesh(&cells);
             self.build_centroid_lookup(&cells);
             self.cells_loaded = true;
@@ -174,8 +178,9 @@ impl INode2D for MacroView {
         self.init_camera();
     }
 
-    fn process(&mut self, _delta: f64) {
+    fn process(&mut self, delta: f64) {
         self.poll_net_events();
+        self.keyboard_pan(delta);
     }
 
     fn unhandled_input(&mut self, event: Gd<InputEvent>) {
@@ -295,10 +300,10 @@ impl MacroView {
                 continue;
             }
             let color = biome_color(cell.biome_id);
-            let v0 = Vector2::new(verts[0][0] * WORLD_SCALE, verts[0][1] * WORLD_SCALE);
+            let v0 = self.normalize_vert(verts[0][0], verts[0][1]);
             for i in 1..(verts.len() - 1) {
-                let vi = Vector2::new(verts[i][0] * WORLD_SCALE, verts[i][1] * WORLD_SCALE);
-                let vi1 = Vector2::new(verts[i + 1][0] * WORLD_SCALE, verts[i + 1][1] * WORLD_SCALE);
+                let vi = self.normalize_vert(verts[i][0], verts[i][1]);
+                let vi1 = self.normalize_vert(verts[i + 1][0], verts[i + 1][1]);
                 vertices.push(v0);
                 vertices.push(vi);
                 vertices.push(vi1);
@@ -340,14 +345,86 @@ impl MacroView {
         godot_print!("MacroView: ArrayMesh built, {} triangles", vertices.len() / 3);
     }
 
+    /// Compute the bounding box over all polygon vertices (raw GeoJSON space).
+    /// Stored so the mesh and token centroids share one normalization basis.
+    fn compute_bbox(&mut self, cells: &[CellExport]) {
+        let mut min_x = f32::MAX;
+        let mut min_y = f32::MAX;
+        let mut max_x = f32::MIN;
+        let mut max_y = f32::MIN;
+        for cell in cells {
+            for v in &cell.polygon_vertices {
+                if v[0] < min_x { min_x = v[0]; }
+                if v[1] < min_y { min_y = v[1]; }
+                if v[0] > max_x { max_x = v[0]; }
+                if v[1] > max_y { max_y = v[1]; }
+            }
+        }
+        // Guard against degenerate/empty spans.
+        let span_x = if max_x > min_x { max_x - min_x } else { 1.0 };
+        let span_y = if max_y > min_y { max_y - min_y } else { 1.0 };
+        self.bbox_min = Vector2::new(min_x, min_y);
+        self.bbox_span = Vector2::new(span_x, span_y);
+        godot_print!(
+            "MacroView: bbox min=({:.2},{:.2}) span=({:.2},{:.2})",
+            min_x, min_y, span_x, span_y
+        );
+    }
+
+    /// Map a raw GeoJSON vertex into the shared [0,1]*WORLD_SCALE render space.
+    /// Y is flipped (GeoJSON latitude increases upward; screen Y increases downward).
+    fn normalize_vert(&self, x: f32, y: f32) -> Vector2 {
+        let nx = (x - self.bbox_min.x) / self.bbox_span.x;
+        let ny = (y - self.bbox_min.y) / self.bbox_span.y;
+        Vector2::new(nx * WORLD_SCALE, (1.0 - ny) * WORLD_SCALE)
+    }
+
     fn build_centroid_lookup(&mut self, cells: &[CellExport]) {
         let max_id = cells.iter().map(|c| c.cell_id as usize).max().unwrap_or(0);
         self.centroid_lookup = vec![Vector2::ZERO; max_id + 1];
         for cell in cells {
             let idx = cell.cell_id as usize;
-            if idx < self.centroid_lookup.len() {
-                self.centroid_lookup[idx] = centroid_to_world(cell.centroid_x, cell.centroid_y);
+            if idx >= self.centroid_lookup.len() {
+                continue;
             }
+            // Derive the centroid from the mean of the cell's polygon vertices in the
+            // SAME normalized space as the mesh, so tokens land on their cells.
+            let verts = &cell.polygon_vertices;
+            if verts.is_empty() {
+                continue;
+            }
+            let mut sx = 0.0_f32;
+            let mut sy = 0.0_f32;
+            for v in verts {
+                let p = self.normalize_vert(v[0], v[1]);
+                sx += p.x;
+                sy += p.y;
+            }
+            let n = verts.len() as f32;
+            self.centroid_lookup[idx] = Vector2::new(sx / n, sy / n);
+        }
+    }
+
+    /// Keyboard panning (arrow keys + WASD). Robust even if a full-screen HUD Control
+    /// consumes mouse events before they reach `unhandled_input` (middle-drag pan).
+    fn keyboard_pan(&mut self, delta: f64) {
+        use godot::global::Key;
+        let input = godot::classes::Input::singleton();
+        let mut dir = Vector2::ZERO;
+        if input.is_key_pressed(Key::LEFT) || input.is_key_pressed(Key::A) { dir.x -= 1.0; }
+        if input.is_key_pressed(Key::RIGHT) || input.is_key_pressed(Key::D) { dir.x += 1.0; }
+        if input.is_key_pressed(Key::UP) || input.is_key_pressed(Key::W) { dir.y -= 1.0; }
+        if input.is_key_pressed(Key::DOWN) || input.is_key_pressed(Key::S) { dir.y += 1.0; }
+        if dir == Vector2::ZERO {
+            return;
+        }
+        let mut base = self.base_mut();
+        if let Some(mut cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
+            let zoom = cam.get_zoom();
+            // Speed scales inversely with zoom so panning feels constant on screen.
+            let speed = (1200.0 / zoom.x.max(0.01)) * (delta as f32);
+            let pos = cam.get_position();
+            cam.set_position(pos + dir * speed);
         }
     }
 

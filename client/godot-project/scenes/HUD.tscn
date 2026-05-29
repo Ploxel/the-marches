@@ -13,10 +13,12 @@ offset_left = 0.0
 offset_top = 0.0
 offset_right = 0.0
 offset_bottom = 0.0
+mouse_filter = 2
 script = ExtResource("1_hud_script")
 
 [node name="ConnectionStatus" type="Label" parent="."]
 layout_mode = 0
+mouse_filter = 2
 offset_left = 1720.0
 offset_top = 10.0
 offset_right = 1910.0
