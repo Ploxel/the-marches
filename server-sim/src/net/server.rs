@@ -23,12 +23,11 @@ use std::sync::{Arc, Mutex};
 use crossbeam_queue::ArrayQueue;
 use quinn::{Endpoint, ServerConfig};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use shared_types::wire_protocol::ActionFrame;
+use shared_types::wire_protocol::{ActionFrame, TickFrame};
 use tokio::sync::mpsc;
 
 use crate::net::egress::run_egress;
 use crate::net::ingress::run_ingress;
-use shared_types::wire_protocol::TickFrame;
 
 /// Newtype for client connection IDs.
 ///
@@ -51,6 +50,11 @@ pub const BIND_ADDR: &str = "0.0.0.0:7777";
 /// in a `Mutex` because the accept loop mutates it while the tick loop reads it.
 pub type IngressRegistry = Arc<Mutex<BTreeMap<u16, Arc<ArrayQueue<ActionFrame>>>>>;
 
+/// Shared egress sender map: client_id → mpsc::Sender<TickFrame>.
+///
+/// Populated by the accept loop on connect; drained by the tick loop fanout.
+pub type EgressRegistry = Arc<Mutex<BTreeMap<u16, mpsc::Sender<TickFrame>>>>;
+
 /// Start the QUIC server and accept client connections indefinitely.
 ///
 /// Each accepted connection is handled in a spawned tokio task. On connect, a
@@ -64,6 +68,9 @@ pub type IngressRegistry = Arc<Mutex<BTreeMap<u16, Arc<ArrayQueue<ActionFrame>>>
 /// per-connection handshake does NOT terminate the accept loop (CR-03).
 pub async fn run_server(
     ingress_registry: IngressRegistry,
+    egress_registry: EgressRegistry,
+    connect_events: Arc<Mutex<Vec<u16>>>,
+    disconnect_events: Arc<Mutex<Vec<u16>>>,
     queue_capacity: usize,
 ) -> anyhow::Result<()> {
     let server_config = build_server_config()?;
@@ -119,11 +126,32 @@ pub async fn run_server(
             }
         }
 
+        // Create the egress mpsc channel for this client and register the sender.
+        let (egress_tx, egress_rx) = mpsc::channel::<TickFrame>(16);
+        match egress_registry.lock() {
+            Ok(mut reg) => {
+                reg.insert(client_id.0, egress_tx);
+            }
+            Err(e) => {
+                tracing::error!(client_id = client_id.0, err = %e, "egress registry poisoned — dropping connection");
+                deregister_ingress(&ingress_registry, client_id.0);
+                continue;
+            }
+        }
+
+        // Push a connect event so the tick loop spawns the player entity.
+        if let Ok(mut events) = connect_events.lock() {
+            events.push(client_id.0);
+        }
+
         tokio::spawn(handle_connection(
             conn,
             client_id,
             queue,
             ingress_registry.clone(),
+            egress_registry.clone(),
+            egress_rx,
+            disconnect_events.clone(),
         ));
     }
 
@@ -139,13 +167,18 @@ async fn handle_connection(
     client_id: ClientId,
     ingress_queue: Arc<ArrayQueue<ActionFrame>>,
     ingress_registry: IngressRegistry,
+    egress_registry: EgressRegistry,
+    egress_rx: mpsc::Receiver<TickFrame>,
+    disconnect_events: Arc<Mutex<Vec<u16>>>,
 ) {
     // Server→Client: open a unidirectional send stream.
     let send = match conn.open_uni().await {
         Ok(s) => s,
         Err(e) => {
             tracing::warn!(client_id = client_id.0, err = %e, "failed to open egress stream");
-            deregister(&ingress_registry, client_id.0);
+            deregister_ingress(&ingress_registry, client_id.0);
+            deregister_egress(&egress_registry, client_id.0);
+            push_disconnect(&disconnect_events, client_id.0);
             return;
         }
     };
@@ -155,23 +188,16 @@ async fn handle_connection(
         Ok(r) => r,
         Err(e) => {
             tracing::warn!(client_id = client_id.0, err = %e, "failed to accept ingress stream");
-            deregister(&ingress_registry, client_id.0);
+            deregister_ingress(&ingress_registry, client_id.0);
+            deregister_egress(&egress_registry, client_id.0);
+            push_disconnect(&disconnect_events, client_id.0);
             return;
         }
     };
 
-    // Bounded mpsc channel for tick frames destined for this client.
-    // Capacity 16: the egress task should drain faster than ticks arrive (5 Hz).
-    let (egress_tx, egress_rx) = mpsc::channel::<TickFrame>(16);
-
     // Spawn the egress task; await the ingress task so we can deregister the
     // queue when the client's stream closes.
     let egress_handle = tokio::spawn(run_egress(send, egress_rx));
-
-    // TODO CLIENT-01: register (client_id, egress_tx) in the server's egress table
-    // so the tick loop can broadcast TickFrames. For now the sender is dropped when
-    // this scope ends, which closes the egress channel and terminates run_egress.
-    let _ = egress_tx;
 
     // Run ingress inline (not detached) so we know when the stream ends and can
     // remove the client's queue from the registry — otherwise the tick loop would
@@ -181,12 +207,17 @@ async fn handle_connection(
     // enabled, pass the NetworkState.server_tick handle (WR-01).
     run_ingress(recv, ingress_queue, client_id.0, None, None).await;
 
-    deregister(&ingress_registry, client_id.0);
+    // Client stream closed — deregister and push disconnect event.
+    deregister_ingress(&ingress_registry, client_id.0);
+    deregister_egress(&egress_registry, client_id.0);
+    push_disconnect(&disconnect_events, client_id.0);
     egress_handle.abort();
+
+    tracing::info!(client_id = client_id.0, "client disconnected");
 }
 
 /// Remove a client's ingress queue from the shared registry on disconnect.
-fn deregister(registry: &IngressRegistry, client_id: u16) {
+fn deregister_ingress(registry: &IngressRegistry, client_id: u16) {
     match registry.lock() {
         Ok(mut reg) => {
             reg.remove(&client_id);
@@ -194,6 +225,25 @@ fn deregister(registry: &IngressRegistry, client_id: u16) {
         Err(e) => {
             tracing::error!(client_id, err = %e, "ingress registry poisoned during deregister");
         }
+    }
+}
+
+/// Remove a client's egress sender from the shared registry on disconnect.
+fn deregister_egress(registry: &EgressRegistry, client_id: u16) {
+    match registry.lock() {
+        Ok(mut reg) => {
+            reg.remove(&client_id);
+        }
+        Err(e) => {
+            tracing::error!(client_id, err = %e, "egress registry poisoned during deregister");
+        }
+    }
+}
+
+/// Push a disconnect event into the shared queue for the tick loop to process.
+fn push_disconnect(disconnect_events: &Arc<Mutex<Vec<u16>>>, client_id: u16) {
+    if let Ok(mut events) = disconnect_events.lock() {
+        events.push(client_id);
     }
 }
 

@@ -7,6 +7,13 @@
 //! - A quinn QUIC client connection to the server
 //! - `std::sync::mpsc` channels bridging tokio tasks ↔ Godot main thread
 //!
+//! # Auto-connect (Task 3a)
+//!
+//! `ready()` auto-connects to the server at `DEFAULT_SERVER_ADDR` (127.0.0.1:7777).
+//! Override by setting the `server_address` exported property before the node enters
+//! the tree. `connect_to_server(address)` remains callable from GDScript for explicit
+//! reconnect or alternative addresses.
+//!
 //! # Tokio-inside-Godot pattern
 //!
 //! Godot's `process()` runs on the main thread. Quinn I/O runs on a separate
@@ -27,6 +34,9 @@ use godot::prelude::*;
 use shared_types::wire_protocol::{ActionFrame, ClientAction, DeltaEvent, TickFrame};
 // Note: quinn::SendStream and quinn::RecvStream provide write_all/read_exact as inherent
 // methods — the AsyncWriteExt/AsyncReadExt extension traits are not needed at the use site.
+
+/// Default server address for auto-connect (Task 3a).
+const DEFAULT_SERVER_ADDR: &str = "127.0.0.1:7777";
 
 /// Maximum TickFrame events drained per Godot frame.
 const MAX_EVENTS_PER_FRAME: usize = 16;
@@ -51,6 +61,12 @@ pub struct NetClient {
     tick: u32,
     /// Whether the client is currently connected.
     pub connected: bool,
+    /// The EntityId assigned to this client's player entity (set by EntityAssigned).
+    /// u64 storage (GDScript int is i64, but entity ids are u64; MacroView casts).
+    pub owned_entity_id: Option<u64>,
+    /// Exported Godot property: override the server address before entering the tree.
+    #[var]
+    pub server_address: GString,
 }
 
 #[godot_api]
@@ -64,10 +80,18 @@ impl INode for NetClient {
             pending_events: Vec::new(),
             tick: 0,
             connected: false,
+            owned_entity_id: None,
+            server_address: GString::from(DEFAULT_SERVER_ADDR),
         }
     }
 
     fn ready(&mut self) {
+        // Install the ring CryptoProvider before building any rustls config.
+        // Idempotent (.ok() ignores "already installed").
+        rustls::crypto::ring::default_provider()
+            .install_default()
+            .ok();
+
         // Create the tokio runtime for all async network I/O.
         match tokio::runtime::Runtime::new() {
             Ok(rt) => {
@@ -76,8 +100,15 @@ impl INode for NetClient {
             }
             Err(e) => {
                 tracing::error!(err = %e, "Failed to create tokio runtime in NetClient::ready");
+                return;
             }
         }
+
+        // Auto-connect to the server (Task 3a).
+        // Uses server_address property (default: 127.0.0.1:7777).
+        let addr = self.server_address.clone();
+        tracing::info!(addr = %addr, "NetClient auto-connecting in ready()");
+        self.connect_to_server(addr);
     }
 
     fn process(&mut self, _delta: f64) {
@@ -86,6 +117,17 @@ impl INode for NetClient {
             for _ in 0..MAX_EVENTS_PER_FRAME {
                 match rx.try_recv() {
                     Ok(tick_frame) => {
+                        // Handle EntityAssigned before pushing to pending_events
+                        // so owned_entity_id is populated before MacroView polls.
+                        for event in &tick_frame.events {
+                            if let DeltaEvent::EntityAssigned { entity_id } = event {
+                                self.owned_entity_id = Some(entity_id.0);
+                                tracing::info!(
+                                    entity_id = entity_id.0,
+                                    "NetClient: EntityAssigned — this is our entity"
+                                );
+                            }
+                        }
                         self.pending_events.extend(tick_frame.events);
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
@@ -117,7 +159,8 @@ impl NetClient {
     /// Spawns tokio tasks for the send and receive loops. The tasks communicate
     /// with Godot's main thread via std::sync::mpsc channels.
     ///
-    /// Called from GDScript after the scene is ready.
+    /// Called automatically from `ready()`. Also callable from GDScript for explicit
+    /// reconnect or alternative server address.
     #[func]
     pub fn connect_to_server(&mut self, address: GString) {
         let addr_str = address.to_string();
@@ -182,6 +225,15 @@ impl NetClient {
     #[func]
     pub fn is_connected_to_server(&self) -> bool {
         self.connected
+    }
+
+    /// Return the owned entity ID as i64 (GDScript int), or -1 if not assigned yet.
+    #[func]
+    pub fn get_owned_entity_id(&self) -> i64 {
+        match self.owned_entity_id {
+            Some(id) => id as i64,
+            None => -1,
+        }
     }
 
     /// Take all pending DeltaEvents accumulated since the last call.

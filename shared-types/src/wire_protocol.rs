@@ -88,6 +88,13 @@ pub enum DeltaEvent {
     /// AOI-filter the despawn correctly (WR-05) — without it, despawns could not
     /// be matched to a client's area of interest and tokens would linger forever.
     EntityDespawned { id: EntityId, cell: u32 },
+
+    /// The client's own entity assignment — which entity is "theirs".
+    ///
+    /// Sent exactly once per connection after the server spawns the player entity.
+    /// The client stores `entity_id` as its owned entity for send_move() calls.
+    /// Not broadcast to other clients — only the owning client receives this.
+    EntityAssigned { entity_id: EntityId },
 }
 
 /// A record of a single client action used for deterministic replay (D-18).
@@ -237,6 +244,21 @@ mod tests {
                 assert_eq!(cell, 77);
             }
             _ => panic!("expected EntityDespawned"),
+        }
+    }
+
+    /// Test 6b: DeltaEvent::EntityAssigned round-trips.
+    #[test]
+    fn delta_event_entity_assigned_roundtrip() {
+        let id = test_entity();
+        let assigned = DeltaEvent::EntityAssigned { entity_id: id };
+        let bytes = postcard::to_allocvec(&assigned).unwrap();
+        let decoded: DeltaEvent = postcard::from_bytes(&bytes).unwrap();
+        match decoded {
+            DeltaEvent::EntityAssigned { entity_id } => {
+                assert_eq!(entity_id, id);
+            }
+            _ => panic!("expected EntityAssigned"),
         }
     }
 

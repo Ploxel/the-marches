@@ -93,6 +93,18 @@ impl EntityCounter {
         *counter += 1;
         seq
     }
+
+    /// Allocate the next EntityId for a live connected player on the given shard.
+    ///
+    /// Uses `EntityKind::Garrison` as the player-entity bucket (arbitrary reuse for P2;
+    /// a dedicated `Player` kind can be added in P3 without breaking existing IDs since
+    /// shard+generation+seq are sufficient for uniqueness).
+    ///
+    /// Generation is fixed at 0 for P2 (no entity recycling yet).
+    pub fn next_id(&mut self, shard_id: u16) -> EntityId {
+        let seq = self.next(EntityKind::Garrison);
+        EntityId::new(shard_id, 0, seq)
+    }
 }
 
 #[cfg(test)]

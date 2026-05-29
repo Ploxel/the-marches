@@ -6,10 +6,13 @@
 //! # Lockstep network integration (INFRA-06, Plan 02)
 //!
 //! Every 4th ECS tick (tick_num % 4 == 0), the lockstep network tick fires:
-//! 1. `dequeue_action_frames` drains all client ingress queues in BTreeMap order (deterministic).
-//! 2. `validate_and_apply_frame` validates ownership and applies MoveToken to the ECS.
-//! 3. `collect_delta_events` harvests all EntityMoved events from the pending queue.
-//! 4. `fanout_events` filters events per client by AOI radius 3 and pushes TickFrames.
+//! 1. `process_connect_events` drains the connect queue in ascending client_id order,
+//!    spawning a flecs entity per new client and broadcasting EntitySpawned + EntityAssigned.
+//! 2. `process_disconnect_events` drains the disconnect queue, despawning entities.
+//! 3. `dequeue_action_frames` drains all client ingress queues in BTreeMap order (deterministic).
+//! 4. `validate_and_apply_frame` validates ownership and applies MoveToken to the ECS.
+//! 5. `collect_delta_events` harvests all EntityMoved events from the pending queue.
+//! 6. `fanout_events` filters events per client by AOI radius 3 and pushes TickFrames.
 //!
 //! # Threat mitigations
 //!
@@ -32,7 +35,7 @@ use std::time::{Duration, Instant};
 use flecs_ecs::prelude::*;
 use tracing::info;
 
-use shared_types::entity_id::EntityId;
+use shared_types::entity_id::{EntityCounter, EntityId};
 use shared_types::wire_protocol::{ActionFrame, ClientAction, DeltaEvent, TickFrame};
 
 use crate::ecs_components::CellId as CellIdComponent;
@@ -49,6 +52,11 @@ pub const AOI_RADIUS: i32 = 3;
 
 /// Replay window: reject ActionFrames more than this many ticks old (T-02-10).
 pub const REPLAY_WINDOW: u32 = 5;
+
+/// Fixed spawn-cell table for P2: deterministic starting cells per client_id.
+/// client_id % SPAWN_CELLS.len() selects the starting cell.
+/// These are mid-range cell IDs present in the Eryndor map.
+const SPAWN_CELLS: &[u32] = &[5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000];
 
 // ---------------------------------------------------------------------------
 // NetworkState — shared state between the net tasks and the tick loop
@@ -71,18 +79,20 @@ pub struct NetworkState {
         Arc<Mutex<BTreeMap<u16, Arc<crossbeam_queue::ArrayQueue<ActionFrame>>>>>,
 
     /// Per-client egress mpsc senders for TickFrames.
-    pub egress_senders: Arc<BTreeMap<u16, tokio::sync::mpsc::Sender<TickFrame>>>,
+    /// Mutable (Arc<Mutex>) so the accept loop can register new clients (Task 2a).
+    pub egress_senders: Arc<Mutex<BTreeMap<u16, tokio::sync::mpsc::Sender<TickFrame>>>>,
 
     /// Current cell for each client's entity (client_id → cell_id u32).
     /// Updated by `validate_and_apply_frame` when a MoveToken is applied.
     pub client_cells: Arc<Mutex<BTreeMap<u16, u32>>>,
 
     /// Server-authoritative map from EntityId → owning client_id (T-02-06).
-    pub entity_ownership: Arc<BTreeMap<EntityId, u16>>,
+    /// Mutable (Arc<Mutex>) so the tick loop can populate on connect (Task 2c).
+    pub entity_ownership: Arc<Mutex<BTreeMap<EntityId, u16>>>,
 
     /// Maps logical EntityId (shared-types) → raw flecs entity u64 for ECS lookup.
-    /// Populated when clients connect (Plan 03). Empty in P2 bootstrap.
-    pub entity_flecs_ids: Arc<BTreeMap<EntityId, u64>>,
+    /// Mutable (Arc<Mutex>) so the tick loop can populate on connect (Task 2c).
+    pub entity_flecs_ids: Arc<Mutex<BTreeMap<EntityId, u64>>>,
 
     /// Flat-grid AOI hash for event fanout filtering (AOI_RADIUS = 3).
     /// Cell coordinates are stored as normalized f64 in the grid.
@@ -97,6 +107,13 @@ pub struct NetworkState {
     /// ingress tasks so they can stamp `ReplayFrame.arrived_at_tick` with the real
     /// server tick at receive time (WR-01) — not a per-stream frame ordinal.
     pub server_tick: Arc<AtomicU32>,
+
+    /// Connect-event queue: newly connected client_ids pushed by the QUIC accept loop,
+    /// drained by the tick loop in ascending order (Task 2a).
+    pub connect_events: Arc<Mutex<Vec<u16>>>,
+
+    /// Disconnect-event queue: client_ids that have disconnected (Task 2a).
+    pub disconnect_events: Arc<Mutex<Vec<u16>>>,
 }
 
 impl NetworkState {
@@ -105,6 +122,215 @@ impl NetworkState {
         if let Ok(mut guard) = self.pending_deltas.lock() {
             guard.push(event);
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Connect / disconnect event processing (Task 2c)
+// ---------------------------------------------------------------------------
+
+/// Drain the connect-event queue and spawn a flecs entity per new client.
+///
+/// Processes client_ids in ascending order (deterministic, D-07).
+/// For each newly connected client:
+/// 1. Allocates an EntityId (via EntityCounter).
+/// 2. Spawns a flecs entity with CellId at a deterministic spawn cell.
+/// 3. Records entity_flecs_ids and entity_ownership.
+/// 4. Pushes EntitySpawned delta broadcast to ALL clients.
+/// 5. Sends EntityAssigned to the owning client only (via direct egress injection).
+/// 6. Re-syncs the new client with EntitySpawned for all already-existing players.
+pub fn process_connect_events(world: &World, net: &NetworkState, counter: &mut EntityCounter, tick: u32) {
+    // Drain connect events under lock, then release before processing.
+    let mut new_clients: Vec<u16> = {
+        let mut guard = match net.connect_events.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        let mut v = std::mem::take(&mut *guard);
+        v.sort_unstable(); // ascending order for determinism (D-07)
+        v
+    };
+    new_clients.dedup(); // paranoia: no duplicate client_id events
+
+    if new_clients.is_empty() {
+        return;
+    }
+
+    // Snapshot existing entities for re-sync.
+    let existing_entities: Vec<(EntityId, u32, u16)> = {
+        // Build list of (entity_id, cell, client_id) for all currently connected clients.
+        let flecs_ids_guard = net.entity_flecs_ids.lock().unwrap_or_else(|e| e.into_inner());
+        let ownership_guard = net.entity_ownership.lock().unwrap_or_else(|e| e.into_inner());
+        let cells_guard = net.client_cells.lock().unwrap_or_else(|e| e.into_inner());
+
+        flecs_ids_guard
+            .iter()
+            .filter_map(|(eid, &raw)| {
+                // Find which client owns this entity.
+                let client_id = ownership_guard.iter().find(|(e, _)| *e == eid).map(|(_, &c)| c)?;
+                // Get its current cell.
+                let cell = *cells_guard.get(&client_id)?;
+                Some((*eid, cell, client_id))
+            })
+            .collect()
+    };
+
+    for client_id in new_clients {
+        // Deterministic spawn cell: client_id % SPAWN_CELLS.len()
+        let spawn_cell = SPAWN_CELLS[(client_id as usize) % SPAWN_CELLS.len()];
+
+        // Allocate EntityId on this server's shard (shard_id=0 for P2).
+        let entity_id = counter.next_id(0);
+
+        // Spawn flecs entity with CellId.
+        let flecs_entity = world.entity();
+        flecs_entity.set(CellIdComponent(spawn_cell));
+        let flecs_raw = flecs_entity.id().0;
+
+        // Register in maps.
+        {
+            let mut flecs_ids = net.entity_flecs_ids.lock().unwrap_or_else(|e| e.into_inner());
+            flecs_ids.insert(entity_id, flecs_raw);
+        }
+        {
+            let mut ownership = net.entity_ownership.lock().unwrap_or_else(|e| e.into_inner());
+            ownership.insert(entity_id, client_id);
+        }
+        {
+            let mut cells = net.client_cells.lock().unwrap_or_else(|e| e.into_inner());
+            cells.insert(client_id, spawn_cell);
+        }
+
+        // Broadcast EntitySpawned to ALL clients.
+        let spawn_event = DeltaEvent::EntitySpawned {
+            id: entity_id,
+            cell: spawn_cell,
+            owner_faction: (client_id % 8) as u16,
+        };
+        net.push_delta_event(spawn_event.clone());
+
+        // Send EntityAssigned to the OWNING client only.
+        // We inject it directly into the egress mpsc channel bypassing the lockstep
+        // fanout, so the client knows which entity is "theirs" immediately.
+        let assigned_event = DeltaEvent::EntityAssigned { entity_id };
+        let assigned_frame = TickFrame {
+            tick,
+            events: vec![assigned_event],
+        };
+        {
+            let egress = net.egress_senders.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(sender) = egress.get(&client_id) {
+                if let Err(e) = sender.try_send(assigned_frame) {
+                    tracing::warn!(client_id, err = %e, "EntityAssigned send failed");
+                }
+            }
+        }
+
+        // Re-sync: send the new client EntitySpawned for all already-existing players.
+        if !existing_entities.is_empty() {
+            let resync_events: Vec<DeltaEvent> = existing_entities
+                .iter()
+                .map(|(eid, cell, existing_client)| DeltaEvent::EntitySpawned {
+                    id: *eid,
+                    cell: *cell,
+                    owner_faction: (*existing_client % 8) as u16,
+                })
+                .collect();
+
+            let resync_frame = TickFrame {
+                tick,
+                events: resync_events,
+            };
+            let egress = net.egress_senders.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(sender) = egress.get(&client_id) {
+                if let Err(e) = sender.try_send(resync_frame) {
+                    tracing::warn!(client_id, err = %e, "resync EntitySpawned send failed");
+                }
+            }
+        }
+
+        tracing::info!(
+            client_id,
+            entity_id = entity_id.0,
+            spawn_cell,
+            "player entity spawned"
+        );
+    }
+}
+
+/// Drain the disconnect-event queue and despawn entities for departed clients.
+///
+/// Processes client_ids in ascending order (deterministic, D-07).
+/// For each disconnected client:
+/// 1. Looks up the entity via entity_ownership.
+/// 2. Broadcasts EntityDespawned (with last-known cell, WR-05).
+/// 3. Removes entity_flecs_ids, entity_ownership, client_cells entries.
+/// 4. Despawns the flecs entity.
+pub fn process_disconnect_events(world: &World, net: &NetworkState) {
+    let mut departed: Vec<u16> = {
+        let mut guard = match net.disconnect_events.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        let mut v = std::mem::take(&mut *guard);
+        v.sort_unstable();
+        v
+    };
+    departed.dedup();
+
+    for client_id in departed {
+        // Find which entity this client owned.
+        let entity_id: Option<EntityId> = {
+            let ownership = net.entity_ownership.lock().unwrap_or_else(|e| e.into_inner());
+            ownership
+                .iter()
+                .find(|(_, &c)| c == client_id)
+                .map(|(eid, _)| *eid)
+        };
+
+        let entity_id = match entity_id {
+            Some(eid) => eid,
+            None => {
+                // Client disconnected before spawning (e.g. connection error before tick).
+                tracing::debug!(client_id, "disconnect for client with no spawned entity — ignoring");
+                continue;
+            }
+        };
+
+        // Get last-known cell for the despawn event (WR-05).
+        let last_cell: u32 = {
+            let cells = net.client_cells.lock().unwrap_or_else(|e| e.into_inner());
+            cells.get(&client_id).copied().unwrap_or(0)
+        };
+
+        // Broadcast EntityDespawned.
+        net.push_delta_event(DeltaEvent::EntityDespawned {
+            id: entity_id,
+            cell: last_cell,
+        });
+
+        // Look up and despawn the flecs entity.
+        let flecs_raw: Option<u64> = {
+            let mut flecs_ids = net.entity_flecs_ids.lock().unwrap_or_else(|e| e.into_inner());
+            flecs_ids.remove(&entity_id)
+        };
+
+        if let Some(raw) = flecs_raw {
+            let e = world.entity_from_id(Entity::from(raw));
+            e.destruct();
+        }
+
+        // Remove from other maps.
+        {
+            let mut ownership = net.entity_ownership.lock().unwrap_or_else(|e| e.into_inner());
+            ownership.remove(&entity_id);
+        }
+        {
+            let mut cells = net.client_cells.lock().unwrap_or_else(|e| e.into_inner());
+            cells.remove(&client_id);
+        }
+
+        tracing::info!(client_id, entity_id = entity_id.0, "player entity despawned on disconnect");
     }
 }
 
@@ -191,12 +417,15 @@ pub fn validate_and_apply_frame(
             to_cell,
         } => {
             // T-02-06: verify entity ownership.
-            let owned_by = net.entity_ownership.get(entity_id);
-            if owned_by != Some(&client_id) {
+            let owned_by = {
+                let ownership = net.entity_ownership.lock().unwrap_or_else(|e| e.into_inner());
+                ownership.get(entity_id).copied()
+            };
+            if owned_by != Some(client_id) {
                 tracing::warn!(
                     client_id,
                     entity_id = entity_id.0,
-                    actual_owner = owned_by.copied().unwrap_or(u16::MAX),
+                    actual_owner = owned_by.unwrap_or(u16::MAX),
                     "rejected spoofed MoveToken — entity not owned by client (T-02-06)"
                 );
                 return;
@@ -204,8 +433,12 @@ pub fn validate_and_apply_frame(
 
             // T-02-07: verify from_cell matches current ECS state.
             // Look up the raw flecs entity u64 from the entity_flecs_ids map.
-            let flecs_raw = match net.entity_flecs_ids.get(entity_id) {
-                Some(&raw) => raw,
+            let flecs_raw = {
+                let flecs_ids = net.entity_flecs_ids.lock().unwrap_or_else(|e| e.into_inner());
+                flecs_ids.get(entity_id).copied()
+            };
+            let flecs_raw = match flecs_raw {
+                Some(raw) => raw,
                 None => {
                     tracing::warn!(
                         client_id,
@@ -322,9 +555,17 @@ pub fn fanout_events(events: &[DeltaEvent], net: &NetworkState, tick: u32) {
         Err(_) => return,
     };
 
-    for (&client_id, sender) in net.egress_senders.as_ref() {
+    // Snapshot egress senders under lock, then release before sending.
+    let egress_snapshot: Vec<(u16, tokio::sync::mpsc::Sender<TickFrame>)> = {
+        match net.egress_senders.lock() {
+            Ok(g) => g.iter().map(|(&k, v)| (k, v.clone())).collect(),
+            Err(_) => return,
+        }
+    };
+
+    for (client_id, sender) in &egress_snapshot {
         // Look up the client's current cell position for AOI calculation.
-        let client_cell = match client_cells.get(&client_id) {
+        let client_cell = match client_cells.get(client_id) {
             Some(&c) => c,
             None => continue, // No known position — skip this client.
         };
@@ -338,9 +579,16 @@ pub fn fanout_events(events: &[DeltaEvent], net: &NetworkState, tick: u32) {
         // called `flat_grid.aoi_entities(...)` and then discarded the result via
         // `let _ = aoi_set;`; that dead call is removed. (The flat_grid token index
         // is not populated in P2; per-entity AOI by token is a P3 concern.)
+        //
+        // EntityAssigned is filtered out of the fanout path — it was already sent
+        // directly to the owning client in process_connect_events.
         let relevant: Vec<DeltaEvent> = events
             .iter()
             .filter(|event| {
+                // EntityAssigned is only sent directly, never through fanout.
+                if matches!(event, DeltaEvent::EntityAssigned { .. }) {
+                    return false;
+                }
                 // WR-05: EntityDespawned now carries its last-known cell, so all
                 // event variants AOI-filter against a real source cell.
                 let source_cell = event_source_cell(event);
@@ -397,6 +645,8 @@ fn event_source_cell(event: &DeltaEvent) -> u32 {
         // WR-05: use the entity's last-known cell, not `id.0 as u32` (which was the
         // low 32 bits of the packed EntityId — a nonsensical cell key).
         DeltaEvent::EntityDespawned { cell, .. } => *cell,
+        // EntityAssigned has no cell — should not reach fanout (filtered above).
+        DeltaEvent::EntityAssigned { .. } => 0,
     }
 }
 
@@ -415,7 +665,7 @@ fn event_source_cell(event: &DeltaEvent) -> u32 {
 /// * `ticks` - Number of ticks to execute.
 pub fn run_n_ticks(world: &World, ticks: u32) {
     for tick_num in 0..ticks {
-        execute_tick(world, tick_num as u64, None);
+        execute_tick(world, tick_num as u64, None, None);
     }
 }
 
@@ -505,7 +755,7 @@ pub fn run_for_duration(world: &World, duration: Duration) {
     let mut tick_num: u64 = 0;
 
     while loop_start.elapsed() < duration {
-        let _did_progress = execute_tick(world, tick_num, None);
+        let _did_progress = execute_tick(world, tick_num, None, None);
         tick_num = tick_num.saturating_add(1);
     }
 }
@@ -523,9 +773,29 @@ pub fn run_for_duration(world: &World, duration: Duration) {
 pub fn run_for_duration_net(world: &World, duration: Duration, net: &NetworkState) {
     let loop_start = Instant::now();
     let mut tick_num: u64 = 0;
-
+    // Note: no EntityCounter needed for duration-limited runs (P2 boot gate).
+    // Passing None counter means connect events are not processed in this mode.
+    // For a full live server use run_forever_net.
     while loop_start.elapsed() < duration {
-        let _did_progress = execute_tick(world, tick_num, Some(net));
+        let _did_progress = execute_tick(world, tick_num, Some(net), None);
+        tick_num = tick_num.saturating_add(1);
+    }
+}
+
+/// Run the simulation tick loop persistently (until process kill).
+///
+/// Same as `run_for_duration_net` but loops forever. This is the production entry
+/// point for the server after the SC-3 determinism gate passes.
+///
+/// # Arguments
+///
+/// * `world` - Reference to the flecs World.
+/// * `net` - Shared network state.
+/// * `counter` - EntityCounter for allocating EntityIds on client connect.
+pub fn run_forever_net(world: &World, net: &NetworkState, counter: &mut EntityCounter) {
+    let mut tick_num: u64 = 0;
+    loop {
+        let _did_progress = execute_tick(world, tick_num, Some(net), Some(counter));
         tick_num = tick_num.saturating_add(1);
     }
 }
@@ -535,8 +805,11 @@ pub fn run_for_duration_net(world: &World, duration: Duration, net: &NetworkStat
 /// When `net_state` is `Some`, fires the lockstep network tick every 4th ECS tick
 /// (tick_num % 4 == 0): dequeue ActionFrames, apply moves, fanout DeltaEvents.
 ///
+/// When `counter` is `Some`, also processes connect/disconnect events (spawning/
+/// despawning player entities).
+///
 /// Returns the bool returned by `world.progress()` (false if `world.quit()` was called).
-fn execute_tick(world: &World, tick_num: u64, net_state: Option<&NetworkState>) -> bool {
+fn execute_tick(world: &World, tick_num: u64, net_state: Option<&NetworkState>, counter: Option<&mut EntityCounter>) -> bool {
     let tick_start = Instant::now();
 
     // Lockstep tick: dequeue and apply ActionFrames BEFORE world.progress().
@@ -546,6 +819,12 @@ fn execute_tick(world: &World, tick_num: u64, net_state: Option<&NetworkState>) 
         // arrived_at_tick with the real tick at receive time.
         net.server_tick.store(server_tick, Ordering::Relaxed);
         if tick_num % 4 == 0 {
+            // Process connect/disconnect events first (in ascending order for determinism).
+            if let Some(counter) = counter {
+                process_connect_events(world, net, counter, server_tick);
+                process_disconnect_events(world, net);
+            }
+
             let frames = dequeue_action_frames(net);
             for (client_id, client_frames) in &frames {
                 for frame in client_frames {
@@ -597,7 +876,7 @@ mod tests {
 
     use crossbeam_queue::ArrayQueue;
     use flecs_ecs::prelude::*;
-    use shared_types::entity_id::EntityId;
+    use shared_types::entity_id::{EntityCounter, EntityId};
     use shared_types::wire_protocol::{ActionFrame, ClientAction, DeltaEvent, TickFrame};
     use tokio::sync::mpsc;
 
@@ -646,13 +925,15 @@ mod tests {
 
         let net = NetworkState {
             ingress_queues: Arc::new(Mutex::new(ingress_map.clone())),
-            egress_senders: Arc::new(egress_senders_map),
+            egress_senders: Arc::new(Mutex::new(egress_senders_map)),
             client_cells: Arc::new(Mutex::new(client_cells_map)),
-            entity_ownership: Arc::new(ownership_map),
-            entity_flecs_ids: Arc::new(flecs_ids_map),
+            entity_ownership: Arc::new(Mutex::new(ownership_map)),
+            entity_flecs_ids: Arc::new(Mutex::new(flecs_ids_map)),
             flat_grid: Arc::new(flat_grid),
             pending_deltas: Arc::new(Mutex::new(Vec::new())),
             server_tick: Arc::new(AtomicU32::new(0)),
+            connect_events: Arc::new(Mutex::new(Vec::new())),
+            disconnect_events: Arc::new(Mutex::new(Vec::new())),
         };
 
         (net, ingress_map, egress_receivers_map)
@@ -897,15 +1178,112 @@ mod tests {
 
         // On tick 1 (not % 4), no dequeue should happen.
         push_frame();
-        execute_tick(&world, 1, Some(&net));
+        execute_tick(&world, 1, Some(&net), None);
 
         // Frame should still be in the queue (not dequeued on tick 1).
         assert_eq!(ingress[&1].len(), 1, "frame must remain in queue on non-lockstep tick");
 
         // On tick 4 (% 4 == 0), dequeue fires.
-        execute_tick(&world, 4, Some(&net));
+        execute_tick(&world, 4, Some(&net), None);
 
         // Frame should be consumed on tick 4.
         assert_eq!(ingress[&1].len(), 0, "frame must be consumed on lockstep tick (% 4 == 0)");
+    }
+
+    // ---------------------------------------------------------------------------
+    // Test 7: connect event spawns entity and emits EntitySpawned + EntityAssigned
+    // ---------------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn tick_connect_spawns_entity_and_sends_assigned() {
+        let world = World::new();
+        let mut counter = EntityCounter::new();
+
+        // Register client 0 with an egress channel.
+        let (net, _, mut receivers) = make_network_state(&[], vec![], vec![]);
+
+        // Add egress sender for client 0.
+        let (tx, mut rx) = mpsc::channel::<TickFrame>(16);
+        {
+            let mut egress = net.egress_senders.lock().unwrap();
+            egress.insert(0, tx);
+        }
+
+        // Push connect event for client 0.
+        {
+            let mut connects = net.connect_events.lock().unwrap();
+            connects.push(0);
+        }
+
+        // Process connect events.
+        process_connect_events(&world, &net, &mut counter, 0);
+
+        // Entity should exist in entity_flecs_ids.
+        let entity_id: Option<EntityId> = {
+            let flecs_ids = net.entity_flecs_ids.lock().unwrap();
+            flecs_ids.keys().next().copied()
+        };
+        assert!(entity_id.is_some(), "entity should be registered after connect");
+
+        // Ownership should map the entity to client 0.
+        {
+            let ownership = net.entity_ownership.lock().unwrap();
+            let owner = ownership.get(&entity_id.unwrap()).copied();
+            assert_eq!(owner, Some(0u16), "entity should be owned by client 0");
+        }
+
+        // EntityAssigned frame should have been sent to client 0.
+        let assigned_frame = rx.try_recv().expect("EntityAssigned frame should be sent");
+        let has_assigned = assigned_frame.events.iter().any(|e| {
+            matches!(e, DeltaEvent::EntityAssigned { .. })
+        });
+        assert!(has_assigned, "EntityAssigned event must be in the sent frame");
+
+        // Pending deltas should contain EntitySpawned.
+        let deltas = collect_delta_events(&net);
+        let has_spawned = deltas.iter().any(|e| matches!(e, DeltaEvent::EntitySpawned { .. }));
+        assert!(has_spawned, "EntitySpawned must be in pending deltas");
+
+        let _ = receivers; // suppress unused warning
+    }
+
+    // ---------------------------------------------------------------------------
+    // Test 8: disconnect event despawns entity and emits EntityDespawned
+    // ---------------------------------------------------------------------------
+
+    #[test]
+    fn tick_disconnect_despawns_entity() {
+        let world = World::new();
+        let entity_id = EntityId(0x0001_0000_0000_0010);
+        let flecs_raw = make_entity_at(&world, 500);
+
+        let (net, _, _) = make_network_state(
+            &[(1, 500)],
+            vec![(entity_id, 1)],
+            vec![(entity_id, flecs_raw)],
+        );
+
+        // Push disconnect for client 1.
+        {
+            let mut disconnects = net.disconnect_events.lock().unwrap();
+            disconnects.push(1);
+        }
+
+        process_disconnect_events(&world, &net);
+
+        // Entity should be removed from maps.
+        {
+            let flecs_ids = net.entity_flecs_ids.lock().unwrap();
+            assert!(!flecs_ids.contains_key(&entity_id), "entity should be removed from flecs_ids on disconnect");
+        }
+        {
+            let ownership = net.entity_ownership.lock().unwrap();
+            assert!(!ownership.contains_key(&entity_id), "entity should be removed from ownership on disconnect");
+        }
+
+        // EntityDespawned should be in pending deltas.
+        let deltas = collect_delta_events(&net);
+        let has_despawned = deltas.iter().any(|e| matches!(e, DeltaEvent::EntityDespawned { .. }));
+        assert!(has_despawned, "EntityDespawned must be emitted on disconnect");
     }
 }

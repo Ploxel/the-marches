@@ -3,13 +3,15 @@
 //! # Boot sequence
 //!
 //! 1. `init_observability()` — set up tracing / tokio-console
-//! 2. Parse Azgaar export files (JSON, GeoJSON, PNG)
-//! 3. Create flecs World + EntityCounter + CultureNameGen
-//! 4. `seed_world_from_parsed()` — instantiate all D-02 ECS entities
-//! 5. `run_for_n_ticks()` — run 10,000 ticks for SC-3 (world hash determinism gate)
-//! 6. Log final world hash
-//! 7. (Plan 02) Construct NetworkState + spawn QUIC server task
-//! 8. (Plan 02) Run production tick loop via `run_for_duration` with NetworkState
+//! 2. Install rustls ring CryptoProvider (idempotent — must happen before any quinn/rustls use)
+//! 3. `resolve_azgaar_paths()` — auto-detect newest Azgaar export files in Mapa/
+//! 4. Parse Azgaar export files (JSON, GeoJSON, PNG)
+//! 5. Create flecs World + EntityCounter + CultureNameGen
+//! 6. `seed_world_from_parsed()` — instantiate all D-02 ECS entities
+//! 7. `run_for_n_ticks()` — run 10,000 ticks for SC-3 (world hash determinism gate)
+//! 8. Log final world hash
+//! 9. (Plan 02) Construct NetworkState + spawn QUIC server task
+//! 10. (Plan 02) Run persistent tick loop (runs forever — kill to stop)
 //!
 //! # D-04 compliance
 //!
@@ -24,9 +26,8 @@
 //! exists ONLY in the benchmark (benches/entity_tick.rs) for SC-2 verification.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crossbeam_queue::ArrayQueue;
 use flecs_ecs::prelude::*;
@@ -42,18 +43,109 @@ use server_sim::names::CultureNameGen;
 use server_sim::net;
 use server_sim::observability::init_observability;
 use server_sim::sim::determinism::world_hash;
-use server_sim::sim::tick::{run_for_duration_net, run_for_n_ticks, NetworkState};
+use server_sim::sim::tick::{run_forever_net, run_for_n_ticks, NetworkState};
 use server_sim::spatial::flat_grid::FlatGrid;
 
-/// Paths to Azgaar export files (relative to workspace root — run from project root).
+/// Resolved Azgaar export paths — found by scanning Mapa/ for the newest matching files.
+struct AzgaarPaths {
+    full_json: PathBuf,
+    cells_geojson: PathBuf,
+    heightmap_png: PathBuf,
+}
+
+/// Auto-detect the newest Azgaar export files in the `Mapa/` directory.
 ///
-/// T-07-05: Use Path with clear error messages; document expected working directory.
-const AZGAAR_FULL_JSON: &str = "Mapa/Eryndor Full 2026-05-28-07-06.json";
-const AZGAAR_CELLS_GEOJSON: &str = "Mapa/Eryndor Cells 2026-05-28-07-06.geojson";
-const AZGAAR_HEIGHTMAP_PNG: &str = "Mapa/Eryndor 2026-05-27-22-40.png";
-// NOTE: SVG is intentionally NOT parsed (D-04) — no SVG path constant here.
-// NOTE: Routes are in a separate GeoJSON (2026-05-28-07-06 export update); routes are
-//       embedded in the Full JSON routes[] array which parse_full_json() reads directly.
+/// Selection rules (1b):
+/// - Full JSON:     newest `Eryndor Full *.json`
+/// - Cells GeoJSON: newest `Eryndor Cells *.geojson`
+/// - Heightmap PNG: newest `Eryndor *.png` that is NOT Cells/Rivers/Routes
+///
+/// "Newest" = lexicographically-greatest filename (YYYY-MM-DD-HH-MM stamp sorts
+/// correctly), with mtime as tiebreak if basenames are identical.
+///
+/// # Errors
+///
+/// Returns a descriptive error string if `Mapa/` is missing or a required file
+/// type has no match.
+fn resolve_azgaar_paths() -> Result<AzgaarPaths, String> {
+    let mapa_dir = Path::new("Mapa");
+    if !mapa_dir.is_dir() {
+        return Err(
+            "Mapa/ directory not found — ensure server is run from the project root".to_string(),
+        );
+    }
+
+    let entries: Vec<std::fs::DirEntry> = std::fs::read_dir(mapa_dir)
+        .map_err(|e| format!("cannot read Mapa/ directory: {}", e))?
+        .filter_map(|r| r.ok())
+        .collect();
+
+    // Helper: pick the lexicographically-greatest filename from a list of matching entries,
+    // using mtime as a tiebreak.
+    let pick_newest = |candidates: Vec<&std::fs::DirEntry>| -> Option<PathBuf> {
+        candidates
+            .into_iter()
+            .max_by(|a, b| {
+                // Primary: lexicographic filename comparison (date-stamp sorts correctly).
+                let name_cmp = a.file_name().cmp(&b.file_name());
+                if name_cmp != std::cmp::Ordering::Equal {
+                    return name_cmp;
+                }
+                // Tiebreak: mtime.
+                let mtime_a = a.metadata().and_then(|m| m.modified()).ok();
+                let mtime_b = b.metadata().and_then(|m| m.modified()).ok();
+                mtime_a.cmp(&mtime_b)
+            })
+            .map(|e| e.path())
+    };
+
+    // --- Full JSON ---
+    let json_candidates: Vec<&std::fs::DirEntry> = entries
+        .iter()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            name.starts_with("Eryndor Full ") && name.ends_with(".json")
+        })
+        .collect();
+
+    let full_json = pick_newest(json_candidates)
+        .ok_or_else(|| "No 'Eryndor Full *.json' found in Mapa/".to_string())?;
+
+    // --- Cells GeoJSON ---
+    let cells_candidates: Vec<&std::fs::DirEntry> = entries
+        .iter()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            name.starts_with("Eryndor Cells ") && name.ends_with(".geojson")
+        })
+        .collect();
+
+    let cells_geojson = pick_newest(cells_candidates)
+        .ok_or_else(|| "No 'Eryndor Cells *.geojson' found in Mapa/".to_string())?;
+
+    // --- Heightmap PNG ---
+    // Match `Eryndor *.png` but exclude files whose name contains "Cells", "Rivers", or "Routes".
+    let png_candidates: Vec<&std::fs::DirEntry> = entries
+        .iter()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            name.starts_with("Eryndor ")
+                && name.ends_with(".png")
+                && !name.contains("Cells")
+                && !name.contains("Rivers")
+                && !name.contains("Routes")
+        })
+        .collect();
+
+    let heightmap_png = pick_newest(png_candidates)
+        .ok_or_else(|| "No base heightmap 'Eryndor *.png' (non-Cells/Rivers/Routes) found in Mapa/".to_string())?;
+
+    Ok(AzgaarPaths {
+        full_json,
+        cells_geojson,
+        heightmap_png,
+    })
+}
 
 /// Ingress queue capacity (ActionFrames) — shared between net tasks and tick loop.
 /// 256 is conservative for P2; increase in P3 when client table is wired.
@@ -65,17 +157,35 @@ async fn main() {
     // TOKIO_CONSOLE=1 → console_subscriber on :6669; otherwise tracing_subscriber::fmt.
     init_observability();
 
+    // Step 1b: Install the ring CryptoProvider as the process-level default.
+    // This MUST happen before any rustls::ServerConfig or rustls::ClientConfig is
+    // built (both quinn and client-gdext will panic otherwise). .ok() ignores
+    // "already installed" if called more than once (idempotent).
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .ok();
+
     tracing::info!("The Marches server starting — Phase 2 boot sequence");
+
+    // Step 2: Resolve Azgaar export paths (auto-detect newest files in Mapa/).
+    let azgaar_paths = match resolve_azgaar_paths() {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::error!(err = %e, "Failed to resolve Azgaar export paths");
+            std::process::exit(1);
+        }
+    };
+
     tracing::info!(
-        json_path = AZGAAR_FULL_JSON,
-        cells_path = AZGAAR_CELLS_GEOJSON,
-        heightmap_path = AZGAAR_HEIGHTMAP_PNG,
-        "Azgaar import paths configured"
+        json_path = %azgaar_paths.full_json.display(),
+        cells_path = %azgaar_paths.cells_geojson.display(),
+        heightmap_path = %azgaar_paths.heightmap_png.display(),
+        "Azgaar import paths auto-detected"
     );
 
     // Step 2a: Parse Azgaar Full JSON (burgs, factions, cultures, rivers, routes, military).
     tracing::info!("Parsing Azgaar Full JSON...");
-    let parsed_world = parse_full_json(Path::new(AZGAAR_FULL_JSON))
+    let parsed_world = parse_full_json(&azgaar_paths.full_json)
         .expect("Failed to parse Azgaar Full JSON — ensure server is run from project root");
 
     tracing::info!(
@@ -92,13 +202,13 @@ async fn main() {
     // NOTE: Not used for spatial indexing (see RESEARCH.md Pitfall 7); centroid-based
     // AABB approximation is used in the seeder. The GeoJSON IS used here for cells.bin export.
     tracing::info!("Parsing Azgaar Cells GeoJSON...");
-    let cells_geojson = parse_cells_geojson(Path::new(AZGAAR_CELLS_GEOJSON))
+    let cells_geojson = parse_cells_geojson(&azgaar_paths.cells_geojson)
         .expect("Failed to parse Azgaar Cells GeoJSON");
     tracing::info!(cells_geojson_count = cells_geojson.len(), "Cells GeoJSON parsed");
 
     // Step 2c: Decode heightmap PNG.
     tracing::info!("Decoding heightmap PNG...");
-    let _heightmap = HeightmapGrid::load(Path::new(AZGAAR_HEIGHTMAP_PNG))
+    let _heightmap = HeightmapGrid::load(&azgaar_paths.heightmap_png)
         .expect("Failed to load heightmap PNG — check path and PNG dimensions (15360x7656)");
     tracing::info!(
         width = _heightmap.width,
@@ -165,33 +275,51 @@ async fn main() {
     let ingress_registry: Arc<Mutex<BTreeMap<u16, Arc<ArrayQueue<ActionFrame>>>>> =
         Arc::new(Mutex::new(BTreeMap::new()));
 
+    // Shared egress sender map — mutable, wrapped in Mutex so the accept loop
+    // can register new clients (Task 2a).
+    let egress_senders: Arc<Mutex<BTreeMap<u16, tokio::sync::mpsc::Sender<shared_types::wire_protocol::TickFrame>>>> =
+        Arc::new(Mutex::new(BTreeMap::new()));
+
+    // Connect-event queue: newly connected client_ids pushed by the accept loop,
+    // drained by the tick loop in ascending order (Task 2a).
+    let connect_events: Arc<Mutex<Vec<u16>>> = Arc::new(Mutex::new(Vec::new()));
+
+    // Disconnect-event queue: client_ids that have disconnected (Task 2a).
+    let disconnect_events: Arc<Mutex<Vec<u16>>> = Arc::new(Mutex::new(Vec::new()));
+
     let net_state = NetworkState {
         ingress_queues: ingress_registry.clone(),
-        egress_senders: Arc::new(BTreeMap::new()),
+        egress_senders: egress_senders.clone(),
         client_cells: Arc::new(Mutex::new(BTreeMap::new())),
-        entity_ownership: Arc::new(BTreeMap::new()),
-        entity_flecs_ids: Arc::new(BTreeMap::new()),
+        entity_ownership: Arc::new(Mutex::new(BTreeMap::new())),
+        entity_flecs_ids: Arc::new(Mutex::new(BTreeMap::new())),
         flat_grid: Arc::new(FlatGrid::new(0.01)),
         pending_deltas: Arc::new(Mutex::new(Vec::new())),
         server_tick: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        connect_events: connect_events.clone(),
+        disconnect_events: disconnect_events.clone(),
     };
 
     // Spawn the QUIC server accept loop in its own tokio task.
-    // It runs alongside the blocking tick loop (which runs on the tokio blocking pool
-    // via tokio::task::spawn_blocking in production — P2 spawns directly for simplicity).
-    tokio::spawn(net::server::run_server(ingress_registry, INGRESS_QUEUE_CAPACITY));
+    tokio::spawn(net::server::run_server(
+        ingress_registry,
+        egress_senders,
+        connect_events,
+        disconnect_events,
+        INGRESS_QUEUE_CAPACITY,
+    ));
     tracing::info!("network server task spawned");
 
-    // Step 8 (Plan 02): Run production tick loop with NetworkState.
+    // Step 8 (Plan 02): Run persistent tick loop with NetworkState.
     //
-    // In production this runs indefinitely. For P2 bootstrap we run for a short duration
-    // to demonstrate the integration. The `run_for_duration_net` function wires the
-    // lockstep network tick (dequeue + fanout every 4th ECS tick at 20 Hz).
+    // Runs forever (until killed). The loop dequeues ActionFrames from connected
+    // clients, applies moves, spawns/despawns entities on connect/disconnect,
+    // and fans out DeltaEvents per tick.
     //
-    // NOTE: run_for_duration uses std::thread::sleep (sync) — it blocks the tokio thread.
-    // In P3+, this will move to tokio::task::spawn_blocking to free the async runtime.
-    tracing::info!("Starting production tick loop with network integration...");
-    run_for_duration_net(&world, Duration::from_secs(1), &net_state);
+    // NOTE: run_forever_net uses std::thread::sleep (sync) — blocks the tokio thread.
+    // In P3+, this will move to tokio::task::spawn_blocking.
+    tracing::info!("Starting persistent tick loop (runs until killed)...");
+    run_forever_net(&world, &net_state, &mut counter);
 
-    tracing::info!("Phase 2 boot sequence complete — server running");
+    tracing::info!("Phase 2 server exiting");
 }

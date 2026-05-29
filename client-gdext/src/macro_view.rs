@@ -136,6 +136,10 @@ pub struct MacroView {
     centroid_lookup: Vec<Vector2>,
     panning: bool,
     zoom_level: f32,
+    /// The entity ID owned by this client (set via EntityAssigned).
+    owned_entity_id: Option<u64>,
+    /// The cell currently occupied by our owned entity (for MoveToken from_cell).
+    owned_entity_cell: Option<u32>,
 }
 
 #[godot_api]
@@ -151,6 +155,8 @@ impl INode2D for MacroView {
             centroid_lookup: Vec::new(),
             panning: false,
             zoom_level: 0.12,
+            owned_entity_id: None,
+            owned_entity_cell: None,
         }
     }
 
@@ -212,6 +218,22 @@ impl INode2D for MacroView {
                         let mut base = self.base_mut();
                         if let Some(mut cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
                             cam.set_zoom(Vector2::new(z, z));
+                        }
+                    }
+                }
+                MouseButton::LEFT => {
+                    // Click-to-move (Task 3b): on left-click, send MoveToken to server.
+                    if pressed {
+                        if let Some(owned_id) = self.owned_entity_id {
+                            if let Some(from_cell) = self.owned_entity_cell {
+                                let click_pos = mouse_btn.get_position();
+                                // Convert screen position to world position using camera.
+                                let world_pos = self.screen_to_world(click_pos);
+                                let to_cell = self.nearest_cell(world_pos);
+                                if to_cell != from_cell {
+                                    self.send_move_to_server(owned_id, from_cell, to_cell);
+                                }
+                            }
                         }
                     }
                 }
@@ -406,6 +428,10 @@ impl MacroView {
             } => {
                 // Ignore a duplicate spawn for an already-tracked entity.
                 if self.token_indices.contains_key(&id.0) {
+                    // Still update owned entity cell if this is ours.
+                    if self.owned_entity_id == Some(id.0) {
+                        self.owned_entity_cell = Some(cell);
+                    }
                     return;
                 }
 
@@ -426,8 +452,18 @@ impl MacroView {
                 self.token_indices.insert(id.0, idx);
                 self.token_entity_ids.insert(idx, id.0);
 
+                // Track owned entity's spawn cell for click-to-move from_cell (Task 3b).
+                if self.owned_entity_id == Some(id.0) {
+                    self.owned_entity_cell = Some(cell);
+                }
+
                 let pos = self.cell_centroid(cell);
-                let color = faction_color(owner_faction);
+                // Render own token in white/bright to distinguish from others (Task 3b).
+                let color = if self.owned_entity_id == Some(id.0) {
+                    Color::WHITE
+                } else {
+                    faction_color(owner_faction)
+                };
                 self.set_token_transform(idx, pos);
                 self.set_token_color(idx, color);
                 self.update_visible_count();
@@ -437,6 +473,10 @@ impl MacroView {
                 if let Some(&idx) = self.token_indices.get(&id.0) {
                     let pos = self.cell_centroid(to_cell);
                     self.set_token_transform(idx, pos);
+                }
+                // Update owned entity cell tracker.
+                if self.owned_entity_id == Some(id.0) {
+                    self.owned_entity_cell = Some(to_cell);
                 }
             }
 
@@ -450,7 +490,90 @@ impl MacroView {
                     self.free_indices.push(idx);
                     self.update_visible_count();
                 }
+                if self.owned_entity_id == Some(id.0) {
+                    self.owned_entity_cell = None;
+                }
             }
+
+            DeltaEvent::EntityAssigned { entity_id } => {
+                // Store the owned entity ID (Task 3b).
+                // Note: NetClient also stores it; MacroView stores its own copy
+                // so click-to-move can operate without polling NetClient.
+                self.owned_entity_id = Some(entity_id.0);
+                tracing::info!(
+                    entity_id = entity_id.0,
+                    "MacroView: EntityAssigned — tracking as owned entity"
+                );
+                // Re-color the token if it was already spawned before assignment arrived.
+                if let Some(&idx) = self.token_indices.get(&entity_id.0) {
+                    self.set_token_color(idx, Color::WHITE);
+                }
+            }
+        }
+    }
+
+    /// Convert a screen-space click position to world space using the Camera2D.
+    fn screen_to_world(&self, screen_pos: Vector2) -> Vector2 {
+        // get_canvas_transform() returns the transform from world → screen.
+        // To go screen → world, we need the inverse.
+        let base = self.base();
+        if let Some(cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
+            // Camera position + inverse zoom gives a rough world-space approximation.
+            // A more precise approach uses get_canvas_transform().affine_inverse().
+            let cam_pos = cam.get_position();
+            let zoom = cam.get_zoom();
+            // Screen center relative offset.
+            let viewport_size = base
+                .get_viewport()
+                .map(|vp| vp.get_visible_rect().size)
+                .unwrap_or(Vector2::new(1280.0, 720.0));
+            let screen_center = viewport_size * 0.5;
+            let offset = (screen_pos - screen_center) / zoom;
+            return cam_pos + offset;
+        }
+        screen_pos
+    }
+
+    /// Find the nearest cell centroid to a world-space position.
+    ///
+    /// Returns the cell_id whose centroid is closest (linear scan, P2 acceptable
+    /// for 45k cells; replace with spatial index in P3).
+    fn nearest_cell(&self, world_pos: Vector2) -> u32 {
+        if self.centroid_lookup.is_empty() {
+            return 0;
+        }
+        let mut best_cell = 0u32;
+        let mut best_dist = f32::MAX;
+        for (cell_id, &centroid) in self.centroid_lookup.iter().enumerate() {
+            if centroid == Vector2::ZERO {
+                continue; // unset slot
+            }
+            let dist = (centroid - world_pos).length();
+            if dist < best_dist {
+                best_dist = dist;
+                best_cell = cell_id as u32;
+            }
+        }
+        best_cell
+    }
+
+    /// Send a MoveToken action via the NetClient sibling node.
+    fn send_move_to_server(&mut self, entity_id: u64, from_cell: u32, to_cell: u32) {
+        let maybe_client: Option<Gd<NetClient>> = self
+            .base()
+            .get_parent()
+            .and_then(|parent| parent.try_get_node_as::<NetClient>("NetClient"));
+
+        if let Some(mut client_gd) = maybe_client {
+            client_gd.bind_mut().send_move(entity_id as i64, from_cell, to_cell);
+            tracing::info!(
+                entity_id,
+                from_cell,
+                to_cell,
+                "MacroView: click-to-move dispatched"
+            );
+        } else {
+            tracing::warn!("MacroView: send_move_to_server called but no NetClient sibling found");
         }
     }
 

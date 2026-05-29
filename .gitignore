@@ -18,6 +18,7 @@ Thumbs.db
 # Replay / runtime artifacts
 *.replay
 world_hash.txt
+cells.bin
 
 # Local env
 .env
