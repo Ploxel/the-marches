@@ -137,10 +137,16 @@ pub struct MacroView {
     /// The cell currently occupied by our owned entity (for MoveToken from_cell).
     owned_entity_cell: Option<u32>,
     /// Bounding box of all polygon vertices (raw GeoJSON space), used to normalize
-    /// both the cell mesh and the token centroids into a shared [0,1]*WORLD_SCALE
-    /// space so the map is framed by the camera and tokens land on their cells.
+    /// both the cell mesh and the token centroids into a shared render space so the
+    /// map is framed by the camera and tokens land on their cells.
     bbox_min: Vector2,
     bbox_span: Vector2,
+    /// Uniform scale factor (same for X and Y) that preserves the source map's
+    /// aspect ratio (e.g. 1920x1080 → 16:9) instead of squashing it to a square.
+    scale_uniform: f32,
+    /// Rendered map size after uniform scaling (content_w, content_h) — used to
+    /// center and frame the camera on the actual map extent.
+    content_size: Vector2,
 }
 
 #[godot_api]
@@ -160,6 +166,8 @@ impl INode2D for MacroView {
             owned_entity_cell: None,
             bbox_min: Vector2::ZERO,
             bbox_span: Vector2::new(1.0, 1.0),
+            scale_uniform: 1.0,
+            content_size: Vector2::new(WORLD_SCALE, WORLD_SCALE),
         }
     }
 
@@ -365,18 +373,26 @@ impl MacroView {
         let span_y = if max_y > min_y { max_y - min_y } else { 1.0 };
         self.bbox_min = Vector2::new(min_x, min_y);
         self.bbox_span = Vector2::new(span_x, span_y);
+        // Uniform scale preserves the source aspect ratio (1920x1080 → 16:9): the
+        // larger span maps to WORLD_SCALE, the smaller stays proportional. This
+        // avoids the square-stretch from normalizing each axis to [0,1] separately.
+        let s = WORLD_SCALE / span_x.max(span_y);
+        self.scale_uniform = s;
+        self.content_size = Vector2::new(span_x * s, span_y * s);
         godot_print!(
-            "MacroView: bbox min=({:.2},{:.2}) span=({:.2},{:.2})",
-            min_x, min_y, span_x, span_y
+            "MacroView: bbox min=({:.2},{:.2}) span=({:.2},{:.2}) scale={:.4} content=({:.1},{:.1})",
+            min_x, min_y, span_x, span_y, s, self.content_size.x, self.content_size.y
         );
     }
 
-    /// Map a raw GeoJSON vertex into the shared [0,1]*WORLD_SCALE render space.
-    /// Y is flipped (GeoJSON latitude increases upward; screen Y increases downward).
+    /// Map a raw GeoJSON vertex into render space using a uniform (aspect-preserving)
+    /// scale. Y is flipped (GeoJSON latitude increases upward; screen Y increases down).
     fn normalize_vert(&self, x: f32, y: f32) -> Vector2 {
-        let nx = (x - self.bbox_min.x) / self.bbox_span.x;
-        let ny = (y - self.bbox_min.y) / self.bbox_span.y;
-        Vector2::new(nx * WORLD_SCALE, (1.0 - ny) * WORLD_SCALE)
+        let max_y = self.bbox_min.y + self.bbox_span.y;
+        Vector2::new(
+            (x - self.bbox_min.x) * self.scale_uniform,
+            (max_y - y) * self.scale_uniform,
+        )
     }
 
     fn build_centroid_lookup(&mut self, cells: &[CellExport]) {
@@ -474,10 +490,21 @@ impl MacroView {
     }
 
     fn init_camera(&mut self) {
+        // Frame the actual map extent: center on the content and pick a zoom that
+        // fits it inside the 1920x1080 viewport with a small margin.
+        let center = self.content_size * 0.5;
+        let vw = 1920.0_f32;
+        let vh = 1080.0_f32;
+        let margin = 1.08_f32;
+        let fit_x = vw / (self.content_size.x.max(1.0) * margin);
+        let fit_y = vh / (self.content_size.y.max(1.0) * margin);
+        let fit_zoom = fit_x.min(fit_y).clamp(ZOOM_MIN, ZOOM_MAX);
+        self.zoom_level = fit_zoom;
+
         let mut camera = Camera2D::new_alloc();
         camera.set_name("MapCamera");
         // Set position and zoom BEFORE adding to tree.
-        camera.set_position(Vector2::new(WORLD_SCALE * 0.5, WORLD_SCALE * 0.5));
+        camera.set_position(center);
         let z = self.zoom_level;
         camera.set_zoom(Vector2::new(z, z));
         // Add to tree FIRST, then make_current (requires is_inside_tree()).
