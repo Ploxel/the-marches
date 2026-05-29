@@ -28,7 +28,6 @@ use tokio::sync::mpsc;
 
 use crate::net::egress::run_egress;
 use crate::net::ingress::run_ingress;
-use crate::net::replay::ReplayRecorder;
 use shared_types::wire_protocol::TickFrame;
 
 /// Newtype for client connection IDs.
@@ -118,7 +117,9 @@ async fn handle_connection(
     let (egress_tx, egress_rx) = mpsc::channel::<TickFrame>(16);
 
     // Spawn ingress and egress tasks for this connection.
-    tokio::spawn(run_ingress(recv, ingress_queue));
+    // No replay recorder in the server accept path by default (OPS-03 recording
+    // is enabled when the server is configured with a replay path).
+    tokio::spawn(run_ingress(recv, ingress_queue, client_id.0, None));
     tokio::spawn(run_egress(send, egress_rx));
 
     // TODO CLIENT-01: register (client_id, egress_tx) in the server's client table
@@ -127,7 +128,6 @@ async fn handle_connection(
     // immediately, which will close the egress channel and terminate run_egress.
     let _ = egress_tx; // suppress unused warning until Plan 02 wires this up
     let _client_map: BTreeMap<ClientId, mpsc::Sender<TickFrame>> = BTreeMap::new();
-    let _recorder = ReplayRecorder;
 }
 
 /// Build a quinn `ServerConfig` with a self-signed rcgen certificate.

@@ -20,8 +20,10 @@
 use std::sync::Arc;
 
 use crossbeam_queue::ArrayQueue;
-use shared_types::wire_protocol::ActionFrame;
+use shared_types::wire_protocol::{ActionFrame, ReplayFrame};
 use tokio::io::AsyncReadExt;
+
+use crate::net::replay::ReplayRecorderHandle;
 
 /// Maximum allowed frame payload length in bytes.
 ///
@@ -34,20 +36,44 @@ pub const MAX_FRAME_LEN: usize = 4096;
 /// Runs until the stream is closed by the remote peer or an unrecoverable error occurs.
 /// Deserialized frames are pushed onto the shared `ingress_queue`; if the queue is full,
 /// the frame is dropped (T-02-03 bounded-queue DoS mitigation).
+///
+/// If `recorder` is `Some`, each successfully deserialized frame is also recorded to the
+/// replay file (OPS-03). Recording failures are logged but do not disrupt ingress.
+///
+/// # Parameters
+///
+/// - `client_id`: The client's u16 ID, used to tag `ReplayFrame.client_id`.
+/// - `server_tick`: The current server tick at receive time, used for `arrived_at_tick`.
+///   Pass `None` to disable the replay tap.
 pub async fn run_ingress(
     mut recv: quinn::RecvStream,
     queue: Arc<ArrayQueue<ActionFrame>>,
+    client_id: u16,
+    recorder: Option<ReplayRecorderHandle>,
 ) {
+    let mut arrived_at_tick: u32 = 0;
     loop {
         match recv_framed(&mut recv).await {
             Ok(frame) => {
+                // Tap the frame into the replay recorder before enqueueing (OPS-03).
+                if let Some(ref handle) = recorder {
+                    let replay_frame = ReplayFrame {
+                        tick: frame.tick,
+                        client_id,
+                        action: frame.action.clone(),
+                        arrived_at_tick,
+                    };
+                    handle.try_record(&replay_frame);
+                }
+                arrived_at_tick = arrived_at_tick.wrapping_add(1);
+
                 if queue.push(frame).is_err() {
                     // T-02-03: Queue full — drop frame rather than block or grow unbounded.
-                    tracing::warn!("ingress queue full — dropping ActionFrame");
+                    tracing::warn!(client_id, "ingress queue full — dropping ActionFrame");
                 }
             }
             Err(e) => {
-                tracing::info!(err = %e, "ingress stream closed");
+                tracing::info!(client_id, err = %e, "ingress stream closed");
                 break;
             }
         }
