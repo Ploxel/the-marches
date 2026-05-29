@@ -106,7 +106,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 02-02-PLAN.md — Tick loop network integration (ActionFrame dequeue + DeltaEvent fanout + AOI filter) + Home Anchor grace timer (LIFE-08)
+- [x] 02-02-PLAN.md — Tick loop network integration (ActionFrame dequeue + DeltaEvent fanout + AOI filter) + Home Anchor grace timer (LIFE-08) (2026-05-29)
 - [ ] 02-03-PLAN.md — Godot 4.5 Macro view: 45k cell mesh + GPU-instanced tokens + SVG borders + camera + HUD + NetClient quinn connection
 
 **Wave 3** *(blocked on Wave 2 completion)*

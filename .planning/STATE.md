@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-29T06:30:00.000Z"
-last_activity: 2026-05-29 -- Phase 02 Plan 01 complete
+last_updated: "2026-05-29T08:30:00.000Z"
+last_activity: 2026-05-29 -- Phase 02 Plan 02 complete
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 11
-  completed_plans: 4
+  completed_plans: 5
   percent: 0
 ---
 
@@ -25,11 +25,11 @@ See: .planning/PROJECT.md (updated 2026-05-27)
 ## Current Position
 
 Phase: 2
-Plan: 1 complete, 2 next
+Plan: 2 complete, 3 next
 Status: Executing
-Last activity: 2026-05-29 -- Phase 02 Plan 01 complete
+Last activity: 2026-05-29 -- Phase 02 Plan 02 complete
 
-Progress: [██████░░░░] 60%
+Progress: [██████░░░░] 65%
 
 ## Performance Metrics
 
@@ -86,6 +86,9 @@ Recent decisions affecting current work:
 - gdext unsafe impl ExtensionLibrary isolated to mod entry with #[allow(unsafe_code)] — crate-wide deny(unsafe_code) preserved.
 - MAX_FRAME_LEN=4096 bytes (T-02-02 OOM guard), INGRESS_QUEUE_CAPACITY=64 (T-02-03 DoS mitigation).
 - .cargo/config.toml http.check-revoke=false required for dev machine schannel SSL revocation issue (same root cause as [ASSUMED] tags in research).
+- entity_flecs_ids map added to NetworkState — bridges logical EntityId (shared-types) to raw flecs u64; flecs auto-assigns entity IDs that don't match our packed EntityId.0 values.
+- run_for_duration_net added as separate function (backward compat with run_for_n_ticks SC-3 gate preserved).
+- D-17 exploit prevention: tokio::select! cancel branch explicitly empty — home_cell teleport fires ONLY in sleep(30s) branch.
 
 ### Pending Todos
 
@@ -112,6 +115,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-29T06:30:00.000Z
-Stopped at: Completed Phase 02 Plan 01 (wire protocol + QUIC scaffold + gdext)
-Resume file: .planning/phases/02-network-lockstep-client-bootstrap/02-02-PLAN.md
+Last session: 2026-05-29T08:30:00.000Z
+Stopped at: Completed Phase 02 Plan 02 (lockstep tick integration + home anchor + QUIC boot wiring)
+Resume file: .planning/phases/02-network-lockstep-client-bootstrap/02-03-PLAN.md
