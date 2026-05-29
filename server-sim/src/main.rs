@@ -31,6 +31,7 @@ use std::time::Duration;
 use crossbeam_queue::ArrayQueue;
 use flecs_ecs::prelude::*;
 use shared_types::entity_id::EntityCounter;
+use shared_types::wire_protocol::ActionFrame;
 
 use server_sim::import::azgaar_json::parse_full_json;
 use server_sim::import::cells_export::export_cells_bin;
@@ -156,30 +157,29 @@ async fn main() {
 
     // Step 7 (Plan 02): Construct NetworkState + spawn QUIC server task.
     //
-    // The ingress queue bridges tokio-land (QUIC net task) to the sync tick loop.
-    // Capacity 256 frames — conservative for P2 bootstrap.
-    // The client table (entity_ownership, egress_senders, client_cells) starts empty;
-    // clients register on connect in Plan 03.
-    let ingress_queue = Arc::new(ArrayQueue::<shared_types::wire_protocol::ActionFrame>::new(
-        INGRESS_QUEUE_CAPACITY,
-    ));
+    // CR-04: the QUIC accept loop registers one bounded ingress queue per client
+    // into this shared registry; the tick loop drains it every lockstep tick.
+    // This is the single registry that connects the two halves of the lockstep
+    // loop — accepted client input is now actually applied to the world (it was
+    // previously pushed onto an orphan queue with no consumer).
+    let ingress_registry: Arc<Mutex<BTreeMap<u16, Arc<ArrayQueue<ActionFrame>>>>> =
+        Arc::new(Mutex::new(BTreeMap::new()));
 
-    // Per-client ingress queue map: empty until clients connect (Plan 03).
-    // In P2, clients push to the global ingress_queue; per-client routing is Plan 03.
     let net_state = NetworkState {
-        ingress_queues: Arc::new(BTreeMap::new()),
+        ingress_queues: ingress_registry.clone(),
         egress_senders: Arc::new(BTreeMap::new()),
         client_cells: Arc::new(Mutex::new(BTreeMap::new())),
         entity_ownership: Arc::new(BTreeMap::new()),
         entity_flecs_ids: Arc::new(BTreeMap::new()),
         flat_grid: Arc::new(FlatGrid::new(0.01)),
         pending_deltas: Arc::new(Mutex::new(Vec::new())),
+        server_tick: Arc::new(std::sync::atomic::AtomicU32::new(0)),
     };
 
     // Spawn the QUIC server accept loop in its own tokio task.
     // It runs alongside the blocking tick loop (which runs on the tokio blocking pool
     // via tokio::task::spawn_blocking in production — P2 spawns directly for simplicity).
-    tokio::spawn(net::server::run_server(ingress_queue.clone()));
+    tokio::spawn(net::server::run_server(ingress_registry, INGRESS_QUEUE_CAPACITY));
     tracing::info!("network server task spawned");
 
     // Step 8 (Plan 02): Run production tick loop with NetworkState.

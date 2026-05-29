@@ -25,6 +25,7 @@
 //! tick is synchronous and CPU-bound. NetworkState Arcs are cross-thread safe.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -61,7 +62,13 @@ pub const REPLAY_WINDOW: u32 = 5;
 pub struct NetworkState {
     /// Per-client bounded ingress queues (client_id → queue of ActionFrames).
     /// Capacity enforced by the net ingress task (T-02-03).
-    pub ingress_queues: Arc<BTreeMap<u16, Arc<crossbeam_queue::ArrayQueue<ActionFrame>>>>,
+    ///
+    /// Wrapped in a `Mutex` so the QUIC accept loop can register a queue when a
+    /// client connects (CR-04) while the tick loop drains the map each lockstep
+    /// tick. The map is small (one entry per connected client) and the lock is
+    /// held only briefly to clone the queue handles, so contention is negligible.
+    pub ingress_queues:
+        Arc<Mutex<BTreeMap<u16, Arc<crossbeam_queue::ArrayQueue<ActionFrame>>>>>,
 
     /// Per-client egress mpsc senders for TickFrames.
     pub egress_senders: Arc<BTreeMap<u16, tokio::sync::mpsc::Sender<TickFrame>>>,
@@ -85,6 +92,11 @@ pub struct NetworkState {
     /// Pending delta events collected this tick. Filled by `push_delta_event`;
     /// drained by `collect_delta_events` and `fanout_events`.
     pub pending_deltas: Arc<Mutex<Vec<DeltaEvent>>>,
+
+    /// The current server tick, published by the tick loop and read by the async
+    /// ingress tasks so they can stamp `ReplayFrame.arrived_at_tick` with the real
+    /// server tick at receive time (WR-01) — not a per-stream frame ordinal.
+    pub server_tick: Arc<AtomicU32>,
 }
 
 impl NetworkState {
@@ -114,8 +126,18 @@ pub fn dequeue_action_frames(
 ) -> BTreeMap<u16, Vec<ActionFrame>> {
     let mut result: BTreeMap<u16, Vec<ActionFrame>> = BTreeMap::new();
 
+    // Snapshot the (client_id, queue handle) pairs under the lock, then release
+    // it before popping so we never hold the registry lock while draining (the
+    // queues themselves are lock-free ArrayQueues). BTreeMap clone preserves
+    // key order — deterministic (D-07).
+    let queues: BTreeMap<u16, Arc<crossbeam_queue::ArrayQueue<ActionFrame>>> =
+        match net.ingress_queues.lock() {
+            Ok(g) => g.clone(),
+            Err(_) => return result,
+        };
+
     // Iterate in BTreeMap key order — deterministic (D-07).
-    for (&client_id, queue) in net.ingress_queues.as_ref() {
+    for (&client_id, queue) in &queues {
         // T-02-08: at most 1 frame per client per lockstep tick.
         if let Some(frame) = queue.pop() {
             // Check if there are more frames than allowed (rate excess).
@@ -307,23 +329,23 @@ pub fn fanout_events(events: &[DeltaEvent], net: &NetworkState, tick: u32) {
             None => continue, // No known position — skip this client.
         };
 
-        // Map cell_id to normalized coordinates for the flat grid query.
+        // Map cell_id to normalized coordinates for the AOI grid-cell computation.
         let (cx, cy) = cell_id_to_coords(client_cell);
+        let (cc, cr) = coords_to_grid_cell(cx, cy, net.flat_grid.cell_size);
 
-        // Query AOI: which entity tokens are within radius 3 of this client.
-        let aoi = net.flat_grid.aoi_entities(cx, cy, AOI_RADIUS);
-        let aoi_set: std::collections::BTreeSet<u64> =
-            aoi.into_iter().collect();
-
-        // Filter events: include only events whose source cell is in the AOI.
+        // WR-04: fanout is gated by a single mechanism — grid-cell distance between
+        // the event's source cell and the client's cell. The previous code also
+        // called `flat_grid.aoi_entities(...)` and then discarded the result via
+        // `let _ = aoi_set;`; that dead call is removed. (The flat_grid token index
+        // is not populated in P2; per-entity AOI by token is a P3 concern.)
         let relevant: Vec<DeltaEvent> = events
             .iter()
             .filter(|event| {
+                // WR-05: EntityDespawned now carries its last-known cell, so all
+                // event variants AOI-filter against a real source cell.
                 let source_cell = event_source_cell(event);
                 let (ex, ey) = cell_id_to_coords(source_cell);
-                // Check if the event's source position falls within AOI of client.
                 let (ec, er) = coords_to_grid_cell(ex, ey, net.flat_grid.cell_size);
-                let (cc, cr) = coords_to_grid_cell(cx, cy, net.flat_grid.cell_size);
                 let dc = (ec - cc).unsigned_abs() as i32;
                 let dr = (er - cr).unsigned_abs() as i32;
                 dc <= AOI_RADIUS && dr <= AOI_RADIUS
@@ -350,9 +372,6 @@ pub fn fanout_events(events: &[DeltaEvent], net: &NetworkState, tick: u32) {
                 tracing::info!(client_id, "egress channel closed — client disconnected");
             }
         }
-
-        // Suppress unused variable warning for aoi_set.
-        let _ = aoi_set;
     }
 }
 
@@ -375,7 +394,9 @@ fn event_source_cell(event: &DeltaEvent) -> u32 {
     match event {
         DeltaEvent::EntityMoved { from_cell, .. } => *from_cell,
         DeltaEvent::EntitySpawned { cell, .. } => *cell,
-        DeltaEvent::EntityDespawned { id } => id.0 as u32, // fallback: use id as cell key
+        // WR-05: use the entity's last-known cell, not `id.0 as u32` (which was the
+        // low 32 bits of the packed EntityId — a nonsensical cell key).
+        DeltaEvent::EntityDespawned { cell, .. } => *cell,
     }
 }
 
@@ -521,6 +542,9 @@ fn execute_tick(world: &World, tick_num: u64, net_state: Option<&NetworkState>) 
     // Lockstep tick: dequeue and apply ActionFrames BEFORE world.progress().
     let server_tick = tick_num as u32;
     if let Some(net) = net_state {
+        // WR-01: publish the current server tick so async ingress tasks can stamp
+        // arrived_at_tick with the real tick at receive time.
+        net.server_tick.store(server_tick, Ordering::Relaxed);
         if tick_num % 4 == 0 {
             let frames = dequeue_action_frames(net);
             for (client_id, client_frames) in &frames {
@@ -621,13 +645,14 @@ mod tests {
         let flat_grid = FlatGrid::new(0.001); // small cell_size for P2 test
 
         let net = NetworkState {
-            ingress_queues: Arc::new(ingress_map.clone()),
+            ingress_queues: Arc::new(Mutex::new(ingress_map.clone())),
             egress_senders: Arc::new(egress_senders_map),
             client_cells: Arc::new(Mutex::new(client_cells_map)),
             entity_ownership: Arc::new(ownership_map),
             entity_flecs_ids: Arc::new(flecs_ids_map),
             flat_grid: Arc::new(flat_grid),
             pending_deltas: Arc::new(Mutex::new(Vec::new())),
+            server_tick: Arc::new(AtomicU32::new(0)),
         };
 
         (net, ingress_map, egress_receivers_map)

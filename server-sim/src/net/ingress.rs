@@ -17,6 +17,7 @@
 //!   entity_id is owned by the sending client. Frames with non-owned entity_ids must
 //!   be rejected. This is documented here as a requirement for Plan 02 integration.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use crossbeam_queue::ArrayQueue;
@@ -43,20 +44,29 @@ pub const MAX_FRAME_LEN: usize = 4096;
 /// # Parameters
 ///
 /// - `client_id`: The client's u16 ID, used to tag `ReplayFrame.client_id`.
-/// - `server_tick`: The current server tick at receive time, used for `arrived_at_tick`.
-///   Pass `None` to disable the replay tap.
+/// - `server_tick`: Shared handle to the current server tick, published by the
+///   tick loop. Used to stamp `ReplayFrame.arrived_at_tick` with the real server
+///   tick at receive time (WR-01). Pass `None` to stamp `0` (e.g. when no tick
+///   loop is running).
+/// - `recorder`: Pass `None` to disable the replay tap.
 pub async fn run_ingress(
     mut recv: quinn::RecvStream,
     queue: Arc<ArrayQueue<ActionFrame>>,
     client_id: u16,
+    server_tick: Option<Arc<AtomicU32>>,
     recorder: Option<ReplayRecorderHandle>,
 ) {
-    let mut arrived_at_tick: u32 = 0;
     loop {
         match recv_framed(&mut recv).await {
             Ok(frame) => {
                 // Tap the frame into the replay recorder before enqueueing (OPS-03).
                 if let Some(ref handle) = recorder {
+                    // WR-01: arrived_at_tick is the real server tick at receive
+                    // time, not a per-stream frame ordinal.
+                    let arrived_at_tick = server_tick
+                        .as_ref()
+                        .map(|t| t.load(Ordering::Relaxed))
+                        .unwrap_or(0);
                     let replay_frame = ReplayFrame {
                         tick: frame.tick,
                         client_id,
@@ -65,7 +75,6 @@ pub async fn run_ingress(
                     };
                     handle.try_record(&replay_frame);
                 }
-                arrived_at_tick = arrived_at_tick.wrapping_add(1);
 
                 if queue.push(frame).is_err() {
                     // T-02-03: Queue full — drop frame rather than block or grow unbounded.
@@ -93,6 +102,12 @@ async fn recv_framed(recv: &mut quinn::RecvStream) -> anyhow::Result<ActionFrame
     let mut len_buf = [0u8; 4];
     recv.read_exact(&mut len_buf).await?;
     let len = u32::from_be_bytes(len_buf) as usize;
+
+    // WR-07: reject zero-length frames before allocating a 0-byte buffer and
+    // feeding an empty slice to postcard.
+    if len == 0 {
+        return Err(anyhow::anyhow!("zero-length frame (WR-07)"));
+    }
 
     // T-02-02: Bound check before allocation.
     if len > MAX_FRAME_LEN {
