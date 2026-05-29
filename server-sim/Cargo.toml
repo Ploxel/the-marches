@@ -47,6 +47,7 @@ prometheus = ["dep:metrics", "dep:metrics-exporter-prometheus"]
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
+tokio = { version = "1", features = ["test-util"] }
 
 [[bench]]
 name = "entity_tick"
