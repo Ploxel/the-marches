@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-29T20:30:07.262Z"
-last_activity: 2026-05-29 -- Phase 03 planning complete
+last_updated: "2026-05-29T20:41:06.803Z"
+last_activity: 2026-05-29 -- Phase 03 execution started
 progress:
   total_phases: 7
   completed_phases: 1
@@ -20,14 +20,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-27)
 
 **Core value:** A persistent feudal world that simulates millions of entities believably, where every fief, contract, and battle has weight because it persists — and where being offline doesn't mean being absent.
-**Current focus:** Phase 3 — open world streaming infrastructure
+**Current focus:** Phase 03 — open-world-streaming-infrastructure
 
 ## Current Position
 
-Phase: 3
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-05-29 -- Phase 03 planning complete
+Phase: 03 (open-world-streaming-infrastructure) — EXECUTING
+Plan: 2 of 4
+Status: Executing Phase 03
+Last activity: 2026-05-29 -- Plan 03-01 complete (RegionManifest types, R-Tree differential update, rivers/routes export, benchmark scaffold)
 
 Progress: [███████░░░] 70%
 
@@ -102,6 +102,9 @@ Recent decisions affecting current work:
 - CI compare uses shell string equality — avoids platform-specific numeric parsing edge cases.
 - QEMU fallback (uraimo/run-on-arch-action@v2) documented in YAML comment per D-19 — prefer native ubuntu-24.04-arm runners.
 - create_seeded_world ignores seed in P2 (world starts empty; seed reserved for P3+ random entity placement).
+- Azgaar Routes GeoJSON uses "group" property (not "type") for route categorization — groups are "roads", "searoutes", "trails".
+- CellEntry PartialEq hand-implemented by cell_id only (not derived) to allow rstar::remove() to work after owner field changes.
+- geo = 0.28 approved (georust org, same ecosystem as geo-types) and added to server-sim/Cargo.toml.
 
 ### Pending Todos
 
@@ -128,6 +131,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-29T16:21:17.959Z
-Stopped at: Phase 3 UI-SPEC approved
-Resume file: .planning/phases/03-open-world-streaming-infrastructure/03-UI-SPEC.md
+Last session: 2026-05-29T20:41:06.803Z
+Stopped at: Plan 03-01 complete
+Resume file: .planning/phases/03-open-world-streaming-infrastructure/03-02-PLAN.md
