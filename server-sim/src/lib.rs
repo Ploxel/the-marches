@@ -21,3 +21,4 @@ pub mod sim;
 pub mod names;
 pub mod observability;
 pub mod persistence;
+pub mod net;

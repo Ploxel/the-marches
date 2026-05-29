@@ -1,5 +1,5 @@
 [workspace]
-members = ["shared-types", "server-sim"]
+members = ["shared-types", "server-sim", "client-gdext"]
 resolver = "2"
 
 [workspace.package]
