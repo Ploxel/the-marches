@@ -19,6 +19,7 @@
 
 pub mod net_client;
 pub mod macro_view;
+pub mod floating_origin;
 
 /// gdext entry point module.
 ///
