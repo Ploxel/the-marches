@@ -114,6 +114,77 @@ pub struct ReplayFrame {
     pub arrived_at_tick: u32,
 }
 
+// ---------------------------------------------------------------------------
+// RegionManifest wire types (WORLD-12)
+//
+// These are RENDER-side types — f32 fields are OK here (not sim paths).
+// prefetch_neighbors is capped at 8 server-side for DoS mitigation (T-03-02).
+// ---------------------------------------------------------------------------
+
+/// Level-of-detail tier for a RegionManifest request/response.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum ManifestLod {
+    /// Cell cluster — metadata only, no terrain height samples.
+    Region,
+    /// Full 1:1 micro — terrain height samples + burg pins.
+    Cell,
+}
+
+/// Client→server manifest request.
+///
+/// `prefetch_neighbors` is capped at 8 server-side (DoS mitigation per T-03-02).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RegionManifestRequest {
+    /// The Azgaar cell ID being requested.
+    pub cell_id: u32,
+    /// Desired level of detail.
+    pub lod: ManifestLod,
+    /// Camera-prefetched neighbor cells (capped at 8 server-side for DoS mitigation).
+    pub prefetch_neighbors: Vec<u32>,
+}
+
+/// Height sample grid for a Voronoi cell's terrain.
+///
+/// Samples are in row-major order (row 0 = top of cell bbox).
+/// f32 height values in [0, 100] (Azgaar scale) — render path, float OK.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HeightGrid {
+    /// Grid width in samples.
+    pub width: u16,
+    /// Grid height in samples.
+    pub height: u16,
+    /// Height values in [0, 100] (Azgaar scale). Render path — float OK.
+    pub samples: Vec<f32>,
+}
+
+/// A burg (town/city) location pinned within a cell, for micro view spatial reference.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct BurgPin {
+    /// Azgaar burg ID.
+    pub burg_id: u32,
+    /// X position within the cell, normalized [0,1] relative to cell bbox.
+    pub x_cell_rel: f32,
+    /// Y position within the cell, normalized [0,1] relative to cell bbox.
+    pub y_cell_rel: f32,
+    /// Index into the connection-time name table.
+    pub name_idx: u16,
+}
+
+/// Server→client manifest response.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RegionManifest {
+    /// The Azgaar cell ID this manifest covers.
+    pub cell_id: u32,
+    /// Level of detail served.
+    pub lod: ManifestLod,
+    /// Height sample grid for terrain mesh generation (64×64 recommended).
+    pub height_samples: HeightGrid,
+    /// Burg pins for spatial reference in micro view (D-07).
+    pub burg_pins: Vec<BurgPin>,
+    /// Server tick when this manifest was generated.
+    pub server_tick: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +331,54 @@ mod tests {
             }
             _ => panic!("expected EntityAssigned"),
         }
+    }
+
+    /// Test 7: RegionManifestRequest with prefetch_neighbors round-trips via postcard.
+    #[test]
+    fn region_manifest_request_roundtrip() {
+        let req = RegionManifestRequest {
+            cell_id: 42,
+            lod: ManifestLod::Cell,
+            prefetch_neighbors: vec![43, 44],
+        };
+        let bytes = postcard::to_allocvec(&req).expect("serialize RegionManifestRequest");
+        let decoded: RegionManifestRequest =
+            postcard::from_bytes(&bytes).expect("deserialize RegionManifestRequest");
+        assert_eq!(decoded.cell_id, 42);
+        assert_eq!(decoded.prefetch_neighbors, vec![43, 44]);
+        matches!(decoded.lod, ManifestLod::Cell);
+    }
+
+    /// Test 8: RegionManifest with a 64x64 HeightGrid round-trips via postcard.
+    #[test]
+    fn region_manifest_roundtrip() {
+        let samples: Vec<f32> = (0..4096).map(|i| (i % 100) as f32).collect();
+        let manifest = RegionManifest {
+            cell_id: 99,
+            lod: ManifestLod::Region,
+            height_samples: HeightGrid {
+                width: 64,
+                height: 64,
+                samples,
+            },
+            burg_pins: vec![BurgPin {
+                burg_id: 7,
+                x_cell_rel: 0.3,
+                y_cell_rel: 0.7,
+                name_idx: 2,
+            }],
+            server_tick: 1234,
+        };
+        let bytes = postcard::to_allocvec(&manifest).expect("serialize RegionManifest");
+        let decoded: RegionManifest =
+            postcard::from_bytes(&bytes).expect("deserialize RegionManifest");
+        assert_eq!(decoded.cell_id, 99);
+        assert_eq!(decoded.server_tick, 1234);
+        assert_eq!(decoded.height_samples.width, 64);
+        assert_eq!(decoded.height_samples.height, 64);
+        assert_eq!(decoded.height_samples.samples.len(), 4096);
+        assert_eq!(decoded.burg_pins.len(), 1);
+        assert_eq!(decoded.burg_pins[0].burg_id, 7);
     }
 
     /// Test 6: ReplayFrame round-trips preserving all four fields.
