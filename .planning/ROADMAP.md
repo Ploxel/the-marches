@@ -133,7 +133,22 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   4. A player conquest event mutates the Voronoi border between two cells; the R-Tree updates differentially (no full rebuild) and a follow-up bounding-box query returns the new owner within one tick.
   5. The camera-vector prefetcher anticipates the next visible region based on camera velocity and triggers a `RegionManifest` request such that the manifest arrives before the camera frustum enters the new region in 95% of test traversals.
 
-**Plans**: TBD
+**Plans:** 4 plans
+**UI hint**: yes
+
+**Wave 1**
+
+- [ ] 03-01-PLAN.md — RegionManifest wire types (shared-types) + R-Tree differential update (WORLD-11) + geo crate legitimacy checkpoint + rivers/routes export + spatial benchmark scaffold (WORLD-10/11/12)
+
+**Wave 2** *(blocked on Wave 1 completion — parallel plans)*
+
+- [ ] 03-02-PLAN.md — StreamingCoordinator + terrain bake spawn_blocking + INFRA-05 advisory lock + INFRA-11 handover broadcast channel (INFRA-05/11, WORLD-12/15)
+- [ ] 03-03-PLAN.md — Client FloatingOrigin + MacroView LOD tier FSM + rivers/routes overlay + LOD label layers (WORLD-10/13, CLIENT-06)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 03-04-PLAN.md — MicroView scene (terrain mesh + HUD) + CameraPrefetcher + spatial benchmark results committed + end-to-end human checkpoint (WORLD-10/14/15, CLIENT-06)
+
 **Notes:**
 
   - **Scalar 1:1 tension finalized here:** (a) hybrid spatial benchmark publishes the final layered roles; (b) Voronoi-as-load-balancing vs world-topology — the cross-worker pub/sub handover (INFRA-11) lands here as design + single-node simulation, with multi-node scale deferred to P7. This proves the protocol works without requiring multi-worker infra.
@@ -241,7 +256,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 |-------|----------------|--------|-----------|
 | 1. ECS Core + Determinism Discipline | 4/7 | Complete    | 2026-05-28 |
 | 2. Network + Lockstep + Client Bootstrap | 4/4 | Complete    | 2026-05-29 |
-| 3. Open-World Streaming Infrastructure | 0/TBD | Not started | - |
+| 3. Open-World Streaming Infrastructure | 0/4 | Not started | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |
 | 6. Geopolitical Contracts + Async + Magic + DM | 0/TBD | Not started | - |
@@ -249,5 +264,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 
 ---
 *Created: 2026-05-27*
-*Updated: 2026-05-29 — Phase 2 planned (4 plans, 3 waves)*
+*Updated: 2026-05-29 — Phase 3 planned (4 plans, 3 waves)*
 *Coverage: 106/106 v1 requirements mapped to exactly one phase each.*
