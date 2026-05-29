@@ -33,6 +33,7 @@ use flecs_ecs::prelude::*;
 use shared_types::entity_id::EntityCounter;
 
 use server_sim::import::azgaar_json::parse_full_json;
+use server_sim::import::cells_export::export_cells_bin;
 use server_sim::import::geojson::parse_cells_geojson;
 use server_sim::import::heightmap::HeightmapGrid;
 use server_sim::import::seeder::seed_world_from_parsed;
@@ -86,12 +87,13 @@ async fn main() {
         "Azgaar Full JSON parsed"
     );
 
-    // Step 2b: Parse Cells GeoJSON (for polygon vertex data — not used for spatial indexing,
-    // see RESEARCH.md Pitfall 7; centroid-based AABB approximation used in seeder).
+    // Step 2b: Parse Cells GeoJSON (for polygon vertex data + cells.bin export).
+    // NOTE: Not used for spatial indexing (see RESEARCH.md Pitfall 7); centroid-based
+    // AABB approximation is used in the seeder. The GeoJSON IS used here for cells.bin export.
     tracing::info!("Parsing Azgaar Cells GeoJSON...");
-    let _cells_geojson = parse_cells_geojson(Path::new(AZGAAR_CELLS_GEOJSON))
+    let cells_geojson = parse_cells_geojson(Path::new(AZGAAR_CELLS_GEOJSON))
         .expect("Failed to parse Azgaar Cells GeoJSON");
-    tracing::info!(cells_geojson_count = _cells_geojson.len(), "Cells GeoJSON parsed");
+    tracing::info!(cells_geojson_count = cells_geojson.len(), "Cells GeoJSON parsed");
 
     // Step 2c: Decode heightmap PNG.
     tracing::info!("Decoding heightmap PNG...");
@@ -122,6 +124,18 @@ async fn main() {
         garrison_count = seed_report.garrison_count,
         "ECS world seeded successfully"
     );
+
+    // Step 4b: Export cells.bin for the Godot client rendering pipeline.
+    //
+    // The client loads this file at startup to build the static 45k-cell ArrayMesh
+    // and centroid lookup table. Written to the working directory ("cells.bin").
+    // T-02-14: cells.bin contains only public Azgaar geometry — no secrets.
+    // Failure to export is non-fatal; logged as a warning to allow headless server use.
+    tracing::info!("Exporting cells.bin for client rendering...");
+    match export_cells_bin(&cells_geojson, &parsed_world.cells, Path::new("cells.bin")) {
+        Ok(()) => {} // logged inside export_cells_bin
+        Err(e) => tracing::warn!(error = %e, "cells.bin export failed — client will render empty map"),
+    }
 
     // Step 5: Run tick loop for 10,000 ticks (SC-3 determinism gate).
     // Emits world_hash every 1,000 ticks for checkpoint verification.
