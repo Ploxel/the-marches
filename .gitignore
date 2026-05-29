@@ -1,0 +1,23 @@
+# Rust
+/target/
+**/target/
+*.pdb
+
+# Godot
+.godot/
+client/godot-project/.godot/
+*.import
+
+# OS / editor
+Thumbs.db
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Replay / runtime artifacts
+*.replay
+world_hash.txt
+
+# Local env
+.env
