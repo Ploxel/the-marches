@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-29T08:30:00.000Z"
-last_activity: 2026-05-29 -- Phase 02 Plan 02 complete
+last_updated: "2026-05-29T12:00:00.000Z"
+last_activity: 2026-05-29 -- Phase 02 Plan 03 complete
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 11
-  completed_plans: 5
+  completed_plans: 6
   percent: 0
 ---
 
@@ -25,9 +25,9 @@ See: .planning/PROJECT.md (updated 2026-05-27)
 ## Current Position
 
 Phase: 2
-Plan: 2 complete, 3 next
+Plan: 3 complete, 4 next
 Status: Executing
-Last activity: 2026-05-29 -- Phase 02 Plan 02 complete
+Last activity: 2026-05-29 -- Phase 02 Plan 03 complete
 
 Progress: [██████░░░░] 65%
 
@@ -89,6 +89,12 @@ Recent decisions affecting current work:
 - entity_flecs_ids map added to NetworkState — bridges logical EntityId (shared-types) to raw flecs u64; flecs auto-assigns entity IDs that don't match our packed EntityId.0 values.
 - run_for_duration_net added as separate function (backward compat with run_for_n_ticks SC-3 gate preserved).
 - D-17 exploit prevention: tokio::select! cancel branch explicitly empty — home_cell teleport fires ONLY in sleep(30s) branch.
+- gdext 0.5 AsArg pattern: pass &Gd<T> (reference) not Gd<T> (owned) to set_mesh/add_child/set_multimesh.
+- Camera2D.make_current() requires is_inside_tree() — call after add_child(), not before.
+- GDScript cannot read pub Rust fields — expose via #[func] getter methods.
+- VarArray (Array<Variant>) is the correct type for ArrayMesh surface arrays in gdext 0.5.
+- cells_export module produces cells.bin (postcard Vec<CellExport>) for client geometry — non-fatal at server startup.
+- SVG overlay deferred: no Eryndor SVG file in repository; TextureRect omitted from MacroView.tscn.
 
 ### Pending Todos
 
@@ -115,6 +121,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-29T08:30:00.000Z
-Stopped at: Completed Phase 02 Plan 02 (lockstep tick integration + home anchor + QUIC boot wiring)
-Resume file: .planning/phases/02-network-lockstep-client-bootstrap/02-03-PLAN.md
+Last session: 2026-05-29T12:00:00.000Z
+Stopped at: Completed Phase 02 Plan 03 (Godot 4.5 Macro view client + cells.bin export + NetClient QUIC)
+Resume file: .planning/phases/02-network-lockstep-client-bootstrap/02-04-PLAN.md
