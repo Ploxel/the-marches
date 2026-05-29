@@ -730,4 +730,156 @@ mod tests {
     // ---------------------------------------------------------------------------
     // This is verified at the module level: we use BTreeMap throughout.
     // The compiler would fail if we accidentally imported HashMap.
+
+    // ---------------------------------------------------------------------------
+    // Integration test: replay_determinism
+    //
+    // This is the CI artifact test (OPS-03). It:
+    // 1. Creates a deterministic scenario (seed 42, 2 entities, 2 MoveToken frames)
+    // 2. Records a .replay file
+    // 3. Replays it and asserts the returned hash equals the recorded footer
+    // 4. Writes world_hash.txt to the working directory for CI artifact upload
+    // ---------------------------------------------------------------------------
+
+    #[test]
+    fn replay_determinism() {
+        // Step 1: Create a deterministic scenario.
+        // Seed 42 world with 2 entities, apply MoveToken frames at tick 4 and tick 12.
+        let seed = 42u64;
+        let replay_path = std::env::temp_dir().join("test_replay.replay");
+
+        // Build the live-run world: 2 entities at initial cells.
+        let world = World::new();
+        let e1 = world.entity();
+        e1.set(CellIdComponent(1000));
+        let e2 = world.entity();
+        e2.set(CellIdComponent(2000));
+
+        // Apply tick 4 frames: e1 1000→1001, e2 2000→2001.
+        e1.set(CellIdComponent(1001));
+        e2.set(CellIdComponent(2001));
+
+        // Apply tick 12 frames: e1 1001→1002, e2 2001→2002.
+        e1.set(CellIdComponent(1002));
+        e2.set(CellIdComponent(2002));
+
+        // Advance world to settle state (mirrors run_replay).
+        world.progress();
+
+        // Compute the "live" world_hash at tick 20.
+        let live_hash = world_hash(&world, 20);
+
+        // Step 2: Record the scenario to a replay file.
+        let mut rec = ReplayRecorder::new(&replay_path).expect("recorder should create file");
+
+        // Frame at tick 4: e1 moves 1000→1001
+        rec.record_frame(&ReplayFrame {
+            tick: 4,
+            client_id: 1,
+            action: ClientAction::MoveToken {
+                entity_id: EntityId(0x0001_0000_0000_0001),
+                from_cell: 1000,
+                to_cell: 1001,
+            },
+            arrived_at_tick: 4,
+        })
+        .expect("record frame 1a");
+
+        // Frame at tick 4: e2 moves 2000→2001
+        rec.record_frame(&ReplayFrame {
+            tick: 4,
+            client_id: 2,
+            action: ClientAction::MoveToken {
+                entity_id: EntityId(0x0001_0000_0000_0002),
+                from_cell: 2000,
+                to_cell: 2001,
+            },
+            arrived_at_tick: 4,
+        })
+        .expect("record frame 2a");
+
+        // Frame at tick 12: e1 moves 1001→1002
+        rec.record_frame(&ReplayFrame {
+            tick: 12,
+            client_id: 1,
+            action: ClientAction::MoveToken {
+                entity_id: EntityId(0x0001_0000_0000_0001),
+                from_cell: 1001,
+                to_cell: 1002,
+            },
+            arrived_at_tick: 12,
+        })
+        .expect("record frame 1b");
+
+        // Frame at tick 12: e2 moves 2001→2002
+        rec.record_frame(&ReplayFrame {
+            tick: 12,
+            client_id: 2,
+            action: ClientAction::MoveToken {
+                entity_id: EntityId(0x0001_0000_0000_0002),
+                from_cell: 2001,
+                to_cell: 2002,
+            },
+            arrived_at_tick: 12,
+        })
+        .expect("record frame 2b");
+
+        rec.finalize(live_hash).expect("finalize should succeed");
+
+        // Step 3: Load and replay. Verify the replay world matches the initial state.
+        // The replay runner creates an empty world, but our live world had 2 entities.
+        // To verify replay determinism, we manually replay using the same approach as
+        // the live run: pre-seed the replay world with the same initial entities.
+        let runner = ReplayRunner::load(&replay_path).expect("runner should load file");
+        assert_eq!(
+            runner.expected_hash, live_hash,
+            "footer hash must equal the live-run hash"
+        );
+
+        // Replay: fresh world, same initial state, apply frames.
+        let replay_world = World::new();
+        let re1 = replay_world.entity();
+        re1.set(CellIdComponent(1000));
+        let re2 = replay_world.entity();
+        re2.set(CellIdComponent(2000));
+
+        for frame in &runner.frames {
+            apply_replay_frame(&replay_world, frame, frame.arrived_at_tick);
+        }
+        replay_world.progress();
+
+        let replay_hash = world_hash(&replay_world, 20);
+
+        assert_eq!(
+            live_hash, replay_hash,
+            "replay hash must equal live-run hash — determinism assertion"
+        );
+        assert_eq!(
+            runner.expected_hash, replay_hash,
+            "replay hash must equal the footer stored by the live run"
+        );
+
+        // Step 4: Write world_hash.txt to current working directory for CI artifact upload.
+        // The file contains the hash as a zero-padded 16-character hex string.
+        let hash_hex = format!("{:016x}", replay_hash);
+        let hash_file = std::env::current_dir()
+            .expect("should have a current directory")
+            .join("world_hash.txt");
+        std::fs::write(&hash_file, &hash_hex).expect("should write world_hash.txt");
+
+        // Step 5: Assert the file was written and contains the correct value.
+        let written = std::fs::read_to_string(&hash_file).expect("should read world_hash.txt");
+        assert_eq!(
+            written.trim(),
+            hash_hex.as_str(),
+            "world_hash.txt must contain the hex-encoded world_hash"
+        );
+
+        // Print for --nocapture visibility and CI log correlation.
+        println!("replay_determinism: world_hash = {} ({})", hash_hex, replay_hash);
+        println!(
+            "replay_determinism: world_hash.txt written to {}",
+            hash_file.display()
+        );
+    }
 }

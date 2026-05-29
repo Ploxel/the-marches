@@ -1,0 +1,99 @@
+# Multi-arch Determinism Gate (OPS-03). Verifies byte-identical world_hash on x86_64 + ARM64.
+# ARM runner (ubuntu-24.04-arm) is free for public repos as of Feb 2025.
+#
+# Fallback: If the ubuntu-24.04-arm runner label is unavailable (workflow fails with
+# "runner not found"), replace it with QEMU emulation via:
+#   - uses: uraimo/run-on-arch-action@v2
+#     with:
+#       arch: aarch64
+#       distro: ubuntu24.04
+# This is slower but avoids the need for a native ARM runner.
+
+name: Replay Determinism Gate (OPS-03)
+
+on: [push, pull_request]
+
+jobs:
+  replay:
+    name: Replay determinism (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Build server-sim (release)
+        run: cargo build --release -p server-sim
+
+      - name: Run replay_determinism test (writes world_hash.txt)
+        run: cargo test --release -p server-sim -- replay_determinism --nocapture
+        working-directory: server-sim
+
+      - name: Verify world_hash.txt was written
+        run: |
+          if [ ! -f world_hash.txt ]; then
+            echo "ERROR: world_hash.txt was not written by replay_determinism test"
+            exit 1
+          fi
+          echo "world_hash on ${{ matrix.os }}: $(cat world_hash.txt)"
+        working-directory: server-sim
+
+      - name: Upload world_hash artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-hash-${{ matrix.os }}
+          path: server-sim/world_hash.txt
+          if-no-files-found: error
+
+  compare:
+    name: Assert byte-identical hashes across architectures
+    needs: replay
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download x86_64 world_hash artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: world-hash-ubuntu-latest
+          path: artifacts/x86
+
+      - name: Download ARM64 world_hash artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: world-hash-ubuntu-24.04-arm
+          path: artifacts/arm
+
+      - name: Assert byte-identical hashes (T-02-16 hard failure gate)
+        # T-02-16: This assertion MUST be a hard exit 1 — not a warning.
+        # A hash mismatch means the simulation is non-deterministic across architectures.
+        run: |
+          X86_HASH=$(cat artifacts/x86/world_hash.txt)
+          ARM_HASH=$(cat artifacts/arm/world_hash.txt)
+          echo "x86_64 hash: $X86_HASH"
+          echo "ARM64  hash: $ARM_HASH"
+          if [ "$X86_HASH" != "$ARM_HASH" ]; then
+            echo "DESYNC: x86=$X86_HASH arm=$ARM_HASH"
+            echo "FATAL: world_hash values differ between x86_64 and ARM64 runners."
+            echo "This indicates non-deterministic simulation state across CPU architectures."
+            echo "Check for float arithmetic in sim paths, HashMap iteration order, or"
+            echo "any platform-dependent behavior in server-sim/src/sim/determinism.rs"
+            exit 1
+          fi
+          echo "OK: Both architectures produced identical world_hash = $X86_HASH"
