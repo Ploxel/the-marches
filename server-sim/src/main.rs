@@ -8,6 +8,8 @@
 //! 4. `seed_world_from_parsed()` — instantiate all D-02 ECS entities
 //! 5. `run_for_n_ticks()` — run 10,000 ticks for SC-3 (world hash determinism gate)
 //! 6. Log final world hash
+//! 7. (Plan 02) Construct NetworkState + spawn QUIC server task
+//! 8. (Plan 02) Run production tick loop via `run_for_duration` with NetworkState
 //!
 //! # D-04 compliance
 //!
@@ -21,8 +23,12 @@
 //! rivers, trade routes, garrisons). The 1M synthetic entity mix (warm/cold placeholders)
 //! exists ONLY in the benchmark (benches/entity_tick.rs) for SC-2 verification.
 
+use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use crossbeam_queue::ArrayQueue;
 use flecs_ecs::prelude::*;
 use shared_types::entity_id::EntityCounter;
 
@@ -31,9 +37,11 @@ use server_sim::import::geojson::parse_cells_geojson;
 use server_sim::import::heightmap::HeightmapGrid;
 use server_sim::import::seeder::seed_world_from_parsed;
 use server_sim::names::CultureNameGen;
+use server_sim::net;
 use server_sim::observability::init_observability;
 use server_sim::sim::determinism::world_hash;
-use server_sim::sim::tick::run_for_n_ticks;
+use server_sim::sim::tick::{run_for_duration_net, run_for_n_ticks, NetworkState};
+use server_sim::spatial::flat_grid::FlatGrid;
 
 /// Paths to Azgaar export files (relative to workspace root — run from project root).
 ///
@@ -45,13 +53,17 @@ const AZGAAR_HEIGHTMAP_PNG: &str = "Mapa/Eryndor 2026-05-27-22-40.png";
 // NOTE: Routes are in a separate GeoJSON (2026-05-28-07-06 export update); routes are
 //       embedded in the Full JSON routes[] array which parse_full_json() reads directly.
 
+/// Ingress queue capacity (ActionFrames) — shared between net tasks and tick loop.
+/// 256 is conservative for P2; increase in P3 when client table is wired.
+const INGRESS_QUEUE_CAPACITY: usize = 256;
+
 #[tokio::main]
 async fn main() {
     // Step 1: Initialize tracing / tokio-console FIRST, before anything else.
     // TOKIO_CONSOLE=1 → console_subscriber on :6669; otherwise tracing_subscriber::fmt.
     init_observability();
 
-    tracing::info!("The Marches server starting — Phase 1 boot sequence");
+    tracing::info!("The Marches server starting — Phase 2 boot sequence");
     tracing::info!(
         json_path = AZGAAR_FULL_JSON,
         cells_path = AZGAAR_CELLS_GEOJSON,
@@ -127,4 +139,45 @@ async fn main() {
     );
 
     println!("Phase 1 boot sequence complete. World hash after 10k ticks: {:#018x}", final_hash);
+
+    // Step 7 (Plan 02): Construct NetworkState + spawn QUIC server task.
+    //
+    // The ingress queue bridges tokio-land (QUIC net task) to the sync tick loop.
+    // Capacity 256 frames — conservative for P2 bootstrap.
+    // The client table (entity_ownership, egress_senders, client_cells) starts empty;
+    // clients register on connect in Plan 03.
+    let ingress_queue = Arc::new(ArrayQueue::<shared_types::wire_protocol::ActionFrame>::new(
+        INGRESS_QUEUE_CAPACITY,
+    ));
+
+    // Per-client ingress queue map: empty until clients connect (Plan 03).
+    // In P2, clients push to the global ingress_queue; per-client routing is Plan 03.
+    let net_state = NetworkState {
+        ingress_queues: Arc::new(BTreeMap::new()),
+        egress_senders: Arc::new(BTreeMap::new()),
+        client_cells: Arc::new(Mutex::new(BTreeMap::new())),
+        entity_ownership: Arc::new(BTreeMap::new()),
+        entity_flecs_ids: Arc::new(BTreeMap::new()),
+        flat_grid: Arc::new(FlatGrid::new(0.01)),
+        pending_deltas: Arc::new(Mutex::new(Vec::new())),
+    };
+
+    // Spawn the QUIC server accept loop in its own tokio task.
+    // It runs alongside the blocking tick loop (which runs on the tokio blocking pool
+    // via tokio::task::spawn_blocking in production — P2 spawns directly for simplicity).
+    tokio::spawn(net::server::run_server(ingress_queue.clone()));
+    tracing::info!("network server task spawned");
+
+    // Step 8 (Plan 02): Run production tick loop with NetworkState.
+    //
+    // In production this runs indefinitely. For P2 bootstrap we run for a short duration
+    // to demonstrate the integration. The `run_for_duration_net` function wires the
+    // lockstep network tick (dequeue + fanout every 4th ECS tick at 20 Hz).
+    //
+    // NOTE: run_for_duration uses std::thread::sleep (sync) — it blocks the tokio thread.
+    // In P3+, this will move to tokio::task::spawn_blocking to free the async runtime.
+    tracing::info!("Starting production tick loop with network integration...");
+    run_for_duration_net(&world, Duration::from_secs(1), &net_state);
+
+    tracing::info!("Phase 2 boot sequence complete — server running");
 }

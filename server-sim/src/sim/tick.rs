@@ -489,6 +489,26 @@ pub fn run_for_duration(world: &World, duration: Duration) {
     }
 }
 
+/// Run the simulation tick loop with network integration for the given wall-clock duration.
+///
+/// Same timing semantics as `run_for_duration`, but fires the lockstep network tick
+/// (dequeue + fanout) every 4th ECS tick via the provided `NetworkState`.
+///
+/// # Arguments
+///
+/// * `world` - Reference to the flecs World.
+/// * `duration` - How long to run the tick loop.
+/// * `net` - Shared network state for lockstep integration.
+pub fn run_for_duration_net(world: &World, duration: Duration, net: &NetworkState) {
+    let loop_start = Instant::now();
+    let mut tick_num: u64 = 0;
+
+    while loop_start.elapsed() < duration {
+        let _did_progress = execute_tick(world, tick_num, Some(net));
+        tick_num = tick_num.saturating_add(1);
+    }
+}
+
 /// Execute a single world tick and emit tracing metrics.
 ///
 /// When `net_state` is `Some`, fires the lockstep network tick every 4th ECS tick
