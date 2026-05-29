@@ -404,7 +404,8 @@ pub async fn run_handover_subscriber(
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct RiverExport {
     pub river_id: u32,
-    /// From Azgaar GeoJSON discharge property — controls polyline width on client (D-09).
+    /// Discharge value from Azgaar GeoJSON (field "discharge", "flow", or "width" — inspect GeoJSON).
+    /// Parsed from the numeric property at export time (D-09). Falls back to 1.0 if field absent.
     pub discharge: f32,
     /// Vertices in normalized [0,1] world space with Y-flip applied server-side.
     /// Same coordinate space as CellExport.polygon_vertices so client layers align.
@@ -440,7 +441,10 @@ pub fn export_rivers_bin(
                 [(( x - bbox_min[0]) * scale) as f32,
                  ((max_y - y) * scale) as f32]
             }).collect();
-            RiverExport { river_id: r.river_id, discharge: 1.0, vertices }
+            // D-09: parse actual discharge from Azgaar GeoJSON (field may be "discharge", "flow", or "width")
+            // Inspect Mapa/*.geojson properties before choosing field name; fall back to 1.0 if absent.
+            let discharge = r.discharge.unwrap_or(1.0);  // RiverFeature must carry discharge: Option<f32>
+            RiverExport { river_id: r.river_id, discharge, vertices }
         })
         .collect();
 
@@ -505,7 +509,7 @@ fn process(&mut self, delta: f64) {
 
 **Zoom FSM pattern** (from RESEARCH.md Pattern code + macro_view zoom pattern lines 210–229):
 ```rust
-const MICRO_ZOOM_THRESHOLD: f32 = 4.0;
+const MICRO_ZOOM_THRESHOLD: f32 = 1.5;  // CANONICAL: matches UI-SPEC Tier 3 (zoom > 1.5). Do NOT use 4.0.
 
 fn check_zoom_transition(&mut self) {
     match self.lod_tier {

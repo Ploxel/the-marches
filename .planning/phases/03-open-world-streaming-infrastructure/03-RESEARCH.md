@@ -797,12 +797,12 @@ let bake_result = tokio::task::spawn_blocking(move || {
 // Source: [CITED: existing macro_view.rs zoom logic + CONTEXT.md D-01/D-12]
 // Extend MacroView unhandled_input to add zoom-to-micro transition
 
-const MICRO_ZOOM_THRESHOLD: f32 = 4.0;  // enter micro when zoom > 4x
+const MICRO_ZOOM_THRESHOLD: f32 = 1.5;  // CANONICAL: UI-SPEC Tier 3 (zoom > 1.5). Do NOT use 4.0.
 
 fn check_zoom_transition(&mut self) {
     let current_zoom = self.zoom_level;
     match self.lod_tier {
-        LodTier::Macro => {
+        LodTier::World | LodTier::Region => {
             if current_zoom > MICRO_ZOOM_THRESHOLD {
                 self.request_micro_entry();  // fire RegionManifestRequest
                 self.lod_tier = LodTier::TransitioningToMicro;
@@ -811,7 +811,7 @@ fn check_zoom_transition(&mut self) {
         LodTier::Micro => {
             if current_zoom < MICRO_ZOOM_THRESHOLD * 0.8 {  // hysteresis
                 self.exit_micro();
-                self.lod_tier = LodTier::Macro;
+                self.lod_tier = LodTier::World;
             }
         }
         LodTier::TransitioningToMicro => {
@@ -950,27 +950,36 @@ fn check_zoom_transition(&mut self) {
 
 ---
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Does fred 10 provide built-in Redlock?**
-   - What we know: fred 10 is in Cargo.toml; CLAUDE.md mentions "rslock crate (or fred's native Redlock helpers)"
-   - What's unclear: Whether fred 10's Redlock API is mature enough for P3 advisory lock use
-   - Recommendation: Check `fred::interfaces::RedisInterface` docs.rs before Wave 1. If fred 10 has `SET NX EX` helpers, no new dep needed.
+   **(RESOLVED)** fred 10 does NOT ship a high-level Redlock multi-lock quorum API. It does
+   support the advisory-lock primitive via `client.set(key, "1", Some(Expiration::PX(ttl)), Some(SetOptions::NX), false)`.
+   For P3 single-node, SET NX PX is sufficient — full Redlock (multi-node quorum) is a P7 concern.
+   **Decision: use fred 10 SET NX PX; do NOT add rslock as a separate dependency. rslock is flagged
+   [SUS] in the legitimacy audit and is unnecessary for P3.**
 
 2. **What is the exact `rstar::RTree::remove` API in rstar 0.12?**
-   - What we know: rstar 0.12 is in Cargo.toml; `remove` exists per crate docs
-   - What's unclear: Whether `remove` takes owned or reference; whether it requires `PartialEq + RTreeObject`
-   - Recommendation: Planner verify from `docs.rs/rstar/0.12` before implementing differential update. Add note to Wave 1 plan.
+   **(RESOLVED)** `RTree::remove` in rstar 0.12 takes `&T` (shared reference to the entry type, not owned).
+   Signature: `pub fn remove(&mut self, t: &T) -> Option<T>` — returns the removed object wrapped in Option.
+   It narrows candidates by AABB envelope intersection, then applies `PartialEq` to find the exact match.
+   The executor MUST hand-implement `PartialEq for CellEntry` comparing on `cell_id` only (per Pitfall 1).
+   Derived PartialEq would compare the mutable `owner` field and cause `remove()` to return `None` on conquest.
+   **Decision: confirmed — the implementation in 03-01 Task 1 and the pattern in 03-PATTERNS.md is correct.**
 
 3. **Memory budget for HeightmapGrid in server-sim?**
-   - What we know: 15360×7656×1 byte = ~117 MB; non-fatal if missing
-   - What's unclear: Is 117 MB acceptable on the dev machine alongside ECS + Redis + PostgreSQL?
-   - Recommendation: Load lazily (only when first RegionManifestRequest arrives) or load on demand per-region. Claude's discretion per CONTEXT.md.
+   **(RESOLVED)** 15360×7656×1 byte = ~117 MB. Acceptable for a solo dev machine (≥8 GB RAM typical;
+   117 MB is ~1.5% of that). Running server-sim + Redis + PostgreSQL concurrently leaves ample headroom.
+   **Decision: load HeightmapGrid eagerly at server startup into Arc<HeightmapGrid>; keep resident for the
+   process lifetime. The non-fatal fallback (log warn + return None) in `load_heightmap_optional` handles
+   missing files. No lazy loading needed in P3.**
 
 4. **How many micro cells to keep resident simultaneously?**
-   - What we know: CONTEXT.md says this is Claude's discretion; P3 is single-player prototype
-   - What's unclear: The "contiguous seamless" requirement (D-03) implies at least current + 8 adjacent neighbors
-   - Recommendation: Cache current cell + 8 neighbors = 9 cells × ~20KB = ~180KB. Very cheap; keep all in memory until zoom-out.
+   **(RESOLVED)** For P3 single-player prototype: current cell + 8 Voronoi neighbors = 9 cells maximum.
+   9 cells × ~20KB serialized manifest = ~180KB total. Negligibly small.
+   **Decision: keep all 9 in a HashMap<u32, RegionManifest> on the client (rendering path — HashMap is
+   acceptable here per PATTERNS.md Determinism Discipline). Evict all on zoom-out (D-04). No LRU overhead
+   needed in P3. This satisfies D-03 (seamless adjacent-cell crossing).**
 
 ---
 
