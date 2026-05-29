@@ -46,7 +46,7 @@ candidate fixes:
 recommended: open a `/gsd-debug` session (persistent state) to pursue fix #1 first.
 
 ### GAP — live two-player demo glue not wired + map path hardcoded (→ plan 02-05, gap_closure)
-status: open
+status: resolved (plan 02-05 committed; all 4 blockers fixed: rustls ring provider, persistent server, client auto-connect, per-client entity spawn+ownership; map auto-detection added. Verified: workspace tests pass, replay determinism unchanged, server listening on UDP 7777 with no panic, Godot headless clean. Awaiting user's two-player GUI confirmation.)
 truth: "Two Godot clients connect to a running server and each sees the other's token spawn and move in real time."
 blockers: rustls CryptoProvider panic; server serves only ~1s; client never auto-connects; no per-client entity registration on connect.
 extra: main.rs hardcodes dated Azgaar map filenames (broke after 2026-05-29 re-export) — replace with auto-detection of the most recent Mapa/ export by filename/date.
