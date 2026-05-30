@@ -1722,55 +1722,17 @@ impl MacroView {
             return;
         }
 
-        // Reposition UI EVERY frame, BEFORE any early-return, so the panel + crosshair
-        // are always placed from the real viewport size (clamped on-screen) even before
-        // cells load or if the camera node is missing. (Hardcoded coords were off-screen.)
-        {
-            let vp = self
-                .base()
-                .get_viewport()
-                .map(|v| v.get_visible_rect().size)
-                .unwrap_or(Vector2::new(1280.0, 720.0));
-            const BG_W: f32 = 292.0;
-            const BG_H: f32 = 240.0;
-            const MARGIN: f32 = 8.0;
-            let bg_pos = Vector2::new(
-                (vp.x - BG_W - MARGIN).max(MARGIN),
-                (vp.y - BG_H - MARGIN).max(MARGIN),
-            );
-            let center = Vector2::new(vp.x * 0.5, vp.y * 0.5);
-            let mut base = self.base_mut();
-            if let Some(canvas) = base.try_get_node_as::<CanvasLayer>("CellInfoHud") {
-                if let Some(mut bg) = canvas.try_get_node_as::<ColorRect>("CellInfoBg") {
-                    bg.set_position(bg_pos);
-                }
-                if let Some(mut label) = canvas.try_get_node_as::<Label>("CellInfoLabel") {
-                    label.set_position(bg_pos + Vector2::new(4.0, 4.0));
-                }
-            }
-            if let Some(mut cross) = base.try_get_node_as::<CanvasLayer>("CenterCrosshair") {
-                cross.set_offset(center);
-            }
-        }
-
-        if !self.cells_loaded {
-            return; // No centroid_lookup yet.
-        }
-
-        // Get camera world position (same computation as enter_micro_view).
+        // Build display text first (never early-return, so the panel always shows
+        // SOMETHING and can size itself). Falls back when not loaded / no camera.
         let camera_world_pos = {
             let base = self.base();
-            if let Some(cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
-                cam.get_position()
-            } else {
-                return;
-            }
+            base.try_get_node_as::<Camera2D>("MapCamera").map(|c| c.get_position())
         };
-
-        let cell_id = self.nearest_cell(camera_world_pos);
-
-        // Build display text.
-        let text = if let Some(info) = self.cellinfo_lookup.get(&cell_id) {
+        let text = if !self.cells_loaded {
+            "Cell: --\n(loading)".to_string()
+        } else if let Some(camera_world_pos) = camera_world_pos {
+            let cell_id = self.nearest_cell(camera_world_pos);
+            if let Some(info) = self.cellinfo_lookup.get(&cell_id) {
             let biome = crate::micro_view::biome_name(info.biome_id);
             let river = if info.river_id > 0 { "yes" } else { "no" };
             let road = if info.has_route { "yes" } else { "no" };
@@ -1821,16 +1783,47 @@ impl MacroView {
                 province = province,
                 area = info.area,
             )
+            } else {
+                format!("Cell #{cell_id}\n(no data)")
+            }
         } else {
-            format!("Cell #{cell_id}\n(no data)")
+            "Cell: --\n(no camera)".to_string()
         };
 
-        // Update the label text (positioning already done above, every frame).
+        // Viewport + dynamic panel sizing — the bg grows to fit the text content
+        // (font 13px, no wrap), anchored bottom-right and clamped on-screen.
+        let vp = self
+            .base()
+            .get_viewport()
+            .map(|v| v.get_visible_rect().size)
+            .unwrap_or(Vector2::new(1280.0, 720.0));
+        const PAD: f32 = 8.0;
+        const MARGIN: f32 = 8.0;
+        const FONT_PX: i32 = 13;
+
         let mut base = self.base_mut();
         if let Some(canvas) = base.try_get_node_as::<CanvasLayer>("CellInfoHud") {
             if let Some(mut label) = canvas.try_get_node_as::<Label>("CellInfoLabel") {
+                label.set_autowrap_mode(godot::classes::text_server::AutowrapMode::OFF);
+                label.add_theme_font_size_override("font_size", FONT_PX);
                 label.set_text(&text);
+                label.reset_size();
+                let content = label.get_minimum_size();
+                let bg_size = content + Vector2::new(PAD * 2.0, PAD * 2.0);
+                let bg_pos = Vector2::new(
+                    (vp.x - bg_size.x - MARGIN).max(MARGIN),
+                    (vp.y - bg_size.y - MARGIN).max(MARGIN),
+                );
+                label.set_position(bg_pos + Vector2::new(PAD, PAD));
+                label.set_size(content);
+                if let Some(mut bg) = canvas.try_get_node_as::<ColorRect>("CellInfoBg") {
+                    bg.set_position(bg_pos);
+                    bg.set_size(bg_size);
+                }
             }
+        }
+        if let Some(mut cross) = base.try_get_node_as::<CanvasLayer>("CenterCrosshair") {
+            cross.set_offset(Vector2::new(vp.x * 0.5, vp.y * 0.5));
         }
     }
 }
