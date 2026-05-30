@@ -1863,15 +1863,15 @@ mod tests {
         (lod_tier, micro_transition_fired)
     }
 
-    /// zoom > 1.5 from World transitions directly to Micro (client-local, GAP-CLOSURE).
+    /// zoom > 10 from World transitions directly to Micro (client-local, GAP-CLOSURE).
     ///
     /// Pre-gap: this went to TransitioningToMicro and hung forever.
     /// Post-gap: goes directly to LodTier::Micro — enter_micro_view() is instant.
     #[test]
     fn zoom_above_threshold_transitions_to_micro() {
-        let (tier, fired) = fsm_step(LodTier::World, 1.6, false);
+        let (tier, fired) = fsm_step(LodTier::World, 10.5, false);
         assert_eq!(tier, LodTier::Micro,
-            "zoom > 1.5 must transition directly to Micro (client-local, no server wait)");
+            "zoom > 10 must transition directly to Micro (client-local, no server wait)");
         assert!(fired, "micro_transition_fired must be set");
     }
 
@@ -1892,19 +1892,19 @@ mod tests {
         assert!(fired);
     }
 
-    /// zoom 1.1 in Micro (below 1.5 * 0.8 = 1.2 hysteresis) exits to World.
+    /// zoom 7.0 in Micro (below 10 * 0.8 = 8.0 hysteresis) exits to World.
     #[test]
     fn hysteresis_exit_micro_at_zoom_1_1() {
-        let (tier, fired) = fsm_step(LodTier::Micro, 1.1, true);
-        assert_eq!(tier, LodTier::World, "zoom 1.1 < 1.2 hysteresis must exit micro");
+        let (tier, fired) = fsm_step(LodTier::Micro, 7.0, true);
+        assert_eq!(tier, LodTier::World, "zoom 7.0 < 8.0 hysteresis must exit micro");
         assert!(!fired, "micro_transition_fired must be cleared on exit_micro");
     }
 
-    /// zoom 1.3 in Micro (above 1.5 * 0.8 = 1.2 hysteresis) stays in Micro.
+    /// zoom 8.5 in Micro (above 10 * 0.8 = 8.0 hysteresis) stays in Micro.
     #[test]
     fn hysteresis_stay_micro_at_zoom_1_3() {
-        let (tier, fired) = fsm_step(LodTier::Micro, 1.3, true);
-        assert_eq!(tier, LodTier::Micro, "zoom 1.3 >= 1.2 — must stay in Micro");
+        let (tier, fired) = fsm_step(LodTier::Micro, 8.5, true);
+        assert_eq!(tier, LodTier::Micro, "zoom 8.5 >= 8.0 — must stay in Micro");
         assert!(fired);
     }
 
@@ -2019,9 +2019,9 @@ mod tests {
     /// FSM: entering Micro from Region is also supported (not just World).
     #[test]
     fn zoom_from_region_transitions_to_micro() {
-        let (tier, fired) = fsm_step(LodTier::Region, 2.0, false);
+        let (tier, fired) = fsm_step(LodTier::Region, 10.5, false);
         assert_eq!(tier, LodTier::Micro,
-            "zoom > 1.5 from Region must also transition to Micro");
+            "zoom > 10 from Region must also transition to Micro");
         assert!(fired);
     }
 
