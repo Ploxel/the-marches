@@ -465,8 +465,12 @@ fn apply_replay_frame(world: &World, frame: &ReplayFrame, flecs_ids: &BTreeMap<E
             e.set(CellIdComponent(*to_cell));
         }
 
-        ClientAction::Attack { .. } | ClientAction::Ritual { .. } | ClientAction::Ping => {
-            // Not wired in P2 — replay is a no-op for these action types.
+        ClientAction::Attack { .. }
+        | ClientAction::Ritual { .. }
+        | ClientAction::Ping
+        | ClientAction::ManifestRequest(_) => {
+            // Not wired in P2 replay path — ManifestRequest is routed to the
+            // StreamingCoordinator at ingress time and never recorded as a replay frame.
         }
     }
 }

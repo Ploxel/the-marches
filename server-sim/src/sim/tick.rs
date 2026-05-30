@@ -512,6 +512,14 @@ pub fn validate_and_apply_frame(
         ClientAction::Ping => {
             tracing::info!(client_id, "Ping received");
         }
+
+        ClientAction::ManifestRequest(_req) => {
+            // ManifestRequest is routed to the StreamingCoordinator in the quinn
+            // ingress path (server-sim/src/net/server.rs Task 4 of 03-02).
+            // It does NOT enter the ECS tick loop — this branch should never be
+            // reached in production. Log and drop silently.
+            tracing::debug!(client_id, "ManifestRequest reached tick loop — should be intercepted by ingress routing");
+        }
     }
 }
 

@@ -22,3 +22,4 @@ pub mod names;
 pub mod observability;
 pub mod persistence;
 pub mod net;
+pub mod streaming;
