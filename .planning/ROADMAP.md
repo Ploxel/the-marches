@@ -133,7 +133,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   4. A player conquest event mutates the Voronoi border between two cells; the R-Tree updates differentially (no full rebuild) and a follow-up bounding-box query returns the new owner within one tick.
   5. The camera-vector prefetcher anticipates the next visible region based on camera velocity and triggers a `RegionManifest` request such that the manifest arrives before the camera frustum enters the new region in 95% of test traversals.
 
-**Plans:** 1/4 plans executed
+**Plans:** 2/4 plans executed
 **UI hint**: yes
 
 **Wave 1**
@@ -143,7 +143,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 **Wave 2** *(blocked on Wave 1 completion — parallel plans)*
 
 - [ ] 03-02-PLAN.md — StreamingCoordinator + terrain bake spawn_blocking + INFRA-05 advisory lock + INFRA-11 handover broadcast channel (INFRA-05/11, WORLD-12/15)
-- [ ] 03-03-PLAN.md — Client FloatingOrigin + MacroView LOD tier FSM + rivers/routes overlay + LOD label layers (WORLD-10/13, CLIENT-06)
+- [x] 03-03-PLAN.md — Client FloatingOrigin + MacroView LOD tier FSM + rivers/routes overlay + LOD label layers (WORLD-10/13, CLIENT-06)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -256,7 +256,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 |-------|----------------|--------|-----------|
 | 1. ECS Core + Determinism Discipline | 4/7 | Complete    | 2026-05-28 |
 | 2. Network + Lockstep + Client Bootstrap | 4/4 | Complete    | 2026-05-29 |
-| 3. Open-World Streaming Infrastructure | 1/4 | In Progress|  |
+| 3. Open-World Streaming Infrastructure | 2/4 | In Progress|  |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |
 | 6. Geopolitical Contracts + Async + Magic + DM | 0/TBD | Not started | - |

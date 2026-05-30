@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-29T20:41:06.803Z"
-last_activity: 2026-05-29 -- Phase 03 execution started
+last_updated: "2026-05-30T01:10:21.627Z"
+last_activity: 2026-05-30
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 16
-  completed_plans: 9
+  completed_plans: 11
   percent: 14
 ---
 
@@ -25,11 +25,11 @@ See: .planning/PROJECT.md (updated 2026-05-27)
 ## Current Position
 
 Phase: 03 (open-world-streaming-infrastructure) — EXECUTING
-Plan: 2 of 4
-Status: Executing Phase 03
-Last activity: 2026-05-29 -- Plan 03-01 complete (RegionManifest types, R-Tree differential update, rivers/routes export, benchmark scaffold)
+Plan: 3 of 4
+Status: Ready to execute
+Last activity: 2026-05-30
 
-Progress: [███████░░░] 70%
+Progress: [███████░░░] 69%
 
 ## Performance Metrics
 
@@ -59,6 +59,7 @@ Progress: [███████░░░] 70%
 - Trend: — (no data yet)
 
 *Updated after each plan completion*
+| Phase 03 P03 | 35 | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -105,6 +106,10 @@ Recent decisions affecting current work:
 - Azgaar Routes GeoJSON uses "group" property (not "type") for route categorization — groups are "roads", "searoutes", "trails".
 - CellEntry PartialEq hand-implemented by cell_id only (not derived) to allow rstar::remove() to work after owner field changes.
 - geo = 0.28 approved (georust org, same ecosystem as geo-types) and added to server-sim/Cargo.toml.
+- MICRO_ZOOM_THRESHOLD=1.5 canonical (UI-SPEC Tier 3); LOD_WORLD_MAX=0.20; hysteresis exit micro at 1.2 (1.5*0.8).
+- nearest_cell O(n) linear scan preserved P3 — WARNING G test confirms 851us on 45k entries (< 50ms SC-1 budget); P4 replaces with client-side centroid k-d tree.
+- ManifestRequest routed via existing action channel (not dedicated channel) in P3; server-side routing is 03-02 Task 4 BLOCKER D.
+- BorderLines is a P3 placeholder Node2D — full ownership-border rendering via delta-event tracking is P4 enhancement.
 
 ### Pending Todos
 
@@ -131,6 +136,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-29T20:41:06.803Z
+Last session: 2026-05-30T01:10:21.619Z
 Stopped at: Plan 03-01 complete
-Resume file: .planning/phases/03-open-world-streaming-infrastructure/03-02-PLAN.md
+Resume file: None

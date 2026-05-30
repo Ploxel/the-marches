@@ -37,10 +37,10 @@ Map ingestion, topology, spatial indexing, streaming.
 - [x] **WORLD-07**: Adaptive irregular-polygon (Voronoi) world topology — cells inherited from Azgaar
 - [x] **WORLD-08**: Dual-state cells — Macro metadata (id, owner, resource, value) + Micro 1:1 (geometry, colliders, active entities)
 - [x] **WORLD-09**: R-Tree spatial index over cell centroids for fast geospatial queries
-- [ ] **WORLD-10**: Hybrid spatial system — R-Tree + flecs archetype queries + flat-grid AoI hash documented and benchmarked
+- [x] **WORLD-10**: Hybrid spatial system — R-Tree + flecs archetype queries + flat-grid AoI hash documented and benchmarked
 - [ ] **WORLD-11**: Dynamic Voronoi mutability — player conquest/settlement can redraw borders without rebuilding the index
 - [ ] **WORLD-12**: `RegionManifest` async streaming protocol — zoom triggers manifest request, not full-world load
-- [ ] **WORLD-13**: Floating-origin client implementation — eliminate f32 jitter at 1:1 scale
+- [x] **WORLD-13**: Floating-origin client implementation — eliminate f32 jitter at 1:1 scale
 - [ ] **WORLD-14**: Camera-vector pre-fetching — predict next-visible regions to avoid pop-in
 - [ ] **WORLD-15**: Macro↔Micro transition latency budget defined and benchmarked (target: <100 ms physical bake)
 
@@ -51,7 +51,7 @@ Map ingestion, topology, spatial indexing, streaming.
 - [ ] **CLIENT-03**: Shader-stamped dynamic heraldry on NPC tokens (grayscale mask + RGB enamels)
 - [ ] **CLIENT-04**: 2D normal-map dynamic lighting (torches, fires, catapult flames) on flat sprites
 - [ ] **CLIENT-05**: Postprocess VFX shaders — Perlin-noise weather, magic distortion, bloom on rituals
-- [ ] **CLIENT-06**: Hierarchical zoom — Macro chit map ↔ Micro 1:1 physical view
+- [x] **CLIENT-06**: Hierarchical zoom — Macro chit map ↔ Micro 1:1 physical view
 - [ ] **CLIENT-07**: Legion desfragmentation — macro Legion sprite dissolves into individual soldier entities on micro zoom
 - [ ] **CLIENT-08**: Optional lightweight 3D micro layer — player-built structures and close-up units instantiated only on camera-frustum intersect
 - [x] **CLIENT-09**: SVG parchment-style border rendering via Godot native SVG
@@ -226,10 +226,10 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | WORLD-07 | Phase 1 | Complete |
 | WORLD-08 | Phase 1 | Complete |
 | WORLD-09 | Phase 1 | Complete |
-| WORLD-10 | Phase 3 | Pending |
+| WORLD-10 | Phase 3 | Complete |
 | WORLD-11 | Phase 3 | Pending |
 | WORLD-12 | Phase 3 | Pending |
-| WORLD-13 | Phase 3 | Pending |
+| WORLD-13 | Phase 3 | Complete |
 | WORLD-14 | Phase 3 | Pending |
 | WORLD-15 | Phase 3 | Pending |
 | CLIENT-01 | Phase 2 | Complete |
@@ -237,7 +237,7 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | CLIENT-03 | Phase 4 | Pending |
 | CLIENT-04 | Phase 4 | Pending |
 | CLIENT-05 | Phase 4 | Pending |
-| CLIENT-06 | Phase 3 | Pending |
+| CLIENT-06 | Phase 3 | Complete |
 | CLIENT-07 | Phase 4 | Pending |
 | CLIENT-08 | Phase 4 | Pending |
 | CLIENT-09 | Phase 2 | Complete |
