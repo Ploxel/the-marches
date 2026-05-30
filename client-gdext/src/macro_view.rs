@@ -1674,11 +1674,12 @@ impl MacroView {
         canvas.set_name("CenterCrosshair");
         canvas.set_layer(125);
 
-        // Two thin Line2D nodes forming a '+' at screen center.
-        // We use a fixed 640×360 center (1280×720 typical viewport half-size).
-        // The crosshair is in viewport space so it's immune to camera movement.
-        let cx = 640.0_f32;
-        let cy = 360.0_f32;
+        // Two thin Line2D nodes forming a '+' around the ORIGIN. The CanvasLayer
+        // offset is set to the real viewport center every frame in
+        // update_cell_info_panel(), so the crosshair stays centered at ANY window
+        // size (hardcoding 640×360 made it off-center).
+        let cx = 0.0_f32;
+        let cy = 0.0_f32;
         let arm = 10.0_f32; // Half-length of each arm in pixels.
 
         let cross_color = Color::from_rgba(1.0, 1.0, 1.0, 0.55); // Subtle white
@@ -1792,12 +1793,32 @@ impl MacroView {
             format!("Cell #{cell_id}\n(no data)")
         };
 
-        // Update the label.
+        // Real viewport size — handles any window size / resize.
+        let vp = self
+            .base()
+            .get_viewport()
+            .map(|v| v.get_visible_rect().size)
+            .unwrap_or(Vector2::new(1280.0, 720.0));
+
+        const BG_W: f32 = 292.0;
+        const BG_H: f32 = 240.0;
+        const MARGIN: f32 = 8.0;
+        let bg_pos = Vector2::new(vp.x - BG_W - MARGIN, vp.y - BG_H - MARGIN);
+
         let mut base = self.base_mut();
+        // Cell-info panel → bottom-right corner.
         if let Some(canvas) = base.try_get_node_as::<CanvasLayer>("CellInfoHud") {
+            if let Some(mut bg) = canvas.try_get_node_as::<ColorRect>("CellInfoBg") {
+                bg.set_position(bg_pos);
+            }
             if let Some(mut label) = canvas.try_get_node_as::<Label>("CellInfoLabel") {
+                label.set_position(bg_pos + Vector2::new(4.0, 4.0));
                 label.set_text(&text);
             }
+        }
+        // Crosshair → exact viewport center (lines are origin-relative; move the layer).
+        if let Some(mut cross) = base.try_get_node_as::<CanvasLayer>("CenterCrosshair") {
+            cross.set_offset(Vector2::new(vp.x * 0.5, vp.y * 0.5));
         }
     }
 }
