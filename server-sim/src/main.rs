@@ -35,9 +35,10 @@ use shared_types::entity_id::EntityCounter;
 use shared_types::wire_protocol::ActionFrame;
 
 use server_sim::import::azgaar_json::parse_full_json;
-use server_sim::import::cells_export::export_cells_bin;
-use server_sim::import::geojson::parse_cells_geojson;
+use server_sim::import::cells_export::{export_burgs_bin, export_cells_bin};
+use server_sim::import::geojson::{parse_cells_geojson, parse_rivers_geojson, parse_routes_geojson};
 use server_sim::import::heightmap::HeightmapGrid;
+use server_sim::import::rivers_export::{export_rivers_bin, export_routes_bin};
 use server_sim::import::seeder::seed_world_from_parsed;
 use server_sim::names::CultureNameGen;
 use server_sim::net;
@@ -52,6 +53,8 @@ struct AzgaarPaths {
     full_json: PathBuf,
     cells_geojson: PathBuf,
     heightmap_png: PathBuf,
+    rivers_geojson: PathBuf,
+    routes_geojson: PathBuf,
 }
 
 /// Auto-detect the newest Azgaar export files in the `Mapa/` directory.
@@ -141,10 +144,36 @@ fn resolve_azgaar_paths() -> Result<AzgaarPaths, String> {
     let heightmap_png = pick_newest(png_candidates)
         .ok_or_else(|| "No base heightmap 'Eryndor *.png' (non-Cells/Rivers/Routes) found in Mapa/".to_string())?;
 
+    // --- Rivers GeoJSON ---
+    let rivers_candidates: Vec<&std::fs::DirEntry> = entries
+        .iter()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            name.starts_with("Eryndor Rivers ") && name.ends_with(".geojson")
+        })
+        .collect();
+
+    let rivers_geojson = pick_newest(rivers_candidates)
+        .ok_or_else(|| "No 'Eryndor Rivers *.geojson' found in Mapa/".to_string())?;
+
+    // --- Routes GeoJSON ---
+    let routes_candidates: Vec<&std::fs::DirEntry> = entries
+        .iter()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            name.starts_with("Eryndor Routes ") && name.ends_with(".geojson")
+        })
+        .collect();
+
+    let routes_geojson = pick_newest(routes_candidates)
+        .ok_or_else(|| "No 'Eryndor Routes *.geojson' found in Mapa/".to_string())?;
+
     Ok(AzgaarPaths {
         full_json,
         cells_geojson,
         heightmap_png,
+        rivers_geojson,
+        routes_geojson,
     })
 }
 
@@ -181,6 +210,8 @@ async fn main() {
         json_path = %azgaar_paths.full_json.display(),
         cells_path = %azgaar_paths.cells_geojson.display(),
         heightmap_path = %azgaar_paths.heightmap_png.display(),
+        rivers_path = %azgaar_paths.rivers_geojson.display(),
+        routes_path = %azgaar_paths.routes_geojson.display(),
         "Azgaar import paths auto-detected"
     );
 
@@ -241,23 +272,106 @@ async fn main() {
         "ECS world seeded successfully"
     );
 
-    // Step 4b: Export cells.bin for the Godot client rendering pipeline.
+    // Step 4b: Export cells.bin, rivers.bin, routes.bin, burgs.bin for the Godot client.
     //
-    // The client loads this file at startup to build the static 45k-cell ArrayMesh
-    // and centroid lookup table. Written into the Godot project dir so the client
-    // resolves it via `res://cells.bin` regardless of process cwd; falls back to the
-    // working directory if the project dir is absent (e.g. headless server-only runs).
-    // T-02-14: cells.bin contains only public Azgaar geometry — no secrets.
-    // Failure to export is non-fatal; logged as a warning to allow headless server use.
-    tracing::info!("Exporting cells.bin for client rendering...");
-    let cells_bin_path = if Path::new("client/godot-project").is_dir() {
-        Path::new("client/godot-project/cells.bin")
+    // All binary exports are written next to each other (Godot project dir if present,
+    // else cwd). T-02-14: only public Azgaar geometry — no secrets. All exports are
+    // non-fatal; failures are logged as warnings so the server continues.
+
+    // Determine output directory (shared by all binary exports).
+    let bin_dir: &Path = if Path::new("client/godot-project").is_dir() {
+        Path::new("client/godot-project")
     } else {
-        Path::new("cells.bin")
+        Path::new(".")
     };
-    match export_cells_bin(&cells_geojson, &parsed_world.cells, cells_bin_path) {
+
+    // --- cells.bin ---
+    tracing::info!("Exporting cells.bin for client rendering...");
+    let cells_bin_path = bin_dir.join("cells.bin");
+    match export_cells_bin(&cells_geojson, &parsed_world.cells, &cells_bin_path) {
         Ok(()) => tracing::info!(path = %cells_bin_path.display(), "cells.bin exported"),
         Err(e) => tracing::warn!(error = %e, "cells.bin export failed — client will render empty map"),
+    }
+
+    // --- Compute GeoJSON bounding box for rivers/routes coordinate alignment (GAP-1) ---
+    //
+    // The client's macro_view.rs computes bbox from cells polygon_vertices (geographic coords)
+    // and applies: scale_uniform = WORLD_SCALE / max(span_x, span_y).
+    // rivers_export::normalize_point uses the same formula when given the right bbox_min and
+    // bbox_span_max = max(span_x, span_y). We compute it once here from cells_geojson.
+    let (cells_bbox_min, cells_bbox_span_max) = {
+        let mut min_x = f64::MAX;
+        let mut min_y = f64::MAX;
+        let mut max_x = f64::MIN;
+        let mut max_y = f64::MIN;
+        for cell in &cells_geojson {
+            for &[x, y] in &cell.polygon_vertices {
+                if x < min_x { min_x = x; }
+                if y < min_y { min_y = y; }
+                if x > max_x { max_x = x; }
+                if y > max_y { max_y = y; }
+            }
+        }
+        // Guard against degenerate spans.
+        let span_x = if max_x > min_x { max_x - min_x } else { 1.0 };
+        let span_y = if max_y > min_y { max_y - min_y } else { 1.0 };
+        // Uniform scale denominator: max of both spans (matches client scale_uniform).
+        let bbox_span_max = span_x.max(span_y);
+        ([min_x, min_y], bbox_span_max)
+    };
+
+    // --- rivers.bin (GAP-1) ---
+    tracing::info!("Parsing rivers GeoJSON and exporting rivers.bin...");
+    match parse_rivers_geojson(&azgaar_paths.rivers_geojson) {
+        Ok(rivers_geojson_data) => {
+            let rivers_bin_path = bin_dir.join("rivers.bin");
+            match export_rivers_bin(
+                &rivers_geojson_data,
+                cells_bbox_min,
+                cells_bbox_span_max,
+                &rivers_bin_path,
+            ) {
+                Ok(()) => tracing::info!(path = %rivers_bin_path.display(), "rivers.bin exported"),
+                Err(e) => tracing::warn!(error = %e, "rivers.bin export failed — river overlay will not render"),
+            }
+        }
+        Err(e) => tracing::warn!(
+            error = %e,
+            path = %azgaar_paths.rivers_geojson.display(),
+            "Failed to parse rivers GeoJSON — rivers.bin skipped"
+        ),
+    }
+
+    // --- routes.bin (GAP-1) ---
+    tracing::info!("Parsing routes GeoJSON and exporting routes.bin...");
+    match parse_routes_geojson(&azgaar_paths.routes_geojson) {
+        Ok(routes_geojson_data) => {
+            let routes_bin_path = bin_dir.join("routes.bin");
+            match export_routes_bin(
+                &routes_geojson_data,
+                cells_bbox_min,
+                cells_bbox_span_max,
+                &routes_bin_path,
+            ) {
+                Ok(()) => tracing::info!(path = %routes_bin_path.display(), "routes.bin exported"),
+                Err(e) => tracing::warn!(error = %e, "routes.bin export failed — route overlay will not render"),
+            }
+        }
+        Err(e) => tracing::warn!(
+            error = %e,
+            path = %azgaar_paths.routes_geojson.display(),
+            "Failed to parse routes GeoJSON — routes.bin skipped"
+        ),
+    }
+
+    // --- burgs.bin (GAP-3a) ---
+    // Export burg locations so the client renders pins only on real burg cells.
+    // Coordinates are in [0,1] normalized space (same as cells.bin centroid_x/y).
+    tracing::info!("Exporting burgs.bin for client burg-pin rendering...");
+    let burgs_bin_path = bin_dir.join("burgs.bin");
+    match export_burgs_bin(&parsed_world.burgs, &burgs_bin_path) {
+        Ok(()) => tracing::info!(path = %burgs_bin_path.display(), "burgs.bin exported"),
+        Err(e) => tracing::warn!(error = %e, "burgs.bin export failed — client will show pins on all cells"),
     }
 
     // Step 5: Run tick loop for 10,000 ticks (SC-3 determinism gate).
@@ -313,12 +427,19 @@ async fn main() {
     };
 
     // Spawn the StreamingCoordinator (03-02 Task 4, SC-1).
-    // The coordinator handles RegionManifestRequests from clients independently of the ECS tick loop.
+    // GAP-2: seed the coordinator R-Tree from the REAL cell spatial data built by the seeder,
+    // not an empty placeholder. The seeder's rtree is built via WorldRTree::build_from_cells
+    // from the same NormalizedCellSpatial entries used to populate ECS, so centroids/AABBs
+    // are identical between the ECS and the coordinator's AABB lookup.
     let (coordinator_tx, coordinator_rx) =
         tokio::sync::mpsc::channel(MANIFEST_CHANNEL_CAPACITY);
-    let rtree_for_coordinator = Arc::new(tokio::sync::RwLock::new(
-        server_sim::spatial::rtree::WorldRTree::build_from_cells(&[]),
-    ));
+    let rtree_cell_count = seed_report.rtree.len();
+    let rtree_for_coordinator = Arc::new(tokio::sync::RwLock::new(seed_report.rtree));
+    tracing::info!(
+        cell_count = rtree_cell_count,
+        "StreamingCoordinator R-Tree seeded from real cells (non-empty: {})",
+        rtree_cell_count > 0
+    );
     // Heightmap is optional (non-fatal if missing — T-03-09 accepted disposition).
     let heightmap_arc = server_sim::streaming::terrain_bake::load_heightmap_optional(
         &azgaar_paths.heightmap_png,

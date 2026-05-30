@@ -30,8 +30,8 @@
 //! - receive_manifest: postcard::from_bytes returns Err on malformed input → warn + return (no panic).
 //! - HeightGrid samples size: reads min(samples.len(), width*height) entries — client does not trust len.
 
-use godot::classes::{ArrayMesh, Button, Camera2D, CanvasLayer, Control, INode2D, Label,
-    MeshInstance2D, Node2D};
+use godot::classes::{ArrayMesh, Button, Camera2D, CanvasLayer, ColorRect, Control, INode2D,
+    Label, MeshInstance2D, Node2D};
 use godot::global::godot_print;
 use godot::prelude::*;
 use godot::builtin::VarArray;
@@ -39,6 +39,58 @@ use godot::builtin::VarArray;
 use shared_types::wire_protocol::{BurgPin, HeightGrid, RegionManifest};
 
 use crate::floating_origin::FloatingOrigin;
+
+// ---------------------------------------------------------------------------
+// Biome palette (mirrored from macro_view.rs for client-local MVP rendering)
+// ---------------------------------------------------------------------------
+
+/// Azgaar biome color palette — 13 entries (indices 0–12).
+///
+/// MUST stay in sync with BIOME_COLORS in macro_view.rs.  Both reference the
+/// same source palette so the biome color displayed in MicroView is identical
+/// to the one used on the macro cell mesh (UI-SPEC §Design Decisions).
+const BIOME_COLORS_MICRO: &[[f32; 3]] = &[
+    [0.275, 0.431, 0.671], // 0:  Marine / ocean
+    [0.984, 0.906, 0.624], // 1:  Hot desert
+    [0.710, 0.722, 0.529], // 2:  Cold desert
+    [0.824, 0.816, 0.510], // 3:  Savanna
+    [0.784, 0.839, 0.561], // 4:  Grassland
+    [0.714, 0.851, 0.365], // 5:  Tropical seasonal forest
+    [0.161, 0.737, 0.337], // 6:  Temperate deciduous forest
+    [0.490, 0.796, 0.208], // 7:  Tropical rainforest
+    [0.251, 0.612, 0.263], // 8:  Temperate rainforest
+    [0.294, 0.420, 0.196], // 9:  Taiga
+    [0.588, 0.471, 0.294], // 10: Tundra
+    [0.835, 0.906, 0.922], // 11: Glacier / ice
+    [0.043, 0.569, 0.192], // 12: Wetland
+];
+
+/// Look up the biome Color from a biome_id, clamping out-of-range IDs.
+pub fn biome_color_for_id(biome_id: u8) -> Color {
+    let idx = (biome_id as usize).min(BIOME_COLORS_MICRO.len() - 1);
+    let [r, g, b] = BIOME_COLORS_MICRO[idx];
+    Color::from_rgb(r, g, b)
+}
+
+/// Human-readable biome name for the cell name / HUD label.
+pub fn biome_name(biome_id: u8) -> &'static str {
+    match biome_id {
+        0  => "Ocean",
+        1  => "Hot Desert",
+        2  => "Cold Desert",
+        3  => "Savanna",
+        4  => "Grassland",
+        5  => "Tropical Seasonal Forest",
+        6  => "Temperate Deciduous Forest",
+        7  => "Tropical Rainforest",
+        8  => "Temperate Rainforest",
+        9  => "Taiga",
+        10 => "Tundra",
+        11 => "Glacier",
+        12 => "Wetland",
+        _  => "Unknown Biome",
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -170,16 +222,39 @@ pub fn compute_scale_bar_label(world_meters_per_pixel: f64) -> String {
 // MicroView GodotClass
 // ---------------------------------------------------------------------------
 
-/// MicroView node — renders the cell terrain mesh, player capsule, burg pins, and HUD.
+/// MicroView node — renders a cell at 1:1 physical scale.
 ///
-/// Added as a child of MacroView on RegionManifest receipt (D-02).
+/// # MVP / client-local path (GAP-CLOSURE)
+///
+/// When instantiated by MacroView.enter_micro_view(), MicroView immediately renders a
+/// biome-colored surface for the cell using only the data available in cells.bin
+/// (cell_id + biome_id).  No server round-trip is required.  The macro biome palette
+/// is mirrored in BIOME_COLORS_MICRO for color consistency (UI-SPEC §Design Decisions).
+///
+/// # Richer terrain path (deferred)
+///
+/// If a RegionManifest arrives from the server later, receive_manifest() upgrades the
+/// view with a heightmap-based terrain mesh.  The biome MVP remains visible until
+/// that upgrade arrives.
+///
+/// # HUD (UI-SPEC §Micro View HUD Contract)
+///
+/// - Scale bar  : bottom-left, 64px, warm parchment fill, "N m" / "N km" label
+/// - Cell name  : top-center label (biome name + cell id in MVP)
+/// - Back button: top-left "[ Map ]" button
+///
+/// Added as a child of MacroView on zoom > 1.5.
 /// Removed by MacroView.exit_micro() when zoom-out threshold is crossed (D-04).
 #[derive(GodotClass)]
 #[class(base=Node2D)]
 pub struct MicroView {
     base: Base<Node2D>,
-    /// Current cell being displayed (None until receive_manifest is called).
+    /// Current cell being displayed.
     cell_id: Option<u32>,
+    /// Biome ID for the cell (available immediately from cells.bin — no server needed).
+    biome_id: u8,
+    /// True once the biome MVP surface has been built.
+    biome_surface_built: bool,
     /// Floating origin for sub-meter f32 precision at 13,000 km (WORLD-13).
     floating_origin: FloatingOrigin,
     /// True once the terrain ArrayMesh has been built for the current manifest.
@@ -197,6 +272,8 @@ impl INode2D for MicroView {
         Self {
             base,
             cell_id: None,
+            biome_id: 0,
+            biome_surface_built: false,
             floating_origin: FloatingOrigin::new([0.0, 0.0]),
             terrain_built: false,
             pending_manifest: None,
@@ -206,15 +283,17 @@ impl INode2D for MicroView {
 
     /// Build the HUD Control hierarchy and player capsule at ready().
     ///
-    /// Terrain mesh is NOT built here — it is deferred until receive_manifest() is called.
+    /// The biome MVP surface is built during the first process() call after set_cell_info()
+    /// is called (deferred one frame so the node is fully in the scene tree).
     fn ready(&mut self) {
         self.build_hud();
         self.build_player_capsule();
-        godot_print!("MicroView: ready — HUD and capsule built, awaiting manifest");
+        godot_print!("MicroView: ready — HUD and capsule built");
     }
 
-    /// Per-frame: process pending manifest and check floating-origin rebase.
+    /// Per-frame: build MVP biome surface, process pending manifest, check rebase.
     fn process(&mut self, _delta: f64) {
+        self.check_build_biome_surface();
         self.check_pending_manifest();
         self.check_rebase();
     }
@@ -222,10 +301,42 @@ impl INode2D for MicroView {
 
 #[godot_api]
 impl MicroView {
+    /// Emitted when the player requests a return to the macro map view (D-04).
+    ///
+    /// MacroView connects this signal to its `on_micro_exit` #[func] handler so the
+    /// signal does NOT need a GDScript scene connection — it is wired in Rust at
+    /// enter_micro_view() time.
+    #[signal]
+    fn micro_exit();
+
+    /// GAP-CLOSURE: configure the MicroView client-locally from cells.bin data.
+    ///
+    /// Called by MacroView.enter_micro_view() immediately after adding this node as a
+    /// child.  No server round-trip is required — cell_id and biome_id come from the
+    /// cells.bin centroid/biome lookups that are already in memory.
+    ///
+    /// After this call, check_build_biome_surface() (called from process()) will
+    /// construct the biome-colored ColorRect on the next frame.
+    #[func]
+    pub fn set_cell_info(&mut self, cell_id: u32, biome_id: u8) {
+        self.cell_id = Some(cell_id);
+        self.biome_id = biome_id;
+        self.biome_surface_built = false; // trigger build next frame
+        // Update the HUD cell name label immediately.
+        self.update_cell_name_label_with_biome(cell_id, biome_id);
+        godot_print!(
+            "MicroView: set_cell_info cell={} biome={} ({}) — client-local, no server wait",
+            cell_id, biome_id, biome_name(biome_id)
+        );
+    }
+
     /// Receive a serialised RegionManifest from MacroView.
     ///
     /// Decodes postcard bytes and stores the manifest for next-frame processing.
     /// On malformed input: logs a warning and returns without building terrain (T-03-16).
+    ///
+    /// This upgrades the biome MVP with a heightmap-based terrain mesh when the server
+    /// responds.  The biome MVP remains visible until this is called.
     #[func]
     pub fn receive_manifest(&mut self, manifest_bytes: PackedByteArray) {
         let bytes = manifest_bytes.to_vec();
@@ -273,15 +384,91 @@ impl MicroView {
 
 impl MicroView {
     // -----------------------------------------------------------------------
-    // Manifest processing
+    // GAP-CLOSURE: biome MVP surface (client-local, no server round-trip)
+    // -----------------------------------------------------------------------
+
+    /// Build the biome-colored MVP surface on the first frame after set_cell_info() is called.
+    ///
+    /// Uses a full-viewport ColorRect tinted with the macro biome palette color so the
+    /// view is visually consistent with the macro cell mesh (UI-SPEC §Design Decisions:
+    /// "use the SAME biome color palette as the macro cell mesh for consistency").
+    ///
+    /// This is called every frame from process() but exits early once built.
+    fn check_build_biome_surface(&mut self) {
+        if self.biome_surface_built || self.cell_id.is_none() {
+            return;
+        }
+        // Remove any stale biome surface (e.g. after a cell change).
+        {
+            let base = self.base();
+            if base.try_get_node_as::<ColorRect>("BiomeSurface").is_some() {
+                drop(base);
+                if let Some(mut old) = self.base_mut().try_get_node_as::<ColorRect>("BiomeSurface") {
+                    old.queue_free();
+                }
+            }
+        }
+
+        let biome_col = biome_color_for_id(self.biome_id);
+
+        // A large ColorRect centered on the floating origin covers the cell area.
+        // At 1:1 scale CELL_SIZE_M is ~61 km; the rect is double that so it fills
+        // the view even when the camera is near an edge.
+        let half = CELL_SIZE_M as f32;
+        let mut rect = ColorRect::new_alloc();
+        rect.set_name("BiomeSurface");
+        rect.set_color(biome_col);
+        // Position at (-half, -half) relative to MicroView origin so it fills the view.
+        rect.set_position(Vector2::new(-half, -half));
+        rect.set_size(Vector2::new(half * 2.0, half * 2.0));
+        // Insert below other children so terrain mesh / burg pins render on top.
+        self.base_mut().add_child(&rect);
+        // Move to back so TerrainMesh / BurgPins appear in front.
+        if let Some(mut r) = self.base_mut().try_get_node_as::<ColorRect>("BiomeSurface") {
+            r.move_to_front(); // call order: first add, then push back via z_index
+            // Use a lower z-index so terrain mesh layers above.
+            r.set_z_index(-1);
+        }
+
+        self.biome_surface_built = true;
+        godot_print!(
+            "MicroView: biome MVP surface built — cell={:?} biome={} ({}) color=({:.2},{:.2},{:.2})",
+            self.cell_id, self.biome_id, biome_name(self.biome_id),
+            biome_col.r, biome_col.g, biome_col.b
+        );
+    }
+
+    /// Update the HUD cell name label with biome name + cell id (MVP path).
+    fn update_cell_name_label_with_biome(&mut self, cell_id: u32, biome_id: u8) {
+        let text = format!("{} — Cell #{}", biome_name(biome_id), cell_id);
+        if let Some(canvas) = self.base().try_get_node_as::<CanvasLayer>("MicroHUD") {
+            if let Some(mut label) = canvas.try_get_node_as::<Label>("CellName") {
+                label.set_text(text.as_str());
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Manifest processing (deferred richer terrain path — server optional)
     // -----------------------------------------------------------------------
 
     /// Consume a pending manifest and build the terrain mesh + burg pins.
     ///
     /// Called each frame from process().  Only acts when pending_manifest is Some.
+    /// When this runs, it replaces the biome MVP ColorRect with a heightmap-based mesh.
     fn check_pending_manifest(&mut self) {
         if self.pending_manifest.is_none() {
             return;
+        }
+        // Remove the biome MVP ColorRect — the heightmap mesh supersedes it.
+        {
+            let base = self.base();
+            if base.try_get_node_as::<ColorRect>("BiomeSurface").is_some() {
+                drop(base);
+                if let Some(mut old) = self.base_mut().try_get_node_as::<ColorRect>("BiomeSurface") {
+                    old.queue_free();
+                }
+            }
         }
         // Take ownership so we don't hold a borrow on self.pending_manifest while calling
         // mutable methods.
@@ -291,7 +478,7 @@ impl MicroView {
         self.update_cell_name_label(manifest.cell_id);
         self.terrain_built = true;
         godot_print!(
-            "MicroView: terrain mesh built for cell {} ({} samples)",
+            "MicroView: terrain mesh built for cell {} ({} samples) — biome MVP replaced",
             manifest.cell_id,
             manifest.height_samples.samples.len()
         );
@@ -564,9 +751,10 @@ impl MicroView {
         let mut cell_name = Label::new_alloc();
         cell_name.set_name("CellName");
         cell_name.set_text("Cell #?");
-        // Nominal 1920px viewport: center at 960; label width 160 → left edge = 880.
-        cell_name.set_position(Vector2::new(880.0, 16.0));
-        cell_name.set_size(Vector2::new(160.0, 24.0));
+        // Nominal 1920px viewport: center at 960; label width 400 → left edge = 760.
+        // Wider than original 160px to accommodate "Biome Name — Cell #NNNNN" (GAP-CLOSURE).
+        cell_name.set_position(Vector2::new(760.0, 16.0));
+        cell_name.set_size(Vector2::new(400.0, 24.0));
         // #F0ECD4 parchment (UI-SPEC §Cell Name Overlay).
         cell_name.set_modulate(Color::from_rgb(0.941, 0.925, 0.831));
         canvas.add_child(&cell_name);
@@ -752,5 +940,86 @@ mod tests {
             54,
             "Pathological HeightGrid must not panic and still produce geometry"
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // GAP-CLOSURE: biome_color_for_id palette tests (pure Rust, no Godot)
+    // -----------------------------------------------------------------------
+
+    /// biome_color_for_id(0) returns the Ocean color (matches BIOME_COLORS in macro_view.rs).
+    #[test]
+    fn biome_color_ocean_matches_macro_palette() {
+        let c = biome_color_for_id(0);
+        // Ocean: #466EAB ≈ [0.275, 0.431, 0.671]
+        assert!(
+            (c.r - 0.275).abs() < 0.01,
+            "Ocean red channel: expected ~0.275, got {:.3}", c.r
+        );
+        assert!(
+            (c.g - 0.431).abs() < 0.01,
+            "Ocean green channel: expected ~0.431, got {:.3}", c.g
+        );
+        assert!(
+            (c.b - 0.671).abs() < 0.01,
+            "Ocean blue channel: expected ~0.671, got {:.3}", c.b
+        );
+    }
+
+    /// biome_color_for_id(12) returns the Wetland color (last valid entry).
+    #[test]
+    fn biome_color_wetland_last_entry() {
+        let c = biome_color_for_id(12);
+        // Wetland: #0B9131 ≈ [0.043, 0.569, 0.192]
+        assert!(
+            (c.r - 0.043).abs() < 0.01 && (c.b - 0.192).abs() < 0.01,
+            "Wetland color mismatch: got ({:.3},{:.3},{:.3})", c.r, c.g, c.b
+        );
+    }
+
+    /// biome_color_for_id(255) — out-of-range — clamps without panic.
+    #[test]
+    fn biome_color_out_of_range_clamps() {
+        let c_oob = biome_color_for_id(255);
+        let c_last = biome_color_for_id((BIOME_COLORS_MICRO.len() - 1) as u8);
+        assert_eq!(
+            (c_oob.r * 1000.0) as i32,
+            (c_last.r * 1000.0) as i32,
+            "Out-of-range biome_id must clamp to last palette entry (no panic)"
+        );
+    }
+
+    /// biome_name returns a non-empty string for all valid IDs.
+    #[test]
+    fn biome_name_non_empty_for_all_ids() {
+        for id in 0u8..=(BIOME_COLORS_MICRO.len() as u8 - 1) {
+            let name = biome_name(id);
+            assert!(!name.is_empty(), "biome_name({}) must not be empty", id);
+        }
+    }
+
+    /// biome_name returns the Unknown fallback for unknown IDs (no panic).
+    #[test]
+    fn biome_name_unknown_fallback() {
+        let name = biome_name(200);
+        assert!(
+            !name.is_empty(),
+            "biome_name for unknown ID must return non-empty fallback"
+        );
+    }
+
+    /// compute_scale_bar_label + biome_color_for_id used together (integration smoke test).
+    #[test]
+    fn biome_mvp_smoke_test() {
+        // Simulate what enter_micro_view produces: a biome color and a scale bar label.
+        let cell_id: u32 = 12345;
+        let biome_id: u8 = 4; // Grassland
+        let color = biome_color_for_id(biome_id);
+        let label = compute_scale_bar_label(61_000.0 / 1024.0); // ~59.6 m/px at 1024px cell
+
+        assert!(color.r > 0.0 || color.g > 0.0 || color.b > 0.0,
+            "Biome color must be non-black");
+        assert!(label.contains('m') || label.contains("km"),
+            "Scale bar label must contain unit suffix");
+        assert!(cell_id > 0);
     }
 }

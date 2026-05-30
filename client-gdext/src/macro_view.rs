@@ -24,10 +24,10 @@ use std::collections::HashMap;
 use crate::prefetcher::CameraPrefetcher;
 
 use godot::classes::{
-    ArrayMesh, Camera2D, INode2D, InputEvent, InputEventMouseButton, InputEventMouseMotion,
-    Line2D, MeshInstance2D, MultiMesh, MultiMeshInstance2D, Node2D,
+    ArrayMesh, Camera2D, INode2D, InputEvent, InputEventKey, InputEventMouseButton,
+    InputEventMouseMotion, Line2D, MeshInstance2D, MultiMesh, MultiMeshInstance2D, Node2D,
 };
-use godot::global::{godot_print, MouseButton};
+use godot::global::{godot_print, Key, MouseButton};
 use godot::prelude::*;
 use godot::builtin::VarArray;
 use shared_types::wire_protocol::{
@@ -35,6 +35,7 @@ use shared_types::wire_protocol::{
 };
 
 use crate::net_client::NetClient;
+use crate::micro_view::MicroView;
 
 // ---------------------------------------------------------------------------
 // LOD tier system (D-12, CLIENT-06, WORLD-10)
@@ -185,6 +186,8 @@ pub struct MacroView {
     free_indices: Vec<i32>,
     /// Centroid lookup: cell_id → Godot world-space position.
     centroid_lookup: Vec<Vector2>,
+    /// Biome lookup: cell_id → biome_id (mirrors CellExport.biome_id).
+    biome_lookup: Vec<u8>,
     panning: bool,
     zoom_level: f32,
     /// The entity ID owned by this client (set via EntityAssigned).
@@ -241,6 +244,7 @@ impl INode2D for MacroView {
             token_entity_ids: HashMap::new(),
             free_indices: Vec::new(),
             centroid_lookup: Vec::new(),
+            biome_lookup: Vec::new(),
             panning: false,
             zoom_level: 0.12,
             owned_entity_id: None,
@@ -293,6 +297,20 @@ impl INode2D for MacroView {
     }
 
     fn unhandled_input(&mut self, event: Gd<InputEvent>) {
+        // Escape: return to macro from micro view (D-04 — instant, no rebuild).
+        if let Ok(key_event) = event.clone().try_cast::<InputEventKey>() {
+            if key_event.is_pressed()
+                && !key_event.is_echo()
+                && key_event.get_keycode() == Key::ESCAPE
+                && self.lod_tier == LodTier::Micro
+            {
+                self.exit_micro();
+                self.lod_tier = LodTier::World;
+                self.update_lod_visibility(LodTier::World);
+                return;
+            }
+        }
+
         if let Ok(mouse_motion) = event.clone().try_cast::<InputEventMouseMotion>() {
             if self.panning {
                 let delta = mouse_motion.get_relative();
@@ -354,6 +372,21 @@ impl INode2D for MacroView {
                 _ => {}
             }
         }
+    }
+}
+
+#[godot_api]
+impl MacroView {
+    /// Callable target for the MicroView micro_exit signal (D-04).
+    ///
+    /// Removes the MicroView node and instantly re-shows macro.  Macro mesh is
+    /// never rebuilt — it has been resident in memory since ready() (D-04).
+    #[func]
+    fn on_micro_exit(&mut self) {
+        self.exit_micro();
+        self.lod_tier = LodTier::World;
+        self.update_lod_visibility(LodTier::World);
+        godot_print!("MacroView: on_micro_exit — macro restored (D-04, no rebuild)");
     }
 }
 
@@ -499,11 +532,14 @@ impl MacroView {
     fn build_centroid_lookup(&mut self, cells: &[CellExport]) {
         let max_id = cells.iter().map(|c| c.cell_id as usize).max().unwrap_or(0);
         self.centroid_lookup = vec![Vector2::ZERO; max_id + 1];
+        self.biome_lookup = vec![0u8; max_id + 1];
         for cell in cells {
             let idx = cell.cell_id as usize;
             if idx >= self.centroid_lookup.len() {
                 continue;
             }
+            // Record biome for client-local MicroView MVP (GAP-CLOSURE).
+            self.biome_lookup[idx] = cell.biome_id;
             // Derive the centroid from the mean of the cell's polygon vertices in the
             // SAME normalized space as the mesh, so tokens land on their cells.
             let verts = &cell.polygon_vertices;
@@ -865,10 +901,10 @@ impl MacroView {
         match self.lod_tier {
             LodTier::World | LodTier::Region => {
                 if self.zoom_level > MICRO_ZOOM_THRESHOLD {
-                    // Transition to micro — fire request once (T-03-13 duplicate guard).
+                    // Transition to micro — fire once (T-03-13 duplicate guard).
+                    // GAP-CLOSURE: enter micro client-locally and immediately (no server wait).
                     if !self.micro_transition_fired {
-                        self.request_micro_entry();
-                        self.lod_tier = LodTier::TransitioningToMicro;
+                        self.enter_micro_view();
                     }
                 } else if self.zoom_level <= LOD_WORLD_MAX {
                     if self.lod_tier != LodTier::World {
@@ -889,15 +925,25 @@ impl MacroView {
                 }
             }
             LodTier::TransitioningToMicro => {
-                // Waiting for RegionManifest response — do nothing.
+                // Legacy state: should no longer be reached after GAP-CLOSURE.
+                // Promote immediately to Micro so we never hang here.
+                self.lod_tier = LodTier::Micro;
             }
         }
     }
 
-    /// Compute the cell under the camera center and fire a RegionManifestRequest via the
-    /// action channel.  Sets `micro_transition_fired = true` to prevent duplicates (T-03-13).
-    fn request_micro_entry(&mut self) {
-        // Determine the camera world position (center of view).
+    /// GAP-CLOSURE: Enter the MicroView immediately, client-locally, for the cell under
+    /// the camera center. Does NOT block on a server RegionManifest response.
+    ///
+    /// Steps:
+    ///   1. Find the cell_id + biome_id under camera.
+    ///   2. Instantiate a MicroView Rust node named "MicroView" and configure it.
+    ///   3. Hide macro visuals (toggle visibility — macro mesh is NEVER destroyed, D-04).
+    ///   4. Set LodTier::Micro immediately.
+    ///   5. Optionally fire a RegionManifestRequest in the background for a richer terrain
+    ///      path when the server responds (deferred; MicroView won't block on it).
+    fn enter_micro_view(&mut self) {
+        // --- 1. Determine cell under camera ---
         let camera_world_pos = {
             let base = self.base();
             if let Some(cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
@@ -907,32 +953,87 @@ impl MacroView {
             }
         };
         let cell_id = self.nearest_cell(camera_world_pos);
+        let biome_id = self.biome_lookup.get(cell_id as usize).copied().unwrap_or(0);
 
-        // Build the manifest request.
+        // --- 2. Instantiate MicroView and wire it ---
+        let mut micro_node = MicroView::new_alloc();
+        micro_node.set_name("MicroView");
+
+        // Add as child BEFORE calling #[func] methods (needs to be in tree for signals).
+        self.base_mut().add_child(&micro_node);
+
+        // Configure the MicroView with cell info (client-local, no server round-trip).
+        if let Some(mut mv) = self.base().try_get_node_as::<MicroView>("MicroView") {
+            mv.bind_mut().set_cell_info(cell_id, biome_id);
+
+            // Wire the micro_exit signal → our on_micro_exit handler so Escape / [ Map ]
+            // returns to macro (D-04). The signal is defined on MicroView.
+            let callable = self.base().callable("on_micro_exit");
+            mv.connect("micro_exit", &callable);
+        }
+
+        // --- 3. Hide macro visuals (toggle — never destroy, D-04) ---
+        self.set_macro_visuals_visible(false);
+
+        // --- 4. Transition to Micro tier ---
+        self.lod_tier = LodTier::Micro;
+        self.micro_transition_fired = true;
+
+        godot_print!(
+            "MacroView: entered MicroView for cell {} (biome {}) at zoom {:.2} — client-local, no server wait",
+            cell_id, biome_id, self.zoom_level
+        );
+
+        // --- 5. Background manifest request (optional — for richer terrain in future) ---
+        self.send_background_manifest_request(cell_id);
+    }
+
+    /// Fire a RegionManifestRequest in the background for future richer terrain.
+    /// The MicroView does NOT block on this — the biome MVP renders immediately.
+    fn send_background_manifest_request(&mut self, cell_id: u32) {
         let req = RegionManifestRequest {
             cell_id,
             lod: ManifestLod::Cell,
             prefetch_neighbors: vec![],
         };
-
-        // Route through the existing action channel via NetClient child node.
         let maybe_client: Option<Gd<NetClient>> =
             self.base().try_get_node_as::<NetClient>("NetClient");
-
         if let Some(mut client_gd) = maybe_client {
             let tick = self.action_tick;
             self.action_tick += 1;
             client_gd.bind_mut().send_manifest_request(req, tick);
-            self.micro_transition_fired = true;
             godot_print!(
-                "MacroView: RegionManifestRequest fired for cell {} at zoom {:.2}",
-                cell_id, self.zoom_level
-            );
-        } else {
-            tracing::warn!(
-                "MacroView: request_micro_entry — no NetClient child found; request dropped"
+                "MacroView: background RegionManifestRequest sent for cell {} (richer terrain — deferred)",
+                cell_id
             );
         }
+        // Absence of NetClient is benign — background request is optional.
+    }
+
+    /// Legacy entry point kept for API compatibility (used in old code path).
+    ///
+    /// Superseded by enter_micro_view() which does NOT wait for a server manifest.
+    /// Retained to avoid breaking any call sites that may still reference it.
+    fn request_micro_entry(&mut self) {
+        self.enter_micro_view();
+    }
+
+    /// Toggle the visibility of all macro visual nodes without freeing them (D-04).
+    fn set_macro_visuals_visible(&mut self, visible: bool) {
+        macro_rules! set_vis {
+            ($name:expr) => {
+                if let Some(mut node) = self.base_mut().try_get_node_as::<Node2D>($name) {
+                    node.set_visible(visible);
+                }
+            };
+        }
+        set_vis!("CellMesh");
+        set_vis!("TokenMesh");
+        set_vis!("RiverLines");
+        set_vis!("RouteLines");
+        set_vis!("BorderLines");
+        set_vis!("BurgPins");
+        set_vis!("RealmLabels");
     }
 
     /// Drive the CameraPrefetcher each frame (WORLD-14, D-03).
@@ -977,17 +1078,28 @@ impl MacroView {
         }
     }
 
-    /// Return from micro to macro view, discarding the MicroView scene.
+    /// Return from micro to macro view, removing MicroView and re-showing macro visuals.
     ///
-    /// The macro ArrayMesh stays resident and is never rebuilt (D-04).
+    /// The macro ArrayMesh stays resident and is NEVER rebuilt (D-04).
+    /// Macro visuals are re-shown by toggling visibility — zero rebuild cost.
     fn exit_micro(&mut self) {
         self.micro_transition_fired = false;
-        // Remove any MicroView child node instantiated by Wave 3.
-        let maybe_micro = self.base().try_get_node_as::<Node2D>("MicroView");
-        if let Some(mut micro_node) = maybe_micro {
-            micro_node.queue_free();
+        // Remove the MicroView child node (added by enter_micro_view).
+        // Try as MicroView GodotClass first; fall back to Node2D cast.
+        {
+            let maybe_micro = self.base().try_get_node_as::<MicroView>("MicroView");
+            if let Some(mut micro_node) = maybe_micro {
+                micro_node.queue_free();
+            } else {
+                let maybe_node2d = self.base().try_get_node_as::<Node2D>("MicroView");
+                if let Some(mut node) = maybe_node2d {
+                    node.queue_free();
+                }
+            }
         }
-        godot_print!("MacroView: exit_micro — returned to macro (D-04 cache intact)");
+        // Re-show macro visuals (were hidden on enter_micro_view, D-04).
+        self.set_macro_visuals_visible(true);
+        godot_print!("MacroView: exit_micro — macro visuals restored, D-04 cache intact (no rebuild)");
     }
 
     /// Show or hide Layer2D overlay groups based on the active LOD tier (D-12, D-13).
@@ -1272,6 +1384,9 @@ mod tests {
     ///
     /// Returns the resulting LodTier after one FSM evaluation at the given zoom
     /// level, starting from `initial_tier`.
+    ///
+    /// GAP-CLOSURE update: zoom > 1.5 now transitions DIRECTLY to Micro (not
+    /// TransitioningToMicro) because enter_micro_view() is client-local and instant.
     fn fsm_step(initial_tier: LodTier, zoom: f32, fired: bool) -> (LodTier, bool) {
         // Mirror of check_zoom_transition — kept in sync with the impl.
         let mut lod_tier = initial_tier;
@@ -1280,9 +1395,10 @@ mod tests {
             LodTier::World | LodTier::Region => {
                 if zoom > MICRO_ZOOM_THRESHOLD {
                     if !micro_transition_fired {
-                        // request_micro_entry() would be called here (Godot side).
+                        // enter_micro_view() would be called here (Godot side).
+                        // GAP-CLOSURE: goes directly to Micro — no server wait.
                         micro_transition_fired = true;
-                        lod_tier = LodTier::TransitioningToMicro;
+                        lod_tier = LodTier::Micro;
                     }
                 } else if zoom <= LOD_WORLD_MAX {
                     lod_tier = LodTier::World;
@@ -1296,20 +1412,27 @@ mod tests {
                     lod_tier = LodTier::World;
                 }
             }
-            LodTier::TransitioningToMicro => {}
+            LodTier::TransitioningToMicro => {
+                // Legacy state: promoted to Micro immediately (GAP-CLOSURE).
+                lod_tier = LodTier::Micro;
+            }
         }
         (lod_tier, micro_transition_fired)
     }
 
-    /// zoom > 1.5 from World triggers TransitioningToMicro and sets the fired flag.
+    /// zoom > 1.5 from World transitions directly to Micro (client-local, GAP-CLOSURE).
+    ///
+    /// Pre-gap: this went to TransitioningToMicro and hung forever.
+    /// Post-gap: goes directly to LodTier::Micro — enter_micro_view() is instant.
     #[test]
     fn zoom_above_threshold_transitions_to_micro() {
         let (tier, fired) = fsm_step(LodTier::World, 1.6, false);
-        assert_eq!(tier, LodTier::TransitioningToMicro);
+        assert_eq!(tier, LodTier::Micro,
+            "zoom > 1.5 must transition directly to Micro (client-local, no server wait)");
         assert!(fired, "micro_transition_fired must be set");
     }
 
-    /// zoom == 1.0 from World does NOT trigger TransitioningToMicro.
+    /// zoom == 1.0 from World does NOT trigger micro transition.
     #[test]
     fn zoom_below_threshold_stays_region() {
         let (tier, fired) = fsm_step(LodTier::World, 1.0, false);
@@ -1317,12 +1440,12 @@ mod tests {
         assert!(!fired);
     }
 
-    /// When already in TransitioningToMicro, FSM does nothing regardless of zoom.
+    /// TransitioningToMicro (legacy) is promoted to Micro immediately.
     #[test]
-    fn transitioning_state_is_stable() {
+    fn transitioning_state_promotes_to_micro() {
         let (tier, fired) = fsm_step(LodTier::TransitioningToMicro, 0.5, true);
-        assert_eq!(tier, LodTier::TransitioningToMicro,
-            "TransitioningToMicro must wait for manifest regardless of zoom");
+        assert_eq!(tier, LodTier::Micro,
+            "Legacy TransitioningToMicro must be promoted to Micro immediately (GAP-CLOSURE)");
         assert!(fired);
     }
 
@@ -1413,5 +1536,49 @@ mod tests {
             "[WARNING G baseline] nearest_cell 45k: {}µs (budget: 50ms)",
             elapsed.as_micros()
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // GAP-CLOSURE: biome_id → color mapping tests
+    // -----------------------------------------------------------------------
+
+    /// biome_color(0) must return the Marine/Ocean color (#466EAB ≈ [0.275, 0.431, 0.671]).
+    #[test]
+    fn biome_color_ocean() {
+        let c = biome_color(0);
+        assert!(
+            (c.r - 0.275).abs() < 0.01 && (c.g - 0.431).abs() < 0.01 && (c.b - 0.671).abs() < 0.01,
+            "biome 0 (Ocean) must map to #466EAB, got rgb({:.3},{:.3},{:.3})",
+            c.r, c.g, c.b
+        );
+    }
+
+    /// biome_color(4) must return the Grassland color (#C8D68F ≈ [0.784, 0.839, 0.561]).
+    #[test]
+    fn biome_color_grassland() {
+        let c = biome_color(4);
+        assert!(
+            (c.r - 0.784).abs() < 0.01 && (c.g - 0.839).abs() < 0.01 && (c.b - 0.561).abs() < 0.01,
+            "biome 4 (Grassland) must map to #C8D68F, got rgb({:.3},{:.3},{:.3})",
+            c.r, c.g, c.b
+        );
+    }
+
+    /// biome_color clamps out-of-range IDs to the last valid entry (no panic).
+    #[test]
+    fn biome_color_out_of_range_clamps() {
+        // biome_id 255 is out of the 13-entry palette — must not panic, must return last entry.
+        let c_oob = biome_color(255);
+        let c_last = biome_color((BIOME_COLORS.len() - 1) as u8);
+        assert_eq!(c_oob.r, c_last.r, "out-of-range biome_id must clamp to last palette entry");
+    }
+
+    /// FSM: entering Micro from Region is also supported (not just World).
+    #[test]
+    fn zoom_from_region_transitions_to_micro() {
+        let (tier, fired) = fsm_step(LodTier::Region, 2.0, false);
+        assert_eq!(tier, LodTier::Micro,
+            "zoom > 1.5 from Region must also transition to Micro");
+        assert!(fired);
     }
 }
