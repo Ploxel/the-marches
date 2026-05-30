@@ -62,10 +62,10 @@ const LOD_WORLD_MAX: f32 = 0.20;
 
 /// Zoom threshold for transitioning into micro (cell 1:1) view (UI-SPEC Tier 3, D-01).
 ///
-/// Player-tuned: micro entry begins at zoom 8.5 (deep macro zoom-in), not 1.5.
-/// Exit hysteresis uses `MICRO_ZOOM_THRESHOLD * 0.8` (= 6.8) to avoid flicker.
-/// Macro zoom cap (ZOOM_MAX) is 10.0, so 8.5..10 is the in-micro range.
-const MICRO_ZOOM_THRESHOLD: f32 = 8.5;
+/// Player-tuned: micro entry begins at zoom 10 (deep macro zoom-in), not 1.5.
+/// Exit hysteresis uses `MICRO_ZOOM_THRESHOLD * 0.8` (= 8.0) to avoid flicker.
+/// Macro zoom cap (ZOOM_MAX) is 15.0, so 10..15 is the in-micro range.
+const MICRO_ZOOM_THRESHOLD: f32 = 10.0;
 
 // ---------------------------------------------------------------------------
 // River and Route export mirrors (D-09, D-10)
@@ -130,7 +130,7 @@ const MAX_TOKEN_INSTANCES: i32 = 64;
 
 /// Camera zoom limits.
 const ZOOM_MIN: f32 = 0.05; // full-map view
-const ZOOM_MAX: f32 = 10.0;
+const ZOOM_MAX: f32 = 15.0;
 const ZOOM_STEP: f32 = 1.1;
 
 /// Pan speed (pixels per pixel of mouse drag).
