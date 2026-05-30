@@ -1721,6 +1721,38 @@ impl MacroView {
         if !self.cell_info_panel_built {
             return;
         }
+
+        // Reposition UI EVERY frame, BEFORE any early-return, so the panel + crosshair
+        // are always placed from the real viewport size (clamped on-screen) even before
+        // cells load or if the camera node is missing. (Hardcoded coords were off-screen.)
+        {
+            let vp = self
+                .base()
+                .get_viewport()
+                .map(|v| v.get_visible_rect().size)
+                .unwrap_or(Vector2::new(1280.0, 720.0));
+            const BG_W: f32 = 292.0;
+            const BG_H: f32 = 240.0;
+            const MARGIN: f32 = 8.0;
+            let bg_pos = Vector2::new(
+                (vp.x - BG_W - MARGIN).max(MARGIN),
+                (vp.y - BG_H - MARGIN).max(MARGIN),
+            );
+            let center = Vector2::new(vp.x * 0.5, vp.y * 0.5);
+            let mut base = self.base_mut();
+            if let Some(canvas) = base.try_get_node_as::<CanvasLayer>("CellInfoHud") {
+                if let Some(mut bg) = canvas.try_get_node_as::<ColorRect>("CellInfoBg") {
+                    bg.set_position(bg_pos);
+                }
+                if let Some(mut label) = canvas.try_get_node_as::<Label>("CellInfoLabel") {
+                    label.set_position(bg_pos + Vector2::new(4.0, 4.0));
+                }
+            }
+            if let Some(mut cross) = base.try_get_node_as::<CanvasLayer>("CenterCrosshair") {
+                cross.set_offset(center);
+            }
+        }
+
         if !self.cells_loaded {
             return; // No centroid_lookup yet.
         }
@@ -1793,32 +1825,12 @@ impl MacroView {
             format!("Cell #{cell_id}\n(no data)")
         };
 
-        // Real viewport size — handles any window size / resize.
-        let vp = self
-            .base()
-            .get_viewport()
-            .map(|v| v.get_visible_rect().size)
-            .unwrap_or(Vector2::new(1280.0, 720.0));
-
-        const BG_W: f32 = 292.0;
-        const BG_H: f32 = 240.0;
-        const MARGIN: f32 = 8.0;
-        let bg_pos = Vector2::new(vp.x - BG_W - MARGIN, vp.y - BG_H - MARGIN);
-
+        // Update the label text (positioning already done above, every frame).
         let mut base = self.base_mut();
-        // Cell-info panel → bottom-right corner.
         if let Some(canvas) = base.try_get_node_as::<CanvasLayer>("CellInfoHud") {
-            if let Some(mut bg) = canvas.try_get_node_as::<ColorRect>("CellInfoBg") {
-                bg.set_position(bg_pos);
-            }
             if let Some(mut label) = canvas.try_get_node_as::<Label>("CellInfoLabel") {
-                label.set_position(bg_pos + Vector2::new(4.0, 4.0));
                 label.set_text(&text);
             }
-        }
-        // Crosshair → exact viewport center (lines are origin-relative; move the layer).
-        if let Some(mut cross) = base.try_get_node_as::<CanvasLayer>("CenterCrosshair") {
-            cross.set_offset(Vector2::new(vp.x * 0.5, vp.y * 0.5));
         }
     }
 }
