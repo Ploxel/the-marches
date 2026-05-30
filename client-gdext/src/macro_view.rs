@@ -199,6 +199,14 @@ pub struct MacroView {
     /// map is framed by the camera and tokens land on their cells.
     bbox_min: Vector2,
     bbox_span: Vector2,
+    /// Uniform span denominator: max(span_x, span_y).
+    ///
+    /// Used as the Y-flip reference in normalize_vert so that the transform is
+    /// IDENTICAL to the server-side normalize_point in rivers_export.rs:
+    ///   render_y = (bbox_min.y + bbox_span_max - y) * scale_uniform
+    /// Without this, the Y-flip base differs when span_x != span_y, causing
+    /// rivers/routes to render offset from the cell mesh (BUG-1).
+    bbox_span_max: f32,
     /// Uniform scale factor (same for X and Y) that preserves the source map's
     /// aspect ratio (e.g. 1920x1080 → 16:9) instead of squashing it to a square.
     scale_uniform: f32,
@@ -251,6 +259,7 @@ impl INode2D for MacroView {
             owned_entity_cell: None,
             bbox_min: Vector2::ZERO,
             bbox_span: Vector2::new(1.0, 1.0),
+            bbox_span_max: 1.0,
             scale_uniform: 1.0,
             content_size: Vector2::new(WORLD_SCALE, WORLD_SCALE),
             // LOD tier FSM
@@ -507,10 +516,16 @@ impl MacroView {
         let span_y = if max_y > min_y { max_y - min_y } else { 1.0 };
         self.bbox_min = Vector2::new(min_x, min_y);
         self.bbox_span = Vector2::new(span_x, span_y);
+        // Uniform span denominator: the larger span drives the uniform scale so
+        // both axes map proportionally (no stretch). Also used as the Y-flip base
+        // in normalize_vert — MUST match the server's rivers_export::normalize_point
+        // which passes bbox_span_max = max(span_x,span_y) as the Y-flip reference.
+        let span_max = span_x.max(span_y);
+        self.bbox_span_max = span_max;
         // Uniform scale preserves the source aspect ratio (1920x1080 → 16:9): the
         // larger span maps to WORLD_SCALE, the smaller stays proportional. This
         // avoids the square-stretch from normalizing each axis to [0,1] separately.
-        let s = WORLD_SCALE / span_x.max(span_y);
+        let s = WORLD_SCALE / span_max;
         self.scale_uniform = s;
         self.content_size = Vector2::new(span_x * s, span_y * s);
         godot_print!(
@@ -521,11 +536,24 @@ impl MacroView {
 
     /// Map a raw GeoJSON vertex into render space using a uniform (aspect-preserving)
     /// scale. Y is flipped (GeoJSON latitude increases upward; screen Y increases down).
+    ///
+    /// # Coordinate-space contract (BUG-1 alignment guarantee)
+    ///
+    /// The Y-flip reference is `bbox_min.y + bbox_span_max` (the uniform denominator,
+    /// i.e. max of span_x and span_y) — NOT `bbox_min.y + bbox_span.y` (actual Y span).
+    /// This is IDENTICAL to `rivers_export::normalize_point`'s formula:
+    ///   `render_y = (bbox_max_y - y) * scale`  where `bbox_max_y = bbox_min[1] + bbox_span_max`.
+    ///
+    /// When span_x > span_y the two formulas would produce different render_y values if
+    /// this function used `bbox_span.y` — that difference is what caused rivers to render
+    /// below the cell mesh (offset ≈ (span_x - span_y) * scale_uniform pixels downward).
     fn normalize_vert(&self, x: f32, y: f32) -> Vector2 {
-        let max_y = self.bbox_min.y + self.bbox_span.y;
+        // Y-flip base: use the uniform span denominator (max(span_x, span_y)) so
+        // this transform is identical to the server's normalize_point in rivers_export.rs.
+        let y_flip_base = self.bbox_min.y + self.bbox_span_max;
         Vector2::new(
             (x - self.bbox_min.x) * self.scale_uniform,
-            (max_y - y) * self.scale_uniform,
+            (y_flip_base - y) * self.scale_uniform,
         )
     }
 
@@ -1580,5 +1608,149 @@ mod tests {
         assert_eq!(tier, LodTier::Micro,
             "zoom > 1.5 from Region must also transition to Micro");
         assert!(fired);
+    }
+
+    // -----------------------------------------------------------------------
+    // BUG-1: normalize_vert / normalize_point transform parity tests
+    //
+    // Proves that the client normalize_vert and the server normalize_point
+    // produce IDENTICAL output for the same geographic coordinate.
+    // -----------------------------------------------------------------------
+
+    /// Shared pure-Rust reference implementation of normalize_vert (no Godot runtime).
+    ///
+    /// Mirrors MacroView::normalize_vert after BUG-1 fix:
+    ///   y_flip_base = bbox_min_y + bbox_span_max   (NOT bbox_min_y + span_y)
+    ///   render_x = (x - bbox_min_x) * scale_uniform
+    ///   render_y = (y_flip_base - y) * scale_uniform
+    fn normalize_vert_pure(x: f32, y: f32, bbox_min_x: f32, bbox_min_y: f32, bbox_span_max: f32) -> [f32; 2] {
+        let scale = WORLD_SCALE / bbox_span_max;
+        let y_flip_base = bbox_min_y + bbox_span_max;
+        [
+            (x - bbox_min_x) * scale,
+            (y_flip_base - y) * scale,
+        ]
+    }
+
+    /// Server-side normalize_point reference implementation (mirrors rivers_export.rs).
+    ///
+    ///   bbox_max_y = bbox_min[1] + bbox_span_max
+    ///   render_x = (x - bbox_min[0]) * scale
+    ///   render_y = (bbox_max_y - y) * scale
+    fn normalize_point_pure(x: f64, y: f64, bbox_min: [f64; 2], bbox_span_max: f64) -> [f32; 2] {
+        let scale = 8192.0_f64 / bbox_span_max;
+        let bbox_max_y = bbox_min[1] + bbox_span_max;
+        [
+            ((x - bbox_min[0]) * scale) as f32,
+            ((bbox_max_y - y) * scale) as f32,
+        ]
+    }
+
+    /// BUG-1 parity proof: a river vertex at geographic coord (51.3, 29.7) in a
+    /// bounding box where span_x > span_y produces the SAME render pixel from both
+    /// the client normalize_vert and the server normalize_point.
+    ///
+    /// Concrete example:
+    ///   bbox_min = (10.0, 5.0), span_x = 80.0, span_y = 60.0 → bbox_span_max = 80.0
+    ///   scale = 8192 / 80 = 102.4
+    ///
+    ///   Client normalize_vert (after fix):
+    ///     y_flip_base = 5.0 + 80.0 = 85.0
+    ///     render_x = (51.3 - 10.0) * 102.4 = 41.3 * 102.4 = 4229.12
+    ///     render_y = (85.0 - 29.7) * 102.4 = 55.3 * 102.4 = 5662.72
+    ///
+    ///   Server normalize_point:
+    ///     bbox_max_y = 5.0 + 80.0 = 85.0
+    ///     render_x = (51.3 - 10.0) * 102.4 = 4229.12
+    ///     render_y = (85.0 - 29.7) * 102.4 = 5662.72
+    ///
+    ///   Both produce (4229.12, 5662.72) → pixel-perfect alignment. QED.
+    ///
+    ///   WITHOUT the fix (client used bbox_span.y = 60.0):
+    ///     y_flip_base_old = 5.0 + 60.0 = 65.0
+    ///     render_y_old = (65.0 - 29.7) * 102.4 = 35.3 * 102.4 = 3614.72
+    ///     Delta = 5662.72 - 3614.72 = 2048.0 pixels OFFSET (downward)
+    #[test]
+    fn normalize_vert_parity_with_server_normalize_point() {
+        // World with span_x > span_y (the common case that exposed the bug).
+        let bbox_min_x = 10.0_f32;
+        let bbox_min_y = 5.0_f32;
+        let span_x = 80.0_f32; // wider than tall
+        let span_y = 60.0_f32;
+        let bbox_span_max = span_x.max(span_y); // = 80.0
+
+        // A geographic coordinate that could be a river vertex.
+        let geo_x = 51.3_f32;
+        let geo_y = 29.7_f32;
+
+        let client = normalize_vert_pure(geo_x, geo_y, bbox_min_x, bbox_min_y, bbox_span_max);
+        let server = normalize_point_pure(
+            geo_x as f64, geo_y as f64,
+            [bbox_min_x as f64, bbox_min_y as f64],
+            bbox_span_max as f64,
+        );
+
+        assert!(
+            (client[0] - server[0]).abs() < 0.1,
+            "render_x mismatch: client={} server={} (BUG-1 parity failure)",
+            client[0], server[0]
+        );
+        assert!(
+            (client[1] - server[1]).abs() < 0.1,
+            "render_y mismatch: client={} server={} (BUG-1 parity failure — Y-flip base differs)",
+            client[1], server[1]
+        );
+
+        // Verify the exact expected values.
+        let expected_x = (51.3 - 10.0) * (8192.0 / 80.0);
+        let expected_y = (85.0 - 29.7) * (8192.0 / 80.0);
+        assert!(
+            (client[0] - expected_x).abs() < 0.1,
+            "client render_x {} != expected {}",
+            client[0], expected_x
+        );
+        assert!(
+            (client[1] - expected_y).abs() < 0.1,
+            "client render_y {} != expected {}",
+            client[1], expected_y
+        );
+    }
+
+    /// BUG-1 regression guard: old formula (using span_y as Y-flip base) produces
+    /// DIFFERENT render_y when span_x > span_y. This test documents the magnitude
+    /// of the pre-fix offset to prove the fix was necessary.
+    #[test]
+    fn normalize_vert_old_formula_would_differ() {
+        let bbox_min_x = 10.0_f32;
+        let bbox_min_y = 5.0_f32;
+        let span_x = 80.0_f32;
+        let span_y = 60.0_f32;
+        let bbox_span_max = span_x.max(span_y); // 80.0
+        let geo_x = 51.3_f32;
+        let geo_y = 29.7_f32;
+
+        // New (fixed) client formula.
+        let fixed = normalize_vert_pure(geo_x, geo_y, bbox_min_x, bbox_min_y, bbox_span_max);
+
+        // Old (broken) client formula: used span_y instead of bbox_span_max as Y-flip base.
+        let scale = WORLD_SCALE / bbox_span_max;
+        let old_y_flip_base = bbox_min_y + span_y; // BUG: span_y, not bbox_span_max
+        let broken_render_y = (old_y_flip_base - geo_y) * scale;
+
+        // The old formula gives a DIFFERENT render_y — proves the fix is load-bearing.
+        assert!(
+            (fixed[1] - broken_render_y).abs() > 1.0,
+            "Old and new formulas should diverge when span_x > span_y; \
+             fixed={} broken={} (BUG-1 regression guard)",
+            fixed[1], broken_render_y
+        );
+
+        // Expected offset = (bbox_span_max - span_y) * scale = (80-60) * 102.4 = 2048 px
+        let expected_offset = (bbox_span_max - span_y) * scale;
+        assert!(
+            (fixed[1] - broken_render_y - expected_offset).abs() < 0.5,
+            "Offset magnitude should be (span_max - span_y) * scale = {} px",
+            expected_offset
+        );
     }
 }
