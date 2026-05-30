@@ -101,6 +101,26 @@ struct RawCell {
     r: u32,        // river ID (0 = none)
 }
 
+/// Azgaar serializes a burg's `capital` flag inconsistently as either a JSON boolean
+/// (`true`/`false`) or an integer (`1`/`0`). A plain `u8` field rejects the boolean
+/// form, which previously caused ~500 of 562 burgs to be SILENTLY dropped by the
+/// `filter_map(...ok())` in `parse_full_json`. Accept both representations.
+fn de_bool_or_int_u8<'de, D>(deserializer: D) -> Result<u8, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum BoolOrInt {
+        Bool(bool),
+        Int(i64),
+    }
+    Ok(match BoolOrInt::deserialize(deserializer)? {
+        BoolOrInt::Bool(b) => u8::from(b),
+        BoolOrInt::Int(n) => n.clamp(0, 255) as u8,
+    })
+}
+
 #[derive(Debug, Deserialize)]
 struct RawBurg {
     i: u32,
@@ -116,8 +136,8 @@ struct RawBurg {
     culture: u8,
     #[serde(default)]
     name: String,
-    #[serde(default)]
-    capital: u8,       // 0 or 1
+    #[serde(default, deserialize_with = "de_bool_or_int_u8")]
+    capital: u8,       // 0 or 1 — Azgaar emits bool (true) OR int (1); accept both
     #[serde(default)]
     population: f64,   // raw float; multiply by populationRate → u32
     #[serde(rename = "type", default)]
