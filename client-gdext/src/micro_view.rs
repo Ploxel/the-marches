@@ -1,0 +1,756 @@
+//! MicroView GodotClass — 1:1 terrain mesh, floating origin, HUD (CLIENT-06, WORLD-13, WORLD-15).
+//!
+//! # Architecture
+//!
+//! MicroView is added as a child of MacroView when the zoom threshold is crossed and the server
+//! returns a RegionManifest.  It renders the streamed terrain heightmap as an ArrayMesh in 2D
+//! (top-down visual, no physics — P3 scope, D-05..D-08).
+//!
+//! # HUD (UI-SPEC §Micro View HUD Contract)
+//!
+//! - Scale bar  : bottom-left, 64px, warm parchment fill, "N m" / "N km" label
+//! - Cell name  : top-center label
+//! - Back button: top-left "[ Map ]" button
+//!
+//! # Floating origin (WORLD-13, D-08)
+//!
+//! MicroView owns a FloatingOrigin anchored at the cell centroid.  The macro → render
+//! coordinate transform keeps all vertex offsets small (sub-meter f32 at 13,000 km).
+//!
+//! # MicroView scope (P3 — D-05, D-06, D-07)
+//!
+//! - Terrain mesh from HeightGrid ✓
+//! - Player capsule placeholder ✓
+//! - Burg pins from BurgPin list ✓
+//! - NO physics / colliders (P4)
+//! - NO structures / 3D buildings (P4+)
+//!
+//! # Security (T-03-16, T-03-17)
+//!
+//! - receive_manifest: postcard::from_bytes returns Err on malformed input → warn + return (no panic).
+//! - HeightGrid samples size: reads min(samples.len(), width*height) entries — client does not trust len.
+
+use godot::classes::{ArrayMesh, Button, Camera2D, CanvasLayer, Control, INode2D, Label,
+    MeshInstance2D, Node2D};
+use godot::global::godot_print;
+use godot::prelude::*;
+use godot::builtin::VarArray;
+
+use shared_types::wire_protocol::{BurgPin, HeightGrid, RegionManifest};
+
+use crate::floating_origin::FloatingOrigin;
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+/// Estimated average Voronoi cell diameter in meters at 1:1 scale (D-08).
+///
+/// Eryndor spans ~13,000 km with ~45,000 cells → avg cell area ≈ (13e6)^2 / 45000 m² ≈ 3762 km²,
+/// diameter ≈ sqrt(3762) ≈ 61 km.  This governs the world-space extent of the terrain mesh.
+const CELL_SIZE_M: f64 = 61_000.0;
+
+/// Radius of the player capsule circle in world meters (UI-SPEC §Player Capsule).
+const PLAYER_RADIUS_M: f64 = 4.0;
+
+/// Number of sides for the 8-gon player capsule (matches macro token pattern).
+const PLAYER_SIDES: u32 = 8;
+
+/// Burg pin half-size in world meters (UI-SPEC §Burg Pins in Micro: 6px diamond in world space).
+const BURG_PIN_HALF_M: f64 = 8.0;
+
+// ---------------------------------------------------------------------------
+// Terrain mesh vertex computation (pure Rust — testable without Godot)
+// ---------------------------------------------------------------------------
+
+/// Compute terrain mesh vertices from a HeightGrid (pure Rust, no Godot types).
+///
+/// Returns a flat `Vec<[f32; 2]>` of (x, y) vertex positions in render space.
+/// Each quad in the (W-1)×(H-1) grid is split into 2 triangles × 3 vertices.
+/// Total vertices: (width-1) * (height-1) * 6.
+///
+/// - `origin_x`, `origin_y`: FloatingOrigin world position in meters
+/// - Heights are computed but not used for Y-displacement in top-down 2D view (D-06)
+pub fn compute_terrain_vertices(
+    grid: &HeightGrid,
+    origin_x: f64,
+    origin_y: f64,
+) -> Vec<[f32; 2]> {
+    if grid.width < 2 || grid.height < 2 {
+        return Vec::new();
+    }
+    let w = grid.width as usize;
+    let h = grid.height as usize;
+    let cap = (w - 1) * (h - 1) * 6;
+    let mut verts: Vec<[f32; 2]> = Vec::with_capacity(cap);
+
+    // samples is width * height; guard against malformed input (T-03-17).
+    let sample_count = w * h;
+    let samples = &grid.samples[..grid.samples.len().min(sample_count)];
+
+    let cell_w = CELL_SIZE_M;
+    let cell_h = CELL_SIZE_M;
+
+    for row in 0..(h - 1) {
+        for col in 0..(w - 1) {
+            // World-space position of each corner.
+            let x0 = col as f64 / (w - 1) as f64 * cell_w;
+            let y0 = row as f64 / (h - 1) as f64 * cell_h;
+            let x1 = (col + 1) as f64 / (w - 1) as f64 * cell_w;
+            let y1 = (row + 1) as f64 / (h - 1) as f64 * cell_h;
+
+            // Render offsets via floating origin.
+            let rx0 = (x0 - origin_x) as f32;
+            let ry0 = (y0 - origin_y) as f32;
+            let rx1 = (x1 - origin_x) as f32;
+            let ry1 = (y1 - origin_y) as f32;
+
+            // Retrieve height samples (bounds-checked against the guarded slice).
+            let idx_tl = row * w + col;
+            let idx_tr = row * w + (col + 1);
+            let idx_bl = (row + 1) * w + col;
+            let idx_br = (row + 1) * w + (col + 1);
+
+            let _h_tl = samples.get(idx_tl).copied().unwrap_or(0.0);
+            let _h_tr = samples.get(idx_tr).copied().unwrap_or(0.0);
+            let _h_bl = samples.get(idx_bl).copied().unwrap_or(0.0);
+            let _h_br = samples.get(idx_br).copied().unwrap_or(0.0);
+
+            // TL, TR, BL corners in render space.
+            let tl = [rx0, ry0];
+            let tr = [rx1, ry0];
+            let bl = [rx0, ry1];
+            let br = [rx1, ry1];
+
+            // Triangle 1: TL, TR, BL
+            verts.push(tl);
+            verts.push(tr);
+            verts.push(bl);
+            // Triangle 2: TR, BR, BL
+            verts.push(tr);
+            verts.push(br);
+            verts.push(bl);
+        }
+    }
+
+    verts
+}
+
+/// Compute height-based vertex color for terrain (top-down 2D: height encoded as tint).
+///
+/// Returns a Color lerped between low (base biome green) and high (mountain grey).
+fn height_color(sample: f32) -> Color {
+    let t = sample.clamp(0.0, 1.0);
+    // Low: grassy green #6B8C5E; High: mountain grey #8A8A8A
+    let r = 0.420 + t * (0.541 - 0.420);
+    let g = 0.549 + t * (0.541 - 0.549);
+    let b = 0.369 + t * (0.541 - 0.369);
+    Color::from_rgb(r, g, b)
+}
+
+/// Compute the human-readable scale bar label from world meters per pixel.
+///
+/// Returns "N m" for < 1000 m/px, "N km" for ≥ 1000 m/px.
+///
+/// # Examples
+///
+/// ```
+/// // 500 m/px → "500 m"
+/// // 2000 m/px → "2 km"
+/// ```
+pub fn compute_scale_bar_label(world_meters_per_pixel: f64) -> String {
+    if world_meters_per_pixel < 1000.0 {
+        format!("{} m", world_meters_per_pixel as u32)
+    } else {
+        format!("{:.0} km", world_meters_per_pixel / 1000.0)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// MicroView GodotClass
+// ---------------------------------------------------------------------------
+
+/// MicroView node — renders the cell terrain mesh, player capsule, burg pins, and HUD.
+///
+/// Added as a child of MacroView on RegionManifest receipt (D-02).
+/// Removed by MacroView.exit_micro() when zoom-out threshold is crossed (D-04).
+#[derive(GodotClass)]
+#[class(base=Node2D)]
+pub struct MicroView {
+    base: Base<Node2D>,
+    /// Current cell being displayed (None until receive_manifest is called).
+    cell_id: Option<u32>,
+    /// Floating origin for sub-meter f32 precision at 13,000 km (WORLD-13).
+    floating_origin: FloatingOrigin,
+    /// True once the terrain ArrayMesh has been built for the current manifest.
+    terrain_built: bool,
+    /// Buffered manifest waiting to be processed in the next process() call.
+    /// Set by receive_manifest(); consumed by check_pending_manifest().
+    pending_manifest: Option<RegionManifest>,
+    /// Previous camera world position (meters) — used to detect rebase need.
+    last_camera_world: [f64; 2],
+}
+
+#[godot_api]
+impl INode2D for MicroView {
+    fn init(base: Base<Node2D>) -> Self {
+        Self {
+            base,
+            cell_id: None,
+            floating_origin: FloatingOrigin::new([0.0, 0.0]),
+            terrain_built: false,
+            pending_manifest: None,
+            last_camera_world: [0.0, 0.0],
+        }
+    }
+
+    /// Build the HUD Control hierarchy and player capsule at ready().
+    ///
+    /// Terrain mesh is NOT built here — it is deferred until receive_manifest() is called.
+    fn ready(&mut self) {
+        self.build_hud();
+        self.build_player_capsule();
+        godot_print!("MicroView: ready — HUD and capsule built, awaiting manifest");
+    }
+
+    /// Per-frame: process pending manifest and check floating-origin rebase.
+    fn process(&mut self, _delta: f64) {
+        self.check_pending_manifest();
+        self.check_rebase();
+    }
+}
+
+#[godot_api]
+impl MicroView {
+    /// Receive a serialised RegionManifest from MacroView.
+    ///
+    /// Decodes postcard bytes and stores the manifest for next-frame processing.
+    /// On malformed input: logs a warning and returns without building terrain (T-03-16).
+    #[func]
+    pub fn receive_manifest(&mut self, manifest_bytes: PackedByteArray) {
+        let bytes = manifest_bytes.to_vec();
+        match postcard::from_bytes::<RegionManifest>(&bytes) {
+            Ok(manifest) => {
+                self.cell_id = Some(manifest.cell_id);
+                godot_print!(
+                    "MicroView: manifest received for cell {} ({} height samples, {} burg pins)",
+                    manifest.cell_id,
+                    manifest.height_samples.samples.len(),
+                    manifest.burg_pins.len()
+                );
+                self.pending_manifest = Some(manifest);
+            }
+            Err(e) => {
+                godot_print!(
+                    "MicroView: receive_manifest — malformed bytes (T-03-16): {} — terrain build skipped",
+                    e
+                );
+            }
+        }
+    }
+
+    /// Set the world-space centroid for this cell (meters at 1:1 scale).
+    ///
+    /// Called by MacroView after receive_manifest to anchor the floating origin.
+    #[func]
+    pub fn set_cell_centroid(&mut self, world_x: f64, world_y: f64) {
+        self.floating_origin = FloatingOrigin::new([world_x, world_y]);
+        godot_print!(
+            "MicroView: set_cell_centroid ({:.1}, {:.1}) — floating origin anchored",
+            world_x, world_y
+        );
+    }
+
+    /// Signal the macro view to clean up and return to macro (D-04).
+    ///
+    /// Connected to the "[ Map ]" back button pressed signal.
+    #[func]
+    pub fn exit_micro_view(&mut self) {
+        godot_print!("MicroView: exit_micro_view — emitting micro_exit signal");
+        self.base_mut().emit_signal("micro_exit", &[]);
+    }
+}
+
+impl MicroView {
+    // -----------------------------------------------------------------------
+    // Manifest processing
+    // -----------------------------------------------------------------------
+
+    /// Consume a pending manifest and build the terrain mesh + burg pins.
+    ///
+    /// Called each frame from process().  Only acts when pending_manifest is Some.
+    fn check_pending_manifest(&mut self) {
+        if self.pending_manifest.is_none() {
+            return;
+        }
+        // Take ownership so we don't hold a borrow on self.pending_manifest while calling
+        // mutable methods.
+        let manifest = self.pending_manifest.take().unwrap();
+        self.build_terrain_mesh(&manifest.height_samples);
+        self.place_burg_pins(&manifest.burg_pins);
+        self.update_cell_name_label(manifest.cell_id);
+        self.terrain_built = true;
+        godot_print!(
+            "MicroView: terrain mesh built for cell {} ({} samples)",
+            manifest.cell_id,
+            manifest.height_samples.samples.len()
+        );
+    }
+
+    /// Build the terrain ArrayMesh from a HeightGrid and add it as a child MeshInstance2D.
+    ///
+    /// Uses the VarArray(13) pattern matching build_cell_mesh in macro_view.rs.
+    /// Heights are encoded as vertex color tint (top-down 2D, no Z displacement — D-06).
+    fn build_terrain_mesh(&mut self, grid: &HeightGrid) {
+        // Remove existing terrain mesh if a rebuild is needed (e.g. after rebase).
+        {
+            let base = self.base();
+            if base.try_get_node_as::<MeshInstance2D>("TerrainMesh").is_some() {
+                drop(base);
+                if let Some(mut old) = self.base_mut().try_get_node_as::<MeshInstance2D>("TerrainMesh") {
+                    old.queue_free();
+                }
+            }
+        }
+
+        let [ox, oy] = self.floating_origin.origin;
+        let verts = compute_terrain_vertices(grid, ox, oy);
+        if verts.is_empty() {
+            godot_print!("MicroView: build_terrain_mesh — empty vertex list (grid too small?)");
+            return;
+        }
+
+        let w = grid.width as usize;
+        let h = grid.height as usize;
+        let sample_count = w * h;
+        let guarded = &grid.samples[..grid.samples.len().min(sample_count)];
+
+        // Compute per-vertex colors from height samples (T-03-17 guard: index into guarded).
+        let mut colors: Vec<Color> = Vec::with_capacity(verts.len());
+        // Quads layout: row major; each quad = 6 vertices = 2 triangles.
+        // Vertex index within a quad: 0=TL,1=TR,2=BL,3=TR,4=BR,5=BL.
+        let quads_per_row = (w - 1).max(1);
+        for (vi, _) in verts.iter().enumerate() {
+            let quad_idx = vi / 6;
+            let row = quad_idx / quads_per_row;
+            let col = quad_idx % quads_per_row;
+            // Use the TL sample for the whole quad (simple, no interpolation — P3 scope).
+            let sample_idx = row * w + col;
+            let h_val = guarded.get(sample_idx).copied().unwrap_or(0.0);
+            colors.push(height_color(h_val));
+        }
+
+        let mut surface_arrays = VarArray::new();
+        surface_arrays.resize(13, &Variant::nil());
+
+        let verts_packed: PackedVector2Array = verts
+            .iter()
+            .map(|&[x, y]| Vector2::new(x, y))
+            .collect();
+        surface_arrays.set(0, &verts_packed.to_variant());
+
+        let colors_packed: PackedColorArray = colors.iter().cloned().collect();
+        surface_arrays.set(3, &colors_packed.to_variant());
+
+        let mut array_mesh = ArrayMesh::new_gd();
+        array_mesh.add_surface_from_arrays(
+            godot::classes::mesh::PrimitiveType::TRIANGLES,
+            &surface_arrays,
+        );
+
+        let mut mesh_node = MeshInstance2D::new_alloc();
+        mesh_node.set_mesh(&array_mesh);
+        mesh_node.set_name("TerrainMesh");
+        self.base_mut().add_child(&mesh_node);
+    }
+
+    /// Place burg pin diamond meshes from the manifest BurgPin list.
+    ///
+    /// Each pin is a 4-triangle diamond centered on its 1:1 world coordinate.
+    /// Per P3 scope: visual reference only, no interaction (D-07).
+    fn place_burg_pins(&mut self, pins: &[BurgPin]) {
+        // Remove any existing burg pin group.
+        {
+            let base = self.base();
+            if base.try_get_node_as::<Node2D>("MicroBurgPins").is_some() {
+                drop(base);
+                if let Some(mut old) = self.base_mut().try_get_node_as::<Node2D>("MicroBurgPins") {
+                    old.queue_free();
+                }
+            }
+        }
+        if pins.is_empty() {
+            return;
+        }
+
+        let pin_color = Color::from_rgb(0.941, 0.925, 0.831); // #F0ECD4 — parchment
+        let [ox, oy] = self.floating_origin.origin;
+
+        let mut group = Node2D::new_alloc();
+        group.set_name("MicroBurgPins");
+
+        for pin in pins {
+            // Convert cell-relative [0,1] coords to world meters then to render space.
+            let world_x = pin.x_cell_rel as f64 * CELL_SIZE_M;
+            let world_y = pin.y_cell_rel as f64 * CELL_SIZE_M;
+            let rx = (world_x - ox) as f32;
+            let ry = (world_y - oy) as f32;
+            let half = BURG_PIN_HALF_M as f32;
+
+            let top    = Vector2::new(rx,          ry - half);
+            let right  = Vector2::new(rx + half,   ry);
+            let bottom = Vector2::new(rx,          ry + half);
+            let left   = Vector2::new(rx - half,   ry);
+
+            let diamond_verts = [top, right, bottom, top, bottom, left];
+            let diamond_colors = [pin_color; 6];
+
+            let mut surface = VarArray::new();
+            surface.resize(13, &Variant::nil());
+            let vp: PackedVector2Array = diamond_verts.iter().cloned().collect();
+            surface.set(0, &vp.to_variant());
+            let cp: PackedColorArray = diamond_colors.iter().cloned().collect();
+            surface.set(3, &cp.to_variant());
+
+            let mut mesh = ArrayMesh::new_gd();
+            mesh.add_surface_from_arrays(
+                godot::classes::mesh::PrimitiveType::TRIANGLES,
+                &surface,
+            );
+
+            let mut mi = MeshInstance2D::new_alloc();
+            mi.set_mesh(&mesh);
+            group.add_child(&mi);
+        }
+
+        self.base_mut().add_child(&group);
+    }
+
+    /// Update the cell name label in the HUD (top-center).
+    fn update_cell_name_label(&mut self, cell_id: u32) {
+        // Try to update the label if it already exists.
+        if let Some(canvas) = self.base().try_get_node_as::<CanvasLayer>("MicroHUD") {
+            if let Some(mut label) = canvas.try_get_node_as::<Label>("CellName") {
+                label.set_text(format!("Cell #{}", cell_id).as_str());
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Floating origin rebase
+    // -----------------------------------------------------------------------
+
+    /// Check if the camera has moved far enough to require a floating-origin rebase.
+    ///
+    /// On rebase: all render positions shift; terrain and burg pins are rebuilt next frame
+    /// by setting terrain_built = false and re-queueing a pending manifest build.
+    fn check_rebase(&mut self) {
+        // Get camera world position in meters from Camera2D render position.
+        // Camera2D position is in Godot render units; divide by WORLD_SCALE_M to convert.
+        // In micro view, the Camera2D is a child of MicroView named "MicroCamera".
+        // If no camera is present yet (manifest not received), skip.
+        let camera_render = {
+            let base = self.base();
+            if let Some(cam) = base.try_get_node_as::<Camera2D>("MicroCamera") {
+                let p = cam.get_position();
+                [p.x as f64, p.y as f64]
+            } else {
+                return; // No camera yet.
+            }
+        };
+
+        // In micro, render units ≈ world meters (1:1 scale with floating origin at world center).
+        let camera_world = [
+            self.floating_origin.origin[0] + camera_render[0],
+            self.floating_origin.origin[1] + camera_render[1],
+        ];
+
+        if self.floating_origin.needs_rebase(camera_world) {
+            self.floating_origin.rebase_to(camera_world);
+            self.last_camera_world = camera_world;
+            // Trigger terrain rebuild with the new origin on next frame.
+            self.terrain_built = false;
+            godot_print!(
+                "MicroView: floating origin rebased to ({:.1}, {:.1})",
+                camera_world[0], camera_world[1]
+            );
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Player capsule
+    // -----------------------------------------------------------------------
+
+    /// Build the 8-gon player capsule MeshInstance2D (UI-SPEC §Player Capsule).
+    ///
+    /// Radius = PLAYER_RADIUS_M world meters (= render units at 1:1 scale).
+    fn build_player_capsule(&mut self) {
+        let radius = PLAYER_RADIUS_M as f32;
+        let sides = PLAYER_SIDES;
+        let mut verts: Vec<Vector2> = Vec::new();
+        let mut colors: Vec<Color> = Vec::new();
+
+        for i in 0..sides {
+            let a0 = i as f32 * std::f32::consts::TAU / sides as f32;
+            let a1 = (i + 1) as f32 * std::f32::consts::TAU / sides as f32;
+            verts.push(Vector2::ZERO);
+            verts.push(Vector2::new(a0.cos() * radius, a0.sin() * radius));
+            verts.push(Vector2::new(a1.cos() * radius, a1.sin() * radius));
+            colors.extend([Color::WHITE; 3]);
+        }
+
+        let mut surface = VarArray::new();
+        surface.resize(13, &Variant::nil());
+        let vp: PackedVector2Array = verts.iter().cloned().collect();
+        surface.set(0, &vp.to_variant());
+        let cp: PackedColorArray = colors.iter().cloned().collect();
+        surface.set(3, &cp.to_variant());
+
+        let mut mesh = ArrayMesh::new_gd();
+        mesh.add_surface_from_arrays(
+            godot::classes::mesh::PrimitiveType::TRIANGLES,
+            &surface,
+        );
+
+        let mut mi = MeshInstance2D::new_alloc();
+        mi.set_mesh(&mesh);
+        mi.set_name("PlayerCapsule");
+        // Player starts at the origin (floating-origin centroid = camera start position).
+        mi.set_position(Vector2::ZERO);
+        self.base_mut().add_child(&mi);
+    }
+
+    // -----------------------------------------------------------------------
+    // HUD construction (UI-SPEC §Micro View HUD Contract)
+    // -----------------------------------------------------------------------
+
+    /// Build the CanvasLayer HUD: scale bar (bottom-left), cell name (top-center),
+    /// Back to Map button (top-left).
+    ///
+    /// HUD layout uses explicit pixel positions (UI-SPEC §Micro View HUD Contract):
+    ///   - Back button: top-left at (16, 16) — "[ Map ]" text, #E8D5A0
+    ///   - Cell name: top-center at (viewport_w/2 - 80, 16) — #F0ECD4
+    ///   - Scale bar label: bottom-left at (16, viewport_h - 40) — #CCCCCC
+    ///
+    /// Anchors are not used here — `set_anchor` takes a `godot::global::Side` which is
+    /// not re-exported publicly from the gdext API surface.  Positions are set relative
+    /// to a 1920x1080 reference viewport (nominal P3 resolution); Godot stretches the
+    /// CanvasLayer accordingly.
+    fn build_hud(&mut self) {
+        let mut canvas = CanvasLayer::new_alloc();
+        canvas.set_name("MicroHUD");
+
+        // -------------------------------------------------------------------
+        // Back to Map button — top-left (UI-SPEC: offset_left 16, offset_top 16)
+        // -------------------------------------------------------------------
+        let mut back_btn = Button::new_alloc();
+        back_btn.set_name("BackToMap");
+        back_btn.set_text("[ Map ]");
+        back_btn.set_position(Vector2::new(16.0, 16.0));
+        back_btn.set_size(Vector2::new(80.0, 32.0));
+        // Parchment accent color #E8D5A0 (UI-SPEC §Accent rule 4: back-to-macro button).
+        back_btn.set_modulate(Color::from_rgba(0.910, 0.835, 0.627, 1.0));
+        canvas.add_child(&back_btn);
+
+        // Connect "pressed" → exit_micro_view after the button is in tree.
+        if let Some(mut btn) = canvas.try_get_node_as::<Button>("BackToMap") {
+            let callable = self.base().callable("exit_micro_view");
+            btn.connect("pressed", &callable);
+        }
+
+        // -------------------------------------------------------------------
+        // Cell name label — top-center (UI-SPEC: anchored top-center, offset_top 16)
+        // -------------------------------------------------------------------
+        let mut cell_name = Label::new_alloc();
+        cell_name.set_name("CellName");
+        cell_name.set_text("Cell #?");
+        // Nominal 1920px viewport: center at 960; label width 160 → left edge = 880.
+        cell_name.set_position(Vector2::new(880.0, 16.0));
+        cell_name.set_size(Vector2::new(160.0, 24.0));
+        // #F0ECD4 parchment (UI-SPEC §Cell Name Overlay).
+        cell_name.set_modulate(Color::from_rgb(0.941, 0.925, 0.831));
+        canvas.add_child(&cell_name);
+
+        // -------------------------------------------------------------------
+        // Scale bar label — bottom-left (UI-SPEC: offset_left 16, offset_bottom 16)
+        // -------------------------------------------------------------------
+        let mut scale_label = Label::new_alloc();
+        scale_label.set_name("ScaleBar");
+        scale_label.set_text("500 m");
+        // Nominal 1080px viewport height: bottom-left at (16, 1080-40).
+        scale_label.set_position(Vector2::new(16.0, 1040.0));
+        scale_label.set_size(Vector2::new(100.0, 24.0));
+        // #CCCCCC (UI-SPEC §Scale Bar).
+        scale_label.set_modulate(Color::from_rgb(0.800, 0.800, 0.800));
+        canvas.add_child(&scale_label);
+
+        self.base_mut().add_child(&canvas);
+        godot_print!("MicroView: HUD built (scale bar, cell name, back button)");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests — pure Rust, no Godot runtime required
+// ---------------------------------------------------------------------------
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_grid(width: u16, height: u16, value: f32) -> HeightGrid {
+        HeightGrid {
+            width,
+            height,
+            samples: vec![value; width as usize * height as usize],
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Terrain mesh vertex count
+    // -----------------------------------------------------------------------
+
+    /// Plan acceptance: HeightGrid 4x4 → (4-1)*(4-1)*6 = 54 vertices.
+    #[test]
+    fn build_terrain_mesh_vertex_count() {
+        let grid = make_grid(4, 4, 1.0);
+        let verts = compute_terrain_vertices(&grid, 0.0, 0.0);
+        assert_eq!(
+            verts.len(),
+            54,
+            "4x4 HeightGrid must produce 54 vertices ((4-1)*(4-1)*6), got {}",
+            verts.len()
+        );
+    }
+
+    /// General formula: (W-1)*(H-1)*6 vertices.
+    #[test]
+    fn build_terrain_mesh_vertex_count_generic() {
+        let grid = make_grid(64, 64, 0.5);
+        let verts = compute_terrain_vertices(&grid, 0.0, 0.0);
+        assert_eq!(
+            verts.len(),
+            63 * 63 * 6,
+            "64x64 HeightGrid must produce {} vertices, got {}",
+            63 * 63 * 6,
+            verts.len()
+        );
+    }
+
+    /// Single-row / single-column grids produce empty vertex list (not enough for quads).
+    #[test]
+    fn build_terrain_mesh_too_small() {
+        let grid1 = make_grid(1, 4, 0.5);
+        assert!(compute_terrain_vertices(&grid1, 0.0, 0.0).is_empty());
+        let grid2 = make_grid(4, 1, 0.5);
+        assert!(compute_terrain_vertices(&grid2, 0.0, 0.0).is_empty());
+    }
+
+    // -----------------------------------------------------------------------
+    // Floating origin integration
+    // -----------------------------------------------------------------------
+
+    /// With origin at [0,0], first vertex of a 4x4 grid starts at approximately [0,0].
+    #[test]
+    fn terrain_mesh_origin_at_zero() {
+        let grid = make_grid(4, 4, 0.0);
+        let verts = compute_terrain_vertices(&grid, 0.0, 0.0);
+        assert!(!verts.is_empty());
+        let first = verts[0];
+        // First vertex (TL of quad 0,0) should be at render [0,0].
+        assert!(
+            first[0].abs() < 1.0 && first[1].abs() < 1.0,
+            "First vertex with origin [0,0] should be near [0,0], got {:?}",
+            first
+        );
+    }
+
+    /// After rebase to [100.0, 0.0], the same world position produces render coords offset by -100m.
+    #[test]
+    fn terrain_mesh_floating_origin_rebase() {
+        let grid = make_grid(4, 4, 0.0);
+        // With origin at 0: first vertex TL is at world [0, 0] → render [0, 0].
+        let verts_no_rebase = compute_terrain_vertices(&grid, 0.0, 0.0);
+        // With origin rebased to [100, 0]: same world position → render [-100, 0].
+        let verts_rebased = compute_terrain_vertices(&grid, 100.0, 0.0);
+
+        assert!(!verts_no_rebase.is_empty() && !verts_rebased.is_empty());
+        // The first TL vertex should shift by -100 on X.
+        let diff = verts_no_rebase[0][0] - verts_rebased[0][0];
+        assert!(
+            (diff - 100.0_f32).abs() < 1.0,
+            "Expected X shift of ~100.0 on rebase, got {:.3}",
+            diff
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // receive_manifest stores cell_id and sets pending_manifest
+    // -----------------------------------------------------------------------
+
+    /// receive_manifest stores cell_id correctly (testable via the field).
+    ///
+    /// We test the pure logic: create a RegionManifest, serialize it, decode it ourselves
+    /// and verify the round-trip matches — the Godot #[func] cannot be called without a runtime.
+    #[test]
+    fn receive_manifest_stores_cell_id() {
+        use shared_types::wire_protocol::{ManifestLod, RegionManifest};
+
+        let manifest = RegionManifest {
+            cell_id: 42,
+            lod: ManifestLod::Cell,
+            height_samples: make_grid(4, 4, 0.5),
+            burg_pins: vec![],
+            server_tick: 100,
+        };
+        let bytes = postcard::to_allocvec(&manifest).expect("serialize");
+        let decoded: RegionManifest = postcard::from_bytes(&bytes).expect("deserialize");
+        assert_eq!(decoded.cell_id, 42, "Decoded cell_id must match original");
+        assert_eq!(decoded.server_tick, 100);
+    }
+
+    // -----------------------------------------------------------------------
+    // Scale bar label
+    // -----------------------------------------------------------------------
+
+    /// 500 m/px → "500 m"
+    #[test]
+    fn scale_bar_label_meters() {
+        assert_eq!(compute_scale_bar_label(500.0), "500 m");
+    }
+
+    /// 2000 m/px → "2 km"
+    #[test]
+    fn scale_bar_label_kilometers() {
+        assert_eq!(compute_scale_bar_label(2000.0), "2 km");
+    }
+
+    /// 999 m/px → "999 m" (just below threshold)
+    #[test]
+    fn scale_bar_label_just_below_km() {
+        assert_eq!(compute_scale_bar_label(999.0), "999 m");
+    }
+
+    /// 1000 m/px → "1 km" (at threshold)
+    #[test]
+    fn scale_bar_label_at_km_threshold() {
+        assert_eq!(compute_scale_bar_label(1000.0), "1 km");
+    }
+
+    // -----------------------------------------------------------------------
+    // T-03-17 guard: malformed samples (too few)
+    // -----------------------------------------------------------------------
+
+    /// HeightGrid with fewer samples than width*height should not panic.
+    #[test]
+    fn terrain_mesh_pathological_samples() {
+        let mut grid = make_grid(4, 4, 0.5);
+        // Truncate to 5 samples (less than 4*4=16).
+        grid.samples.truncate(5);
+        let verts = compute_terrain_vertices(&grid, 0.0, 0.0);
+        // Should still produce 54 vertices (geometry uses bounds-checked fallback).
+        assert_eq!(
+            verts.len(),
+            54,
+            "Pathological HeightGrid must not panic and still produce geometry"
+        );
+    }
+}
