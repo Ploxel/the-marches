@@ -35,6 +35,7 @@ use shared_types::entity_id::EntityCounter;
 use shared_types::wire_protocol::ActionFrame;
 
 use server_sim::import::azgaar_json::parse_full_json;
+use server_sim::import::cellinfo_export::export_cellinfo_and_names;
 use server_sim::import::cells_export::{export_burgs_bin, export_cells_bin};
 use server_sim::import::geojson::{parse_cells_geojson, parse_rivers_geojson, parse_routes_geojson};
 use server_sim::import::heightmap::HeightmapGrid;
@@ -372,6 +373,21 @@ async fn main() {
     match export_burgs_bin(&parsed_world.burgs, &burgs_bin_path) {
         Ok(()) => tracing::info!(path = %burgs_bin_path.display(), "burgs.bin exported"),
         Err(e) => tracing::warn!(error = %e, "burgs.bin export failed — client will show pins on all cells"),
+    }
+
+    // --- cellinfo.bin + names.bin (03-UI cell inspector panel) ---
+    // Export per-cell data (biome, height, temp, precip, river, road, burg, pop,
+    // culture, state, religion, province, area) and id→name lookup tables so the
+    // Godot client can display a full cell inspector panel.
+    // Non-fatal: parse the Full JSON a second time (minimal schema) so we don't
+    // mutate the main ParsedWorld; failure logs a warning and the server continues.
+    tracing::info!("Exporting cellinfo.bin + names.bin for client cell inspector...");
+    match export_cellinfo_and_names(&parsed_world, bin_dir) {
+        Ok(()) => {} // logged inside export_cellinfo_and_names
+        Err(e) => tracing::warn!(
+            error = %e,
+            "cellinfo.bin / names.bin export failed — client inspector panel will show no data"
+        ),
     }
 
     // Step 5: Run tick loop for 10,000 ticks (SC-3 determinism gate).

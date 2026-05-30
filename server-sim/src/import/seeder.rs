@@ -352,6 +352,10 @@ mod tests {
                 river_id: 0,
                 has_river: false,
                 neighbor_cell_ids: vec![],
+                grid_index: i,
+                area: 100,
+                has_route: false,
+                pop_raw: 0.0,
             })
             .collect();
 
@@ -434,6 +438,10 @@ mod tests {
                 d: "peolst".to_string(),
                 b: "Aachen,Aalen,Arnsberg,Augsburg,Bautzen,Bergen,Berlin".to_string(),
             }],
+            religions: vec![],
+            provinces: vec![],
+            grid_temp: vec![],
+            grid_prec: vec![],
         }
     }
 

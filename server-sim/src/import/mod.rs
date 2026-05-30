@@ -18,6 +18,7 @@
 //! faction borders from ECS cell ownership relationships only.
 
 pub mod azgaar_json;
+pub mod cellinfo_export;
 pub mod cells_export;
 pub mod geojson;
 pub mod heightmap;

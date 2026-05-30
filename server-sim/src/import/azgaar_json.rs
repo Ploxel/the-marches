@@ -32,7 +32,33 @@ struct AzgaarExport {
     pack: Pack,
     #[serde(rename = "nameBases")]
     name_bases: Vec<NameBase>,
-    // Other top-level keys (grid, biomesData, notes, etc.) are ignored.
+    // Parse the grid section for per-cell temp/prec (used by cellinfo_export).
+    #[serde(default)]
+    grid: Option<RawGrid>,
+}
+
+/// Azgaar grid section — contains an array of grid cell objects.
+#[derive(Debug, Deserialize, Default)]
+struct RawGrid {
+    /// Grid cells: each element is one grid cell with per-cell properties.
+    /// Indexed by pack.cells[i].g (the grid cell index for each Voronoi cell).
+    #[serde(default)]
+    cells: Vec<RawGridCell>,
+}
+
+/// A single Azgaar grid cell — contains temp, prec, and other per-cell properties.
+#[derive(Debug, Deserialize)]
+struct RawGridCell {
+    /// Grid cell index (position in the array).
+    #[serde(default)]
+    i: u32,
+    /// Temperature in °C (integer).
+    #[serde(default)]
+    temp: i32,
+    /// Precipitation.
+    #[serde(default)]
+    prec: i32,
+    // Other fields (v, c, b, f, h, t) are ignored.
 }
 
 #[derive(Debug, Deserialize)]
@@ -72,6 +98,12 @@ struct Pack {
     cultures: Vec<RawCulture>,
     rivers: Vec<RawRiver>,
     routes: Vec<RawRoute>,
+    /// religions[0] is an object (i=0, "No religion") — use serde_json::Value.
+    #[serde(default)]
+    religions: Vec<serde_json::Value>,
+    /// provinces[0] is the sentinel integer 0 — use serde_json::Value.
+    #[serde(default)]
+    provinces: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +131,18 @@ struct RawCell {
     pop: f64,      // raw float; multiply by populationRate for actual count
     #[serde(default)]
     r: u32,        // river ID (0 = none)
+    /// Grid cell index — used to look up temp/prec from grid.cells[g].
+    #[serde(default)]
+    g: u32,
+    /// Cell area in Azgaar map units.
+    #[serde(default)]
+    area: u32,
+    /// Routes passing through this cell: { "neighborCellId": routeId } object.
+    /// Non-empty ⟹ cell has at least one road/trail/sea-route.
+    /// Serialized as serde_json::Value because Azgaar versions differ in whether
+    /// this key exists at all (absent ⟹ Null ⟹ has_route=false).
+    #[serde(default)]
+    routes: serde_json::Value,
 }
 
 /// Azgaar serializes a burg's `capital` flag inconsistently as either a JSON boolean
@@ -214,8 +258,11 @@ struct RawRoute {
     i: u32,
     #[serde(default)]
     group: String,
+    /// In Azgaar 1.122.x: an array of [x, y, cell_id] triples.
+    /// In some export versions: a space-separated string or absent.
+    /// Use serde_json::Value to accept both formats gracefully.
     #[serde(default)]
-    points: Vec<serde_json::Value>, // [x, y, cell_id] arrays — variable format
+    points: serde_json::Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -259,6 +306,14 @@ pub struct NormalizedCell {
     pub river_id: u32,
     pub has_river: bool,
     pub neighbor_cell_ids: Vec<u32>,
+    /// Grid cell index (pack.cells[i].g) — used to look up temp/prec.
+    pub grid_index: u32,
+    /// Cell area in Azgaar map units.
+    pub area: u32,
+    /// True if pack.cells[i].routes is a non-empty object (cell has road/trail/sea-route).
+    pub has_route: bool,
+    /// Raw population float (pack.cells[i].pop, NOT multiplied by populationRate).
+    pub pop_raw: f32,
 }
 
 /// A parsed burg with population already converted to u32 (multiplied by populationRate).
@@ -353,6 +408,15 @@ pub struct ParsedWorld {
     pub trade_routes: Vec<ParsedRoute>,
     pub military_groups: Vec<ParsedMilitaryGroup>,
     pub name_bases: Vec<NameBase>,
+    /// (religion_id, religion_name) pairs from pack.religions (excludes sentinel id=0).
+    pub religions: Vec<(u16, String)>,
+    /// (province_id, province_name) pairs from pack.provinces (excludes sentinel id=0).
+    pub provinces: Vec<(u16, String)>,
+    /// Grid temperatures indexed by grid cell index (grid.cells.temp).
+    /// Used with NormalizedCell.grid_index to look up per-cell temperature.
+    pub grid_temp: Vec<i16>,
+    /// Grid precipitation indexed by grid cell index (grid.cells.prec).
+    pub grid_prec: Vec<u16>,
 }
 
 // ---------------------------------------------------------------------------
@@ -432,6 +496,10 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
         .map(|c| {
             let x_rel = if c.p.len() >= 2 { c.p[0] / gw } else { 0.0 };
             let y_rel = if c.p.len() >= 2 { c.p[1] / gh } else { 0.0 };
+            let has_route = match &c.routes {
+                serde_json::Value::Object(map) => !map.is_empty(),
+                _ => false,
+            };
             NormalizedCell {
                 cell_index: c.i,
                 x_rel,
@@ -446,6 +514,10 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
                 river_id: c.r,
                 has_river: c.r > 0,
                 neighbor_cell_ids: c.c,
+                grid_index: c.g,
+                area: c.area,
+                has_route,
+                pop_raw: c.pop as f32,
             }
         })
         .collect();
@@ -519,22 +591,30 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
         .routes
         .into_iter()
         .map(|r| {
-            // Extract cell_path from points: each point is [x, y, cell_id] or similar.
-            // Azgaar routes.points is [[x,y,cell_id],...] where cell_id is third element.
-            let cell_path: Vec<u32> = r
-                .points
-                .iter()
-                .filter_map(|pt| {
-                    if let serde_json::Value::Array(arr) = pt {
-                        // Third element is cell_id if it exists.
-                        arr.get(2)
-                            .and_then(|v| v.as_f64())
-                            .map(|f| f as u32)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
+            // Extract cell_path from points.
+            //
+            // Azgaar 1.122.x formats:
+            //   - Array of [x, y, cell_id] triples: cell_id is third element.
+            //   - Space-separated string "x,y cell_id ..." (newer exports).
+            //
+            // For the array format, the third element is cell_id.
+            // For the string format, we cannot reliably extract cell_ids without
+            // knowing the exact encoding; fall back to empty cell_path.
+            let cell_path: Vec<u32> = match &r.points {
+                serde_json::Value::Array(pts) => pts
+                    .iter()
+                    .filter_map(|pt| {
+                        if let serde_json::Value::Array(arr) = pt {
+                            arr.get(2)
+                                .and_then(|v| v.as_f64())
+                                .map(|f| f as u32)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect(),
+                _ => Vec::new(), // String or null format — cannot extract cell ids
+            };
 
             // Resolve from_burg and to_burg from first/last cell in path.
             let from_burg = cell_path
@@ -582,6 +662,56 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
 
     let _ = state_culture; // used indirectly via garrison naming in seeder
 
+    // --- Parse religions (pack.religions) ---
+    let religions: Vec<(u16, String)> = export
+        .pack
+        .religions
+        .iter()
+        .filter_map(|v| {
+            let id = v.get("i").and_then(|i| i.as_u64()).unwrap_or(0);
+            if id == 0 { return None; }
+            let name = v.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
+            if name.is_empty() { return None; }
+            Some((id.min(u16::MAX as u64) as u16, name))
+        })
+        .collect();
+
+    // --- Parse provinces (pack.provinces) ---
+    let provinces: Vec<(u16, String)> = export
+        .pack
+        .provinces
+        .iter()
+        .filter_map(|v| {
+            let id = v.get("i").and_then(|i| i.as_u64()).unwrap_or(0);
+            if id == 0 { return None; }
+            let name = v.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
+            if name.is_empty() { return None; }
+            Some((id.min(u16::MAX as u64) as u16, name))
+        })
+        .collect();
+
+    // --- Parse grid temp/prec arrays ---
+    //
+    // grid.cells is an array of grid cell objects; each has a temp and prec field.
+    // We build lookup arrays indexed by grid cell index (i) for O(1) lookup via
+    // pack.cells[j].g (the Voronoi cell's grid cell index).
+    let (grid_temp, grid_prec) = if let Some(grid) = export.grid {
+        // Find the maximum grid cell index to size the lookup arrays.
+        let max_gi = grid.cells.iter().map(|c| c.i as usize).max().unwrap_or(0);
+        let mut temp_arr: Vec<i16> = vec![0i16; max_gi + 1];
+        let mut prec_arr: Vec<u16> = vec![0u16; max_gi + 1];
+        for gc in &grid.cells {
+            let idx = gc.i as usize;
+            if idx < temp_arr.len() {
+                temp_arr[idx] = gc.temp.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+                prec_arr[idx] = gc.prec.clamp(0, u16::MAX as i32) as u16;
+            }
+        }
+        (temp_arr, prec_arr)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+
     tracing::info!(
         version = %export.info.version,
         seed = %export.info.seed,
@@ -592,6 +722,9 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
         rivers = rivers.len(),
         trade_routes = trade_routes.len(),
         military_groups = military_groups.len(),
+        religions = religions.len(),
+        provinces = provinces.len(),
+        grid_temp_count = grid_temp.len(),
         "Azgaar JSON parsed successfully"
     );
 
@@ -607,6 +740,10 @@ pub fn parse_full_json(path: &Path) -> anyhow::Result<ParsedWorld> {
         trade_routes,
         military_groups,
         name_bases: export.name_bases,
+        religions,
+        provinces,
+        grid_temp,
+        grid_prec,
     })
 }
 
