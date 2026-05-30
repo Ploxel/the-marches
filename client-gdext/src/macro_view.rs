@@ -24,8 +24,9 @@ use std::collections::HashMap;
 use crate::prefetcher::CameraPrefetcher;
 
 use godot::classes::{
-    ArrayMesh, Camera2D, CanvasLayer, INode2D, InputEvent, InputEventKey, InputEventMouseButton,
-    InputEventMouseMotion, Label, Line2D, MeshInstance2D, MultiMesh, MultiMeshInstance2D, Node2D,
+    ArrayMesh, Camera2D, CanvasLayer, ColorRect, Control, INode2D, InputEvent, InputEventKey,
+    InputEventMouseButton, InputEventMouseMotion, Label, Line2D, MeshInstance2D, MultiMesh,
+    MultiMeshInstance2D, Node2D,
 };
 use godot::global::{godot_print, Key, MouseButton};
 use godot::prelude::*;
@@ -119,6 +120,34 @@ struct CellExport {
     pub centroid_y: f32,
     pub biome_id: u8,
     pub polygon_vertices: Vec<[f32; 2]>,
+}
+
+/// Mirror of server-sim CellInfo — identical postcard wire format (cellinfo.bin).
+#[derive(Clone, serde::Deserialize)]
+struct CellInfoExport {
+    pub cell_id: u32,
+    pub biome_id: u8,
+    pub height: u8,
+    pub temp: i16,
+    pub prec: u16,
+    pub river_id: u16,
+    pub has_route: bool,
+    pub burg_id: u16,
+    pub pop: f32,
+    pub culture_id: u16,
+    pub state_id: u16,
+    pub religion_id: u16,
+    pub province_id: u16,
+    pub area: u32,
+}
+
+/// Mirror of server-sim NameTables — identical postcard wire format (names.bin).
+#[derive(serde::Deserialize, Default)]
+struct NameTablesExport {
+    pub states: Vec<(u16, String)>,
+    pub cultures: Vec<(u16, String)>,
+    pub religions: Vec<(u16, String)>,
+    pub provinces: Vec<(u16, String)>,
 }
 
 /// World-space scale factor: Azgaar normalized [0,1] → Godot pixels.
@@ -257,6 +286,21 @@ pub struct MacroView {
     prefetcher: Option<CameraPrefetcher>,
     /// True once the zoom/LOD debug HUD CanvasLayer has been built (BUG-3).
     hud_built: bool,
+
+    // -------------------------------------------------------------------------
+    // Cell-info inspector panel (03-UI CELL-INFO)
+    // -------------------------------------------------------------------------
+
+    /// Per-cell inspector data from cellinfo.bin: cell_id → CellInfoExport.
+    cellinfo_lookup: HashMap<u32, CellInfoExport>,
+    /// Id→name tables from names.bin (states, cultures, religions, provinces).
+    name_tables: NameTablesExport,
+    /// Burg id → burg name from burgs.bin (reused BurgExport.name).
+    burg_name_lookup: HashMap<u16, String>,
+    /// True once the cell-info CanvasLayer + Label panel have been built.
+    cell_info_panel_built: bool,
+    /// True once the crosshair CanvasLayer has been built.
+    crosshair_built: bool,
 }
 
 #[godot_api]
@@ -291,6 +335,11 @@ impl INode2D for MacroView {
             action_tick: 0,
             prefetcher: None,
             hud_built: false,
+            cellinfo_lookup: HashMap::new(),
+            name_tables: NameTablesExport::default(),
+            burg_name_lookup: HashMap::new(),
+            cell_info_panel_built: false,
+            crosshair_built: false,
         }
     }
 
@@ -314,6 +363,10 @@ impl INode2D for MacroView {
         self.init_token_multimesh();
         self.init_camera();
         self.build_zoom_hud();
+        // Load cell inspector data and build UI panel + crosshair.
+        self.load_cellinfo_data();
+        self.build_cell_info_panel();
+        self.build_crosshair();
         // Initialize LOD visibility for starting World tier.
         self.update_lod_visibility(LodTier::World);
     }
@@ -324,6 +377,7 @@ impl INode2D for MacroView {
         self.check_zoom_transition();
         self.tick_prefetcher(delta);
         self.update_zoom_hud();
+        self.update_cell_info_panel();
     }
 
     fn unhandled_input(&mut self, event: Gd<InputEvent>) {
@@ -1506,6 +1560,245 @@ impl MacroView {
         self.base_mut().add_child(&group);
         self.border_lines_built = true;
         godot_print!("MacroView: BorderLines node created (P3 placeholder; full ownership-border rendering is P4)");
+    }
+
+    // -------------------------------------------------------------------------
+    // Cell-info inspector panel + crosshair (03-UI CELL-INFO)
+    // -------------------------------------------------------------------------
+
+    /// Load cellinfo.bin, names.bin, and build the burg_name_lookup from burgs.bin.
+    ///
+    /// Non-fatal: missing files log a warning and leave lookups empty;
+    /// the inspector panel will show "no data" instead.
+    fn load_cellinfo_data(&mut self) {
+        // --- cellinfo.bin ---
+        if let Some(bytes) = self.load_overlay_bin("cellinfo.bin") {
+            match postcard::from_bytes::<Vec<CellInfoExport>>(&bytes) {
+                Ok(cells) => {
+                    for c in cells {
+                        self.cellinfo_lookup.insert(c.cell_id, c);
+                    }
+                    godot_print!(
+                        "MacroView: cellinfo.bin loaded ({} entries)",
+                        self.cellinfo_lookup.len()
+                    );
+                }
+                Err(e) => godot_print!("MacroView: cellinfo.bin decode failed: {}", e),
+            }
+        } else {
+            godot_print!("MacroView: cellinfo.bin not found — cell inspector will show no data");
+        }
+
+        // --- names.bin ---
+        if let Some(bytes) = self.load_overlay_bin("names.bin") {
+            match postcard::from_bytes::<NameTablesExport>(&bytes) {
+                Ok(tables) => {
+                    self.name_tables = tables;
+                    godot_print!(
+                        "MacroView: names.bin loaded (states={} cultures={} religions={} provinces={})",
+                        self.name_tables.states.len(),
+                        self.name_tables.cultures.len(),
+                        self.name_tables.religions.len(),
+                        self.name_tables.provinces.len(),
+                    );
+                }
+                Err(e) => godot_print!("MacroView: names.bin decode failed: {}", e),
+            }
+        } else {
+            godot_print!("MacroView: names.bin not found — names will show ids");
+        }
+
+        // --- burg name lookup from burgs.bin (already loaded elsewhere, reuse) ---
+        // Re-load burgs.bin here to build burg_id → name map for the panel.
+        if let Some(bytes) = self.load_overlay_bin("burgs.bin") {
+            if let Ok(burgs) = postcard::from_bytes::<Vec<BurgExport>>(&bytes) {
+                for b in &burgs {
+                    self.burg_name_lookup.insert(b.burg_id as u16, b.name.clone());
+                }
+                godot_print!("MacroView: burg name lookup built ({} entries)", burgs.len());
+            }
+        }
+    }
+
+    /// Build the CELL-INFO inspector panel: a CanvasLayer with a Label showing
+    /// full cell data for the cell under the camera center.
+    ///
+    /// Uses a dark background ColorRect and a monospace-ish Label.
+    /// Placed in the top-right corner of the viewport so it doesn't overlap
+    /// the existing zoom/LOD HUD at top-left.
+    fn build_cell_info_panel(&mut self) {
+        if self.cell_info_panel_built {
+            return;
+        }
+
+        // CanvasLayer at layer 126 (below ZoomHud at 127, above world).
+        let mut canvas = CanvasLayer::new_alloc();
+        canvas.set_name("CellInfoHud");
+        canvas.set_layer(126);
+
+        // Dark background rect.
+        let mut bg = ColorRect::new_alloc();
+        bg.set_name("CellInfoBg");
+        // Top-right corner: anchor manually via position + size.
+        // We use a fixed position from the right; Godot viewport is typically 1280×720.
+        // We'll use an arbitrary starting position; the user can reposition.
+        bg.set_position(Vector2::new(780.0, 8.0));
+        bg.set_size(Vector2::new(292.0, 240.0));
+        bg.set_color(Color::from_rgba(0.05, 0.05, 0.05, 0.78));
+
+        // Label on top of bg.
+        let mut label = Label::new_alloc();
+        label.set_name("CellInfoLabel");
+        label.set_position(Vector2::new(784.0, 12.0));
+        label.set_size(Vector2::new(284.0, 232.0));
+        // Make it autowrap so long names don't overflow.
+        label.set_autowrap_mode(godot::classes::text_server::AutowrapMode::WORD_SMART);
+        label.set_text("Cell: --\n(move camera to sample)");
+
+        canvas.add_child(&bg);
+        canvas.add_child(&label);
+        self.base_mut().add_child(&canvas);
+        self.cell_info_panel_built = true;
+        godot_print!("MacroView: CellInfoHud panel built");
+    }
+
+    /// Build a thin crosshair at the exact screen center on a CanvasLayer,
+    /// marking the point whose cell is sampled by the inspector panel.
+    fn build_crosshair(&mut self) {
+        if self.crosshair_built {
+            return;
+        }
+
+        // Layer 125 — below the cell-info panel, above the world.
+        let mut canvas = CanvasLayer::new_alloc();
+        canvas.set_name("CenterCrosshair");
+        canvas.set_layer(125);
+
+        // Two thin Line2D nodes forming a '+' at screen center.
+        // We use a fixed 640×360 center (1280×720 typical viewport half-size).
+        // The crosshair is in viewport space so it's immune to camera movement.
+        let cx = 640.0_f32;
+        let cy = 360.0_f32;
+        let arm = 10.0_f32; // Half-length of each arm in pixels.
+
+        let cross_color = Color::from_rgba(1.0, 1.0, 1.0, 0.55); // Subtle white
+
+        // Horizontal line.
+        let mut h_line = Line2D::new_alloc();
+        h_line.set_default_color(cross_color);
+        h_line.set_width(1.0);
+        let h_pts: PackedVector2Array = vec![
+            Vector2::new(cx - arm, cy),
+            Vector2::new(cx + arm, cy),
+        ]
+        .into_iter()
+        .collect();
+        h_line.set_points(&h_pts);
+
+        // Vertical line.
+        let mut v_line = Line2D::new_alloc();
+        v_line.set_default_color(cross_color);
+        v_line.set_width(1.0);
+        let v_pts: PackedVector2Array = vec![
+            Vector2::new(cx, cy - arm),
+            Vector2::new(cx, cy + arm),
+        ]
+        .into_iter()
+        .collect();
+        v_line.set_points(&v_pts);
+
+        canvas.add_child(&h_line);
+        canvas.add_child(&v_line);
+        self.base_mut().add_child(&canvas);
+        self.crosshair_built = true;
+        godot_print!("MacroView: center crosshair built at ({}, {})", cx, cy);
+    }
+
+    /// Update the cell-info inspector panel each frame with data for the cell
+    /// currently under the camera center.
+    fn update_cell_info_panel(&mut self) {
+        if !self.cell_info_panel_built {
+            return;
+        }
+        if !self.cells_loaded {
+            return; // No centroid_lookup yet.
+        }
+
+        // Get camera world position (same computation as enter_micro_view).
+        let camera_world_pos = {
+            let base = self.base();
+            if let Some(cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
+                cam.get_position()
+            } else {
+                return;
+            }
+        };
+
+        let cell_id = self.nearest_cell(camera_world_pos);
+
+        // Build display text.
+        let text = if let Some(info) = self.cellinfo_lookup.get(&cell_id) {
+            let biome = crate::micro_view::biome_name(info.biome_id);
+            let river = if info.river_id > 0 { "yes" } else { "no" };
+            let road = if info.has_route { "yes" } else { "no" };
+            let burg = if info.burg_id > 0 {
+                self.burg_name_lookup
+                    .get(&info.burg_id)
+                    .map(|n| n.as_str())
+                    .unwrap_or("?")
+                    .to_string()
+            } else {
+                "-".to_string()
+            };
+            let culture = self.name_tables.cultures
+                .iter()
+                .find(|(id, _)| *id == info.culture_id)
+                .map(|(_, n)| n.as_str())
+                .unwrap_or("-");
+            let state = self.name_tables.states
+                .iter()
+                .find(|(id, _)| *id == info.state_id)
+                .map(|(_, n)| n.as_str())
+                .unwrap_or("-");
+            let religion = self.name_tables.religions
+                .iter()
+                .find(|(id, _)| *id == info.religion_id)
+                .map(|(_, n)| n.as_str())
+                .unwrap_or("-");
+            let province = self.name_tables.provinces
+                .iter()
+                .find(|(id, _)| *id == info.province_id)
+                .map(|(_, n)| n.as_str())
+                .unwrap_or("-");
+
+            format!(
+                "Cell #{cell_id}\nBiome: {biome}\nHeight: {h}\nTemp: {t}°\nPrecip: {p}\nRiver: {river}\nRoad: {road}\nBurg: {burg}\nPop: {pop:.1}\nCulture: {culture}\nState: {state}\nReligion: {religion}\nProvince: {province}\nArea: {area}",
+                cell_id = cell_id,
+                biome = biome,
+                h = info.height,
+                t = info.temp,
+                p = info.prec,
+                river = river,
+                road = road,
+                burg = burg,
+                pop = info.pop,
+                culture = culture,
+                state = state,
+                religion = religion,
+                province = province,
+                area = info.area,
+            )
+        } else {
+            format!("Cell #{cell_id}\n(no data)")
+        };
+
+        // Update the label.
+        let mut base = self.base_mut();
+        if let Some(canvas) = base.try_get_node_as::<CanvasLayer>("CellInfoHud") {
+            if let Some(mut label) = canvas.try_get_node_as::<Label>("CellInfoLabel") {
+                label.set_text(&text);
+            }
+        }
     }
 }
 
