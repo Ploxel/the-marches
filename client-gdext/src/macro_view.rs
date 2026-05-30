@@ -24,8 +24,8 @@ use std::collections::HashMap;
 use crate::prefetcher::CameraPrefetcher;
 
 use godot::classes::{
-    ArrayMesh, Camera2D, INode2D, InputEvent, InputEventKey, InputEventMouseButton,
-    InputEventMouseMotion, Line2D, MeshInstance2D, MultiMesh, MultiMeshInstance2D, Node2D,
+    ArrayMesh, Camera2D, CanvasLayer, INode2D, InputEvent, InputEventKey, InputEventMouseButton,
+    InputEventMouseMotion, Label, Line2D, MeshInstance2D, MultiMesh, MultiMeshInstance2D, Node2D,
 };
 use godot::global::{godot_print, Key, MouseButton};
 use godot::prelude::*;
@@ -254,6 +254,8 @@ pub struct MacroView {
     ///
     /// Initialized as None until cells load (centroid_lookup must be populated first).
     prefetcher: Option<CameraPrefetcher>,
+    /// True once the zoom/LOD debug HUD CanvasLayer has been built (BUG-3).
+    hud_built: bool,
 }
 
 #[godot_api]
@@ -287,6 +289,7 @@ impl INode2D for MacroView {
             cached_action_tx: None,
             action_tick: 0,
             prefetcher: None,
+            hud_built: false,
         }
     }
 
@@ -309,6 +312,7 @@ impl INode2D for MacroView {
         self.load_and_build_routes();
         self.init_token_multimesh();
         self.init_camera();
+        self.build_zoom_hud();
         // Initialize LOD visibility for starting World tier.
         self.update_lod_visibility(LodTier::World);
     }
@@ -318,6 +322,7 @@ impl INode2D for MacroView {
         self.keyboard_pan(delta);
         self.check_zoom_transition();
         self.tick_prefetcher(delta);
+        self.update_zoom_hud();
     }
 
     fn unhandled_input(&mut self, event: Gd<InputEvent>) {
@@ -1404,16 +1409,80 @@ impl MacroView {
             let mut mi = MeshInstance2D::new_alloc();
             mi.set_mesh(&mesh);
             group.add_child(&mi);
+            pin_count += 1;
         }
 
         self.base_mut().add_child(&group);
         self.burg_pins_built = true;
-        godot_print!("MacroView: burg pins built ({} pins)", self.centroid_lookup.len());
+        godot_print!(
+            "MacroView: burg pins built from burgs.bin ({} real burgs, {} pins rendered)",
+            burgs.len(),
+            pin_count
+        );
     }
 
     // -------------------------------------------------------------------------
     // Border lines (D-13, Region tier)
     // -------------------------------------------------------------------------
+
+    // -------------------------------------------------------------------------
+    // Zoom / LOD debug HUD (BUG-3)
+    // -------------------------------------------------------------------------
+
+    /// Build a small unobtrusive on-screen HUD showing zoom level and active LOD tier.
+    ///
+    /// Uses a CanvasLayer (layer=127) so it always renders on top of the 2D world and
+    /// is unaffected by camera transforms. The Label is anchored to the top-right corner.
+    /// Updated every frame in update_zoom_hud().
+    fn build_zoom_hud(&mut self) {
+        if self.hud_built {
+            return;
+        }
+
+        let mut canvas = CanvasLayer::new_alloc();
+        canvas.set_name("ZoomHud");
+        // Layer 127 = topmost — renders above all other CanvasLayer nodes.
+        canvas.set_layer(127);
+
+        let mut label = Label::new_alloc();
+        label.set_name("ZoomLabel");
+        // Position near top-left corner (CanvasLayer is viewport-space, unaffected by
+        // camera transform). Fixed position avoids the private `godot::global::Side`
+        // enum (pub(crate) in gdext 0.5 — not accessible from user code).
+        label.set_position(Vector2::new(8.0, 8.0));
+        label.set_size(Vector2::new(220.0, 48.0));
+        label.set_text("Zoom: --\nLOD: --");
+
+        canvas.add_child(&label);
+        self.base_mut().add_child(&canvas);
+        self.hud_built = true;
+        godot_print!("MacroView: ZoomHud built (BUG-3)");
+    }
+
+    /// Update the on-screen zoom/LOD HUD label every frame.
+    ///
+    /// Shows the current camera zoom value and the active LodTier name.
+    /// Called from process() so it updates whenever zoom changes.
+    fn update_zoom_hud(&mut self) {
+        if !self.hud_built {
+            return;
+        }
+        let zoom = self.zoom_level;
+        let lod_name = match self.lod_tier {
+            LodTier::World               => "World",
+            LodTier::Region              => "Region",
+            LodTier::Micro               => "Micro",
+            LodTier::TransitioningToMicro => "->Micro",
+        };
+        let text = format!("Zoom: {:.3}\nLOD: {}", zoom, lod_name);
+        let mut base = self.base_mut();
+        // Navigate: ZoomHud CanvasLayer → ZoomLabel Label.
+        if let Some(canvas) = base.try_get_node_as::<CanvasLayer>("ZoomHud") {
+            if let Some(mut label) = canvas.try_get_node_as::<Label>("ZoomLabel") {
+                label.set_text(&text);
+            }
+        }
+    }
 
     /// Build biome-boundary border lines as a P3 visual approximation of political borders.
     ///
