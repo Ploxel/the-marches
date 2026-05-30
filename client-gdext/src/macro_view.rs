@@ -62,9 +62,9 @@ const LOD_WORLD_MAX: f32 = 0.20;
 
 /// Zoom threshold for transitioning into micro (cell 1:1) view (UI-SPEC Tier 3, D-01).
 ///
-/// CANONICAL: matches UI-SPEC §LOD Tier Visual Contract Tier 3 entry (zoom > 1.5).
-/// Do NOT change to 4.0 or any other value without updating UI-SPEC.
-const MICRO_ZOOM_THRESHOLD: f32 = 1.5;
+/// Player-tuned: micro entry begins at zoom 8 (deep macro zoom-in), not 1.5.
+/// Exit hysteresis uses `MICRO_ZOOM_THRESHOLD * 0.8` (= 6.4) to avoid flicker.
+const MICRO_ZOOM_THRESHOLD: f32 = 8.0;
 
 // ---------------------------------------------------------------------------
 // River and Route export mirrors (D-09, D-10)
@@ -1343,6 +1343,9 @@ impl MacroView {
         let mut group = Node2D::new_alloc();
         group.set_name("BurgPins");
         group.set_visible(false); // Hidden until Region tier.
+        // Draw pins ABOVE rivers/routes overlays (default z_index 0) so they are not
+        // covered. Higher z_index = drawn on top in Godot 2D.
+        group.set_z_index(20);
 
         // Load burgs.bin — reuse the same multi-path loader as rivers.bin / routes.bin.
         let burgs: Vec<BurgExport> = match self.load_overlay_bin("burgs.bin") {
