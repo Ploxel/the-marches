@@ -57,3 +57,7 @@ harness = false
 [[bench]]
 name = "spatial_hybrid"
 harness = false
+
+[[bench]]
+name = "bake_pipeline"
+harness = false
