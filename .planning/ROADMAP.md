@@ -30,7 +30,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 - [x] **Phase 1: ECS Core + Determinism Discipline** - 1M inert entities tick deterministically with Azgaar map loaded, archetype hygiene + fixed-point + observability in place (completed 2026-05-28)
 - [x] **Phase 2: Network + Lockstep + Client Bootstrap** - QUIC lockstep protocol + Godot 4.5 client + byte-identical replay across x86 and ARM (completed 2026-05-29)
-- [ ] **Phase 3: Open-World Streaming Infrastructure** - RegionManifest streaming + floating origin + camera-vector prefetch + hybrid R-Tree/flat-grid spatial layering benchmarked
+- [x] **Phase 3: Open-World Streaming Infrastructure** - RegionManifest streaming + floating origin + camera-vector prefetch + hybrid R-Tree/flat-grid spatial layering benchmarked (completed 2026-05-30)
 - [ ] **Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)** - Macro Legion sprite desfrags into 500v500 tactical sub-map at fluid framerate; heraldry shader with reserved colorblind channel
 - [ ] **Phase 5: Territorial Sovereignty + Fief Economy** - Influence-map borders, fief construction grid, RimWorld priority matrix, streaming logistics with caravans
 - [ ] **Phase 6: Geopolitical Contracts + Async + Magic + DM** - Feudal contracts, Home Anchoring offline AI roles, ritual magic, DM Destiny Points, asymmetric mortality with CK heirs
@@ -133,7 +133,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   4. A player conquest event mutates the Voronoi border between two cells; the R-Tree updates differentially (no full rebuild) and a follow-up bounding-box query returns the new owner within one tick.
   5. The camera-vector prefetcher anticipates the next visible region based on camera velocity and triggers a `RegionManifest` request such that the manifest arrives before the camera frustum enters the new region in 95% of test traversals.
 
-**Plans:** 3/4 plans executed
+**Plans:** 4/4 plans complete
 **UI hint**: yes
 
 **Wave 1**
@@ -147,7 +147,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 03-04-PLAN.md — MicroView scene (terrain mesh + HUD) + CameraPrefetcher + spatial benchmark results committed + end-to-end human checkpoint (WORLD-10/14/15, CLIENT-06)
+- [x] 03-04-PLAN.md — MicroView scene (terrain mesh + HUD) + CameraPrefetcher + spatial benchmark results committed + end-to-end human checkpoint (WORLD-10/14/15, CLIENT-06)
 
 **Notes:**
 
@@ -256,7 +256,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 |-------|----------------|--------|-----------|
 | 1. ECS Core + Determinism Discipline | 4/7 | Complete    | 2026-05-28 |
 | 2. Network + Lockstep + Client Bootstrap | 4/4 | Complete    | 2026-05-29 |
-| 3. Open-World Streaming Infrastructure | 3/4 | In Progress|  |
+| 3. Open-World Streaming Infrastructure | 4/4 | Complete    | 2026-05-30 |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |
 | 6. Geopolitical Contracts + Async + Magic + DM | 0/TBD | Not started | - |

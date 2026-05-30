@@ -38,10 +38,10 @@ Map ingestion, topology, spatial indexing, streaming.
 - [x] **WORLD-08**: Dual-state cells — Macro metadata (id, owner, resource, value) + Micro 1:1 (geometry, colliders, active entities)
 - [x] **WORLD-09**: R-Tree spatial index over cell centroids for fast geospatial queries
 - [x] **WORLD-10**: Hybrid spatial system — R-Tree + flecs archetype queries + flat-grid AoI hash documented and benchmarked
-- [ ] **WORLD-11**: Dynamic Voronoi mutability — player conquest/settlement can redraw borders without rebuilding the index
+- [x] **WORLD-11**: Dynamic Voronoi mutability — player conquest/settlement can redraw borders without rebuilding the index
 - [x] **WORLD-12**: `RegionManifest` async streaming protocol — zoom triggers manifest request, not full-world load
 - [x] **WORLD-13**: Floating-origin client implementation — eliminate f32 jitter at 1:1 scale
-- [ ] **WORLD-14**: Camera-vector pre-fetching — predict next-visible regions to avoid pop-in
+- [x] **WORLD-14**: Camera-vector pre-fetching — predict next-visible regions to avoid pop-in
 - [x] **WORLD-15**: Macro↔Micro transition latency budget defined and benchmarked (target: <100 ms physical bake)
 
 ### Client & Rendering (CLIENT)
@@ -227,10 +227,10 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | WORLD-08 | Phase 1 | Complete |
 | WORLD-09 | Phase 1 | Complete |
 | WORLD-10 | Phase 3 | Complete |
-| WORLD-11 | Phase 3 | Pending |
+| WORLD-11 | Phase 3 | Complete |
 | WORLD-12 | Phase 3 | Complete |
 | WORLD-13 | Phase 3 | Complete |
-| WORLD-14 | Phase 3 | Pending |
+| WORLD-14 | Phase 3 | Complete |
 | WORLD-15 | Phase 3 | Complete |
 | CLIENT-01 | Phase 2 | Complete |
 | CLIENT-02 | Phase 2 | Complete |
