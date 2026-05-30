@@ -49,6 +49,11 @@ pub enum ClientAction {
     },
     /// Keep-alive / latency probe.
     Ping,
+    /// Request a RegionManifest for macro→micro zoom transition (CLIENT-06).
+    ///
+    /// Routes through the existing action channel. Server-side routing to the
+    /// StreamingCoordinator is owned by 03-02 Task 4 (BLOCKER D).
+    ManifestRequest(RegionManifestRequest),
 }
 
 /// A server→client delta frame sent once per lockstep tick.

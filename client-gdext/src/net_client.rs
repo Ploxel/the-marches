@@ -221,6 +221,28 @@ impl NetClient {
         }
     }
 
+    /// Send a RegionManifestRequest via the existing action channel (CLIENT-06, 03-03).
+    ///
+    /// Wraps the request in a `ClientAction::ManifestRequest` ActionFrame.
+    /// Server-side routing to the StreamingCoordinator is owned by 03-02 Task 4 (BLOCKER D).
+    pub fn send_manifest_request(
+        &mut self,
+        req: shared_types::wire_protocol::RegionManifestRequest,
+        tick: u32,
+    ) {
+        let frame = ActionFrame {
+            tick,
+            action: ClientAction::ManifestRequest(req),
+        };
+        if let Some(tx) = &self.action_tx {
+            if let Err(e) = tx.try_send(frame) {
+                tracing::warn!(err = %e, "NetClient action channel full — ManifestRequest dropped");
+            }
+        } else {
+            tracing::warn!("send_manifest_request called but not connected");
+        }
+    }
+
     /// GDScript-readable connection status (true = connected to server).
     #[func]
     pub fn is_connected_to_server(&self) -> bool {

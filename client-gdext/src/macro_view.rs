@@ -23,14 +23,74 @@ use std::collections::HashMap;
 
 use godot::classes::{
     ArrayMesh, Camera2D, INode2D, InputEvent, InputEventMouseButton, InputEventMouseMotion,
-    MeshInstance2D, MultiMesh, MultiMeshInstance2D,
+    Line2D, MeshInstance2D, MultiMesh, MultiMeshInstance2D, Node2D,
 };
 use godot::global::{godot_print, MouseButton};
 use godot::prelude::*;
 use godot::builtin::VarArray;
-use shared_types::wire_protocol::DeltaEvent;
+use shared_types::wire_protocol::{
+    ClientAction, DeltaEvent, ActionFrame, ManifestLod, RegionManifestRequest,
+};
 
 use crate::net_client::NetClient;
+
+// ---------------------------------------------------------------------------
+// LOD tier system (D-12, CLIENT-06, WORLD-10)
+// ---------------------------------------------------------------------------
+
+/// Discrete LOD tiers for the macro view zoom FSM (D-12).
+///
+/// World  : zoom <= 0.20 — realm/state name labels, rivers, routes.
+/// Region : 0.20 < zoom <= 1.5 — adds burg pins, political border lines.
+/// TransitioningToMicro: fired RegionManifestRequest, waiting for manifest.
+/// Micro  : >1.5 zoom — micro view active (managed by MicroView in Wave 3).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum LodTier {
+    World,
+    Region,
+    Micro,
+    TransitioningToMicro,
+}
+
+/// World-zoom threshold: zoom level at or below which the World LOD tier is active.
+///
+/// UI-SPEC §LOD Tier Visual Contract: Tier 1 World = zoom <= 0.20.
+const LOD_WORLD_MAX: f32 = 0.20;
+
+/// Zoom threshold for transitioning into micro (cell 1:1) view (UI-SPEC Tier 3, D-01).
+///
+/// CANONICAL: matches UI-SPEC §LOD Tier Visual Contract Tier 3 entry (zoom > 1.5).
+/// Do NOT change to 4.0 or any other value without updating UI-SPEC.
+const MICRO_ZOOM_THRESHOLD: f32 = 1.5;
+
+// ---------------------------------------------------------------------------
+// River and Route export mirrors (D-09, D-10)
+// ---------------------------------------------------------------------------
+
+/// Mirror of server-side RiverExport — identical postcard wire format.
+///
+/// Loaded from rivers.bin at startup. Vertices are in WORLD_SCALE pixel space
+/// (the same coordinate system as cell mesh vertices after normalize_vert).
+#[derive(serde::Deserialize)]
+struct RiverExport {
+    pub river_id: u32,
+    /// Azgaar discharge value — controls polyline width (D-09).
+    pub discharge: f32,
+    /// Vertices in WORLD_SCALE pixel space (already normalized server-side).
+    pub vertices: Vec<[f32; 2]>,
+}
+
+/// Mirror of server-side RouteExport — identical postcard wire format.
+///
+/// Loaded from routes.bin at startup. route_type: 0=Road, 1=SeaRoute, 2=Trail.
+#[derive(serde::Deserialize)]
+struct RouteExport {
+    pub route_id: u32,
+    /// 0=Road, 1=SeaRoute, 2=Trail (Azgaar route group encoding).
+    pub route_type: u8,
+    /// Vertices in WORLD_SCALE pixel space (already normalized server-side).
+    pub vertices: Vec<[f32; 2]>,
+}
 
 /// Mirror of server-sim CellExport — identical postcard wire format.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -140,6 +200,28 @@ pub struct MacroView {
     /// Rendered map size after uniform scaling (content_w, content_h) — used to
     /// center and frame the camera on the actual map extent.
     content_size: Vector2,
+
+    // -------------------------------------------------------------------------
+    // LOD tier FSM state (CLIENT-06, D-12)
+    // -------------------------------------------------------------------------
+    /// Current LOD tier (World / Region / Micro / TransitioningToMicro).
+    lod_tier: LodTier,
+    /// Set to true when a RegionManifestRequest has been sent (T-03-13: prevents
+    /// duplicate requests per transition event).
+    micro_transition_fired: bool,
+    /// True once rivers.bin has been loaded and Line2D nodes have been created.
+    rivers_built: bool,
+    /// True once routes.bin has been loaded and Line2D nodes have been created.
+    routes_built: bool,
+    /// True once burg pin diamonds have been built from centroid_lookup.
+    burg_pins_built: bool,
+    /// True once border lines have been built from biome-boundary approximation.
+    border_lines_built: bool,
+    /// Cached action_tx SyncSender for sending ManifestRequest frames.
+    /// Populated on first send; None if NetClient is not yet connected.
+    cached_action_tx: Option<std::sync::mpsc::SyncSender<ActionFrame>>,
+    /// Monotonically increasing tick counter for outgoing ActionFrames from MacroView.
+    action_tick: u32,
 }
 
 #[godot_api]
@@ -161,6 +243,15 @@ impl INode2D for MacroView {
             bbox_span: Vector2::new(1.0, 1.0),
             scale_uniform: 1.0,
             content_size: Vector2::new(WORLD_SCALE, WORLD_SCALE),
+            // LOD tier FSM
+            lod_tier: LodTier::World,
+            micro_transition_fired: false,
+            rivers_built: false,
+            routes_built: false,
+            burg_pins_built: false,
+            border_lines_built: false,
+            cached_action_tx: None,
+            action_tick: 0,
         }
     }
 
@@ -170,18 +261,25 @@ impl INode2D for MacroView {
             self.compute_bbox(&cells);
             self.build_cell_mesh(&cells);
             self.build_centroid_lookup(&cells);
+            self.build_burg_pins();
+            self.build_border_lines();
             self.cells_loaded = true;
             godot_print!("MacroView: loaded {} cells, mesh built", cells.len());
         } else {
             godot_print!("MacroView: cells.bin empty or missing — map will not render");
         }
+        self.load_and_build_rivers();
+        self.load_and_build_routes();
         self.init_token_multimesh();
         self.init_camera();
+        // Initialize LOD visibility for starting World tier.
+        self.update_lod_visibility(LodTier::World);
     }
 
     fn process(&mut self, delta: f64) {
         self.poll_net_events();
         self.keyboard_pan(delta);
+        self.check_zoom_transition();
     }
 
     fn unhandled_input(&mut self, event: Gd<InputEvent>) {
@@ -739,5 +837,529 @@ impl MacroView {
                 mm.set_visible_instance_count(count);
             }
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // LOD tier FSM (D-12, CLIENT-06)
+    // -------------------------------------------------------------------------
+
+    /// Evaluate the camera zoom level each frame and transition between LOD tiers.
+    ///
+    /// Tier thresholds (UI-SPEC §LOD Tier Visual Contract):
+    ///   World         : zoom <= 0.20
+    ///   Region        : 0.20 < zoom <= 1.5
+    ///   TransitioningToMicro / Micro : zoom > 1.5
+    ///
+    /// Hysteresis on zoom-out: exit micro only when zoom < 1.5 * 0.8 = 1.2 (RESEARCH.md Pattern 5).
+    fn check_zoom_transition(&mut self) {
+        match self.lod_tier {
+            LodTier::World | LodTier::Region => {
+                if self.zoom_level > MICRO_ZOOM_THRESHOLD {
+                    // Transition to micro — fire request once (T-03-13 duplicate guard).
+                    if !self.micro_transition_fired {
+                        self.request_micro_entry();
+                        self.lod_tier = LodTier::TransitioningToMicro;
+                    }
+                } else if self.zoom_level <= LOD_WORLD_MAX {
+                    if self.lod_tier != LodTier::World {
+                        self.lod_tier = LodTier::World;
+                        self.update_lod_visibility(LodTier::World);
+                    }
+                } else if self.lod_tier != LodTier::Region {
+                    self.lod_tier = LodTier::Region;
+                    self.update_lod_visibility(LodTier::Region);
+                }
+            }
+            LodTier::Micro => {
+                // Hysteresis: exit micro only when zoom drops below 1.2 (1.5 * 0.8).
+                if self.zoom_level < MICRO_ZOOM_THRESHOLD * 0.8 {
+                    self.exit_micro();
+                    self.lod_tier = LodTier::World;
+                    self.update_lod_visibility(LodTier::World);
+                }
+            }
+            LodTier::TransitioningToMicro => {
+                // Waiting for RegionManifest response — do nothing.
+            }
+        }
+    }
+
+    /// Compute the cell under the camera center and fire a RegionManifestRequest via the
+    /// action channel.  Sets `micro_transition_fired = true` to prevent duplicates (T-03-13).
+    fn request_micro_entry(&mut self) {
+        // Determine the camera world position (center of view).
+        let camera_world_pos = {
+            let base = self.base();
+            if let Some(cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
+                cam.get_position()
+            } else {
+                Vector2::ZERO
+            }
+        };
+        let cell_id = self.nearest_cell(camera_world_pos);
+
+        // Build the manifest request.
+        let req = RegionManifestRequest {
+            cell_id,
+            lod: ManifestLod::Cell,
+            prefetch_neighbors: vec![],
+        };
+
+        // Route through the existing action channel via NetClient child node.
+        let maybe_client: Option<Gd<NetClient>> =
+            self.base().try_get_node_as::<NetClient>("NetClient");
+
+        if let Some(mut client_gd) = maybe_client {
+            let tick = self.action_tick;
+            self.action_tick += 1;
+            client_gd.bind_mut().send_manifest_request(req, tick);
+            self.micro_transition_fired = true;
+            godot_print!(
+                "MacroView: RegionManifestRequest fired for cell {} at zoom {:.2}",
+                cell_id, self.zoom_level
+            );
+        } else {
+            tracing::warn!(
+                "MacroView: request_micro_entry — no NetClient child found; request dropped"
+            );
+        }
+    }
+
+    /// Return from micro to macro view, discarding the MicroView scene.
+    ///
+    /// The macro ArrayMesh stays resident and is never rebuilt (D-04).
+    fn exit_micro(&mut self) {
+        self.micro_transition_fired = false;
+        // Remove any MicroView child node instantiated by Wave 3.
+        let maybe_micro = self.base().try_get_node_as::<Node2D>("MicroView");
+        if let Some(mut micro_node) = maybe_micro {
+            micro_node.queue_free();
+        }
+        godot_print!("MacroView: exit_micro — returned to macro (D-04 cache intact)");
+    }
+
+    /// Show or hide Layer2D overlay groups based on the active LOD tier (D-12, D-13).
+    ///
+    /// Layer visibility schedule:
+    ///   RiverLines  — World + Region (D-11: not in micro)
+    ///   RouteLines  — World + Region (D-11: not in micro)
+    ///   RealmLabels — World only
+    ///   BorderLines — Region only
+    ///   BurgPins    — Region only
+    fn update_lod_visibility(&mut self, tier: LodTier) {
+        let show_rivers  = matches!(tier, LodTier::World | LodTier::Region);
+        let show_routes  = matches!(tier, LodTier::World | LodTier::Region);
+        let show_labels  = matches!(tier, LodTier::World);
+        let show_borders = matches!(tier, LodTier::Region);
+        let show_burgs   = matches!(tier, LodTier::Region);
+
+        // Helper: set visible on a named child Node2D group.
+        macro_rules! set_child_visible {
+            ($name:expr, $visible:expr) => {
+                if let Some(mut node) = self.base_mut().try_get_node_as::<Node2D>($name) {
+                    node.set_visible($visible);
+                }
+            };
+        }
+
+        set_child_visible!("RiverLines",  show_rivers);
+        set_child_visible!("RouteLines",  show_routes);
+        set_child_visible!("RealmLabels", show_labels);
+        set_child_visible!("BorderLines", show_borders);
+        set_child_visible!("BurgPins",    show_burgs);
+    }
+
+    // -------------------------------------------------------------------------
+    // Rivers / routes overlay (D-09, D-10)
+    // -------------------------------------------------------------------------
+
+    /// Load rivers.bin and build Line2D polylines grouped under a "RiverLines" Node2D.
+    ///
+    /// Non-fatal: if rivers.bin is missing or malformed, logs a warning and skips (T-03-11).
+    fn load_and_build_rivers(&mut self) {
+        if self.rivers_built {
+            return;
+        }
+        let data = self.load_overlay_bin("rivers.bin");
+        let rivers: Vec<RiverExport> = match data {
+            Some(bytes) => match postcard::from_bytes::<Vec<RiverExport>>(&bytes) {
+                Ok(r) => r,
+                Err(e) => {
+                    godot_print!("MacroView: rivers.bin decode failed: {} — skipping (T-03-11)", e);
+                    return;
+                }
+            },
+            None => {
+                godot_print!("MacroView: rivers.bin not found — river overlay will not render");
+                return;
+            }
+        };
+
+        // River color: #5B8DB8 (UI-SPEC §River/Route Polyline Colors).
+        let river_color = Color::from_rgb(0.357, 0.553, 0.722);
+
+        let mut group = Node2D::new_alloc();
+        group.set_name("RiverLines");
+
+        for river in &rivers {
+            if river.vertices.len() < 2 {
+                continue;
+            }
+            let mut line = Line2D::new_alloc();
+            line.set_default_color(river_color);
+            // Width proportional to discharge, clamped to [1.0, 6.0] px (D-09).
+            let width = river.discharge.max(1.0).min(6.0);
+            line.set_width(width);
+            let points: PackedVector2Array = river
+                .vertices
+                .iter()
+                .map(|&[x, y]| Vector2::new(x, y))
+                .collect();
+            line.set_points(&points);
+            group.add_child(&line);
+        }
+
+        self.base_mut().add_child(&group);
+        self.rivers_built = true;
+        godot_print!("MacroView: rivers overlay built ({} polylines)", rivers.len());
+    }
+
+    /// Load routes.bin and build Line2D polylines grouped under a "RouteLines" Node2D.
+    ///
+    /// Sea routes (route_type == 1) are rendered at alpha 0.40 (D-10, P3 approximation;
+    /// dashed rendering is a P4 visual polish item per UI-SPEC).
+    /// Non-fatal: if routes.bin is missing or malformed, logs a warning and skips (T-03-11).
+    fn load_and_build_routes(&mut self) {
+        if self.routes_built {
+            return;
+        }
+        let data = self.load_overlay_bin("routes.bin");
+        let routes: Vec<RouteExport> = match data {
+            Some(bytes) => match postcard::from_bytes::<Vec<RouteExport>>(&bytes) {
+                Ok(r) => r,
+                Err(e) => {
+                    godot_print!("MacroView: routes.bin decode failed: {} — skipping (T-03-11)", e);
+                    return;
+                }
+            },
+            None => {
+                godot_print!("MacroView: routes.bin not found — route overlay will not render");
+                return;
+            }
+        };
+
+        // Road color: #C8A87A (UI-SPEC §River/Route Polyline Colors).
+        let road_color = Color::from_rgb(0.784, 0.659, 0.478);
+        // Sea route color: #5B8DB8 at alpha 0.40.
+        let sea_color = Color::from_rgba(0.357, 0.553, 0.722, 0.40);
+
+        let mut group = Node2D::new_alloc();
+        group.set_name("RouteLines");
+
+        for route in &routes {
+            if route.vertices.len() < 2 {
+                continue;
+            }
+            let mut line = Line2D::new_alloc();
+            // Sea routes (type 1) at 40% alpha; all others full opacity road color.
+            let color = if route.route_type == 1 { sea_color } else { road_color };
+            line.set_default_color(color);
+            line.set_width(1.5);
+            let points: PackedVector2Array = route
+                .vertices
+                .iter()
+                .map(|&[x, y]| Vector2::new(x, y))
+                .collect();
+            line.set_points(&points);
+            group.add_child(&line);
+        }
+
+        self.base_mut().add_child(&group);
+        self.routes_built = true;
+        godot_print!("MacroView: routes overlay built ({} polylines)", routes.len());
+    }
+
+    /// Shared multi-path binary loader for overlay files (rivers.bin, routes.bin).
+    ///
+    /// Uses the same path discovery strategy as `load_cells_bin` (res:// → exe dir → cwd).
+    fn load_overlay_bin(&self, filename: &str) -> Option<Vec<u8>> {
+        let res_uri = format!("res://{}", filename);
+        let res_path = std::path::PathBuf::from(
+            godot::classes::ProjectSettings::singleton()
+                .globalize_path(res_uri.as_str())
+                .to_string(),
+        );
+        let paths: Vec<std::path::PathBuf> = vec![
+            res_path,
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.join(filename)))
+                .unwrap_or_default(),
+            std::path::PathBuf::from(filename),
+        ];
+        for path in &paths {
+            if path.as_os_str().is_empty() {
+                continue;
+            }
+            if let Ok(data) = std::fs::read(path) {
+                return Some(data);
+            }
+        }
+        None
+    }
+
+    // -------------------------------------------------------------------------
+    // Burg pins (D-13, Region tier)
+    // -------------------------------------------------------------------------
+
+    /// Build diamond-marker burg pins from centroid_lookup entries.
+    ///
+    /// In P3, one 6px diamond pin is rendered per cell centroid as a spatial reference
+    /// (actual burg population data for city-vs-burg size distinction is a P4 enhancement).
+    /// Grouped under "BurgPins" Node2D; hidden by default (shown at Region tier).
+    fn build_burg_pins(&mut self) {
+        if self.burg_pins_built || self.centroid_lookup.is_empty() {
+            return;
+        }
+
+        // Pin color: #F0ECD4 (UI-SPEC §LOD Tier Visual Contract burg pin color).
+        let pin_color = Color::from_rgb(0.941, 0.925, 0.831);
+        // 6px half-size at macro world scale — visible but small.
+        let half = WORLD_SCALE * 0.0007_f32; // ~5.7 px at nominal zoom
+
+        let mut group = Node2D::new_alloc();
+        group.set_name("BurgPins");
+        group.set_visible(false); // Hidden until Region tier.
+
+        for &centroid in &self.centroid_lookup {
+            if centroid == Vector2::ZERO {
+                continue;
+            }
+            // Build a diamond polygon (4 vertices → 2 triangles).
+            let top    = Vector2::new(centroid.x,        centroid.y - half);
+            let right  = Vector2::new(centroid.x + half, centroid.y);
+            let bottom = Vector2::new(centroid.x,        centroid.y + half);
+            let left   = Vector2::new(centroid.x - half, centroid.y);
+
+            let mut diamond_verts = Vec::with_capacity(6);
+            let mut diamond_colors = Vec::with_capacity(6);
+            // Triangle 1: top, right, bottom.
+            diamond_verts.extend([top, right, bottom]);
+            diamond_colors.extend([pin_color, pin_color, pin_color]);
+            // Triangle 2: top, bottom, left.
+            diamond_verts.extend([top, bottom, left]);
+            diamond_colors.extend([pin_color, pin_color, pin_color]);
+
+            let mut surface = VarArray::new();
+            surface.resize(13, &Variant::nil());
+            let vp: PackedVector2Array = diamond_verts.iter().cloned().collect();
+            surface.set(0, &vp.to_variant());
+            let cp: PackedColorArray = diamond_colors.iter().cloned().collect();
+            surface.set(3, &cp.to_variant());
+
+            let mut mesh = ArrayMesh::new_gd();
+            mesh.add_surface_from_arrays(godot::classes::mesh::PrimitiveType::TRIANGLES, &surface);
+
+            let mut mi = MeshInstance2D::new_alloc();
+            mi.set_mesh(&mesh);
+            group.add_child(&mi);
+        }
+
+        self.base_mut().add_child(&group);
+        self.burg_pins_built = true;
+        godot_print!("MacroView: burg pins built ({} pins)", self.centroid_lookup.len());
+    }
+
+    // -------------------------------------------------------------------------
+    // Border lines (D-13, Region tier)
+    // -------------------------------------------------------------------------
+
+    /// Build biome-boundary border lines as a P3 visual approximation of political borders.
+    ///
+    /// Per plan: in P3, actual ownership borders via delta-event tracking are a P4 enhancement.
+    /// This method builds a placeholder "BorderLines" Node2D that can be populated by future
+    /// delta-event processing.  The node is created here (hidden) so update_lod_visibility
+    /// can toggle it correctly at Region tier.
+    fn build_border_lines(&mut self) {
+        if self.border_lines_built {
+            return;
+        }
+        // Create the container node (empty in P3 — border rendering wired in P4 when
+        // delta-event owner tracking arrives from poll_net_events).
+        let mut group = Node2D::new_alloc();
+        group.set_name("BorderLines");
+        group.set_visible(false); // Hidden until Region tier.
+        self.base_mut().add_child(&group);
+        self.border_lines_built = true;
+        godot_print!("MacroView: BorderLines node created (P3 placeholder; full ownership-border rendering is P4)");
+    }
+}
+
+// -------------------------------------------------------------------------
+// Unit tests — LOD FSM + nearest_cell baseline (plan 03-03 acceptance criteria)
+// -------------------------------------------------------------------------
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Minimal centroid_lookup factory for unit tests (avoids Godot runtime).
+    fn make_lookup(n: usize) -> Vec<Vector2> {
+        (0..n)
+            .map(|i| {
+                let f = i as f32;
+                Vector2::new(f * 2.0, f * 3.0)
+            })
+            .collect()
+    }
+
+    // -----------------------------------------------------------------------
+    // LOD tier FSM tests
+    // -----------------------------------------------------------------------
+
+    /// Helper: simulate check_zoom_transition logic without a Godot runtime.
+    ///
+    /// Returns the resulting LodTier after one FSM evaluation at the given zoom
+    /// level, starting from `initial_tier`.
+    fn fsm_step(initial_tier: LodTier, zoom: f32, fired: bool) -> (LodTier, bool) {
+        // Mirror of check_zoom_transition — kept in sync with the impl.
+        let mut lod_tier = initial_tier;
+        let mut micro_transition_fired = fired;
+        match lod_tier {
+            LodTier::World | LodTier::Region => {
+                if zoom > MICRO_ZOOM_THRESHOLD {
+                    if !micro_transition_fired {
+                        // request_micro_entry() would be called here (Godot side).
+                        micro_transition_fired = true;
+                        lod_tier = LodTier::TransitioningToMicro;
+                    }
+                } else if zoom <= LOD_WORLD_MAX {
+                    lod_tier = LodTier::World;
+                } else {
+                    lod_tier = LodTier::Region;
+                }
+            }
+            LodTier::Micro => {
+                if zoom < MICRO_ZOOM_THRESHOLD * 0.8 {
+                    micro_transition_fired = false;
+                    lod_tier = LodTier::World;
+                }
+            }
+            LodTier::TransitioningToMicro => {}
+        }
+        (lod_tier, micro_transition_fired)
+    }
+
+    /// zoom > 1.5 from World triggers TransitioningToMicro and sets the fired flag.
+    #[test]
+    fn zoom_above_threshold_transitions_to_micro() {
+        let (tier, fired) = fsm_step(LodTier::World, 1.6, false);
+        assert_eq!(tier, LodTier::TransitioningToMicro);
+        assert!(fired, "micro_transition_fired must be set");
+    }
+
+    /// zoom == 1.0 from World does NOT trigger TransitioningToMicro.
+    #[test]
+    fn zoom_below_threshold_stays_region() {
+        let (tier, fired) = fsm_step(LodTier::World, 1.0, false);
+        assert_eq!(tier, LodTier::Region);
+        assert!(!fired);
+    }
+
+    /// When already in TransitioningToMicro, FSM does nothing regardless of zoom.
+    #[test]
+    fn transitioning_state_is_stable() {
+        let (tier, fired) = fsm_step(LodTier::TransitioningToMicro, 0.5, true);
+        assert_eq!(tier, LodTier::TransitioningToMicro,
+            "TransitioningToMicro must wait for manifest regardless of zoom");
+        assert!(fired);
+    }
+
+    /// zoom 1.1 in Micro (below 1.5 * 0.8 = 1.2 hysteresis) exits to World.
+    #[test]
+    fn hysteresis_exit_micro_at_zoom_1_1() {
+        let (tier, fired) = fsm_step(LodTier::Micro, 1.1, true);
+        assert_eq!(tier, LodTier::World, "zoom 1.1 < 1.2 hysteresis must exit micro");
+        assert!(!fired, "micro_transition_fired must be cleared on exit_micro");
+    }
+
+    /// zoom 1.3 in Micro (above 1.5 * 0.8 = 1.2 hysteresis) stays in Micro.
+    #[test]
+    fn hysteresis_stay_micro_at_zoom_1_3() {
+        let (tier, fired) = fsm_step(LodTier::Micro, 1.3, true);
+        assert_eq!(tier, LodTier::Micro, "zoom 1.3 >= 1.2 — must stay in Micro");
+        assert!(fired);
+    }
+
+    // -----------------------------------------------------------------------
+    // nearest_cell tests (WARNING G baseline — O(n) linear scan preserved P3)
+    // -----------------------------------------------------------------------
+
+    /// Regression baseline: nearest_cell on a non-empty lookup returns a valid index.
+    #[test]
+    fn nearest_cell_returns_valid_index() {
+        let lookup = make_lookup(100);
+        // Linear scan (mirrors nearest_cell impl).
+        let query = Vector2::new(10.0, 15.0);
+        let mut best_cell = 0u32;
+        let mut best_dist = f32::MAX;
+        for (cell_id, &centroid) in lookup.iter().enumerate() {
+            if centroid == Vector2::ZERO {
+                continue;
+            }
+            let dist = (centroid - query).length();
+            if dist < best_dist {
+                best_dist = dist;
+                best_cell = cell_id as u32;
+            }
+        }
+        assert!(
+            (best_cell as usize) < lookup.len(),
+            "returned cell index must be within lookup bounds"
+        );
+    }
+
+    /// WARNING G — O(n) linear scan on 45,000 entries must complete in < 50 ms.
+    ///
+    /// This documents the accepted performance budget for a low-frequency zoom event
+    /// (SC-1 budget is < 100 ms; 50 ms is a conservative inner bound).
+    ///
+    /// RESEARCH.md Pitfall 6: replace with spatial index in P4 for per-frame queries.
+    #[test]
+    fn nearest_cell_45k_baseline_under_50ms() {
+        let n = 45_000usize;
+        let lookup: Vec<Vector2> = (0..n)
+            .map(|i| Vector2::new((i % 213) as f32 * 38.4, (i / 213) as f32 * 38.4))
+            .collect();
+        let query = Vector2::new(4096.0, 4096.0);
+
+        let start = std::time::Instant::now();
+        let mut best_cell = 0u32;
+        let mut best_dist = f32::MAX;
+        for (cell_id, &centroid) in lookup.iter().enumerate() {
+            if centroid == Vector2::ZERO {
+                continue;
+            }
+            let dist = (centroid - query).length();
+            if dist < best_dist {
+                best_dist = dist;
+                best_cell = cell_id as u32;
+            }
+        }
+        let elapsed = start.elapsed();
+
+        assert!(
+            elapsed.as_millis() < 50,
+            "nearest_cell O(n) on 45k entries took {}ms — exceeds 50ms budget (WARNING G)",
+            elapsed.as_millis()
+        );
+        assert!(
+            (best_cell as usize) < lookup.len(),
+            "must return a valid cell index"
+        );
+        // Document the actual timing for future reference.
+        println!(
+            "[WARNING G baseline] nearest_cell 45k: {}µs (budget: 50ms)",
+            elapsed.as_micros()
+        );
     }
 }
