@@ -21,6 +21,8 @@
 
 use std::collections::HashMap;
 
+use crate::prefetcher::CameraPrefetcher;
+
 use godot::classes::{
     ArrayMesh, Camera2D, INode2D, InputEvent, InputEventMouseButton, InputEventMouseMotion,
     Line2D, MeshInstance2D, MultiMesh, MultiMeshInstance2D, Node2D,
@@ -222,6 +224,10 @@ pub struct MacroView {
     cached_action_tx: Option<std::sync::mpsc::SyncSender<ActionFrame>>,
     /// Monotonically increasing tick counter for outgoing ActionFrames from MacroView.
     action_tick: u32,
+    /// Camera prefetcher for RegionManifest prefetch ahead of travel direction (WORLD-14, SC-5).
+    ///
+    /// Initialized as None until cells load (centroid_lookup must be populated first).
+    prefetcher: Option<CameraPrefetcher>,
 }
 
 #[godot_api]
@@ -252,6 +258,7 @@ impl INode2D for MacroView {
             border_lines_built: false,
             cached_action_tx: None,
             action_tick: 0,
+            prefetcher: None,
         }
     }
 
@@ -264,7 +271,9 @@ impl INode2D for MacroView {
             self.build_burg_pins();
             self.build_border_lines();
             self.cells_loaded = true;
-            godot_print!("MacroView: loaded {} cells, mesh built", cells.len());
+            // Initialize CameraPrefetcher now that centroid_lookup is populated (WORLD-14).
+            self.prefetcher = Some(CameraPrefetcher::new());
+            godot_print!("MacroView: loaded {} cells, mesh built, prefetcher initialized", cells.len());
         } else {
             godot_print!("MacroView: cells.bin empty or missing — map will not render");
         }
@@ -280,6 +289,7 @@ impl INode2D for MacroView {
         self.poll_net_events();
         self.keyboard_pan(delta);
         self.check_zoom_transition();
+        self.tick_prefetcher(delta);
     }
 
     fn unhandled_input(&mut self, event: Gd<InputEvent>) {
@@ -922,6 +932,48 @@ impl MacroView {
             tracing::warn!(
                 "MacroView: request_micro_entry — no NetClient child found; request dropped"
             );
+        }
+    }
+
+    /// Drive the CameraPrefetcher each frame (WORLD-14, D-03).
+    ///
+    /// Converts the MacroView Camera2D position (render pixels) to f64 and calls
+    /// CameraPrefetcher::update() with the current centroid_lookup slice.
+    fn tick_prefetcher(&mut self, delta: f64) {
+        if self.prefetcher.is_none() {
+            return; // Not yet initialized (cells.bin not loaded).
+        }
+        // Only run prefetcher at World/Region tiers — not during micro view.
+        if matches!(self.lod_tier, LodTier::Micro | LodTier::TransitioningToMicro) {
+            return;
+        }
+
+        // Get camera world position in render-pixel space.
+        let camera_pos = {
+            let base = self.base();
+            if let Some(cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
+                let p = cam.get_position();
+                [p.x as f64, p.y as f64]
+            } else {
+                return;
+            }
+        };
+
+        // Convert centroid_lookup (Vec<Vector2>) to [[f64;2]] for the pure-Rust prefetcher.
+        let centroid_f64: Vec<[f64; 2]> = self.centroid_lookup
+            .iter()
+            .map(|v| [v.x as f64, v.y as f64])
+            .collect();
+
+        // Get the action_tx from the NetClient child.
+        let maybe_tx = {
+            let maybe_client: Option<Gd<crate::net_client::NetClient>> =
+                self.base().try_get_node_as::<crate::net_client::NetClient>("NetClient");
+            maybe_client.and_then(|mut c| c.bind_mut().action_tx.clone())
+        };
+
+        if let (Some(pf), Some(tx)) = (self.prefetcher.as_mut(), maybe_tx) {
+            pf.update(camera_pos, delta, &centroid_f64, &tx);
         }
     }
 

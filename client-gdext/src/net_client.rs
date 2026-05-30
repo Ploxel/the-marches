@@ -54,7 +54,9 @@ pub struct NetClient {
     /// Receiver for TickFrame events forwarded from the tokio recv task.
     event_rx: Option<mpsc::Receiver<TickFrame>>,
     /// Sender for ActionFrames to forward from process() to the tokio send task.
-    action_tx: Option<mpsc::SyncSender<ActionFrame>>,
+    ///
+    /// pub(crate) so MacroView's CameraPrefetcher can clone it for prefetch sends (WORLD-14).
+    pub(crate) action_tx: Option<mpsc::SyncSender<ActionFrame>>,
     /// Accumulated delta events waiting for MacroView to poll.
     pub pending_events: Vec<DeltaEvent>,
     /// Monotonically increasing tick counter for outgoing ActionFrames.
