@@ -95,6 +95,21 @@ struct RouteExport {
     pub vertices: Vec<[f32; 2]>,
 }
 
+/// Mirror of server-sim BurgExport — identical postcard wire format (GAP-3a).
+///
+/// `x` and `y` are in [0,1] Azgaar pixel-space (pixel_x/graph_width, pixel_y/graph_height).
+/// They are NOT raw GeoJSON geographic coordinates, so `normalize_vert` cannot be applied.
+/// Instead, the client maps each burg to its cell centroid via `centroid_lookup[cell_id]`
+/// (which is already in render space) for pixel-perfect alignment with the cell mesh.
+#[derive(serde::Deserialize)]
+struct BurgExport {
+    pub burg_id: u32,
+    pub cell_id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub name: String,
+}
+
 /// Mirror of server-sim CellExport — identical postcard wire format.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct CellExport {
@@ -1304,29 +1319,63 @@ impl MacroView {
     // Burg pins (D-13, Region tier)
     // -------------------------------------------------------------------------
 
-    /// Build diamond-marker burg pins from centroid_lookup entries.
+    /// Build diamond-marker burg pins loaded from `burgs.bin` (GAP-3a).
     ///
-    /// In P3, one 6px diamond pin is rendered per cell centroid as a spatial reference
-    /// (actual burg population data for city-vs-burg size distinction is a P4 enhancement).
+    /// Renders one 6px diamond pin per real Azgaar burg (~1109 pins), NOT one per cell
+    /// (~45k). Each burg is mapped to its cell centroid via `centroid_lookup[cell_id]`
+    /// so pins align pixel-perfectly with the cell mesh (same render-space coordinate).
+    ///
+    /// Non-fatal: if burgs.bin is missing, logs a warning and creates an empty
+    /// "BurgPins" container so update_lod_visibility can still toggle it (no crash).
+    ///
     /// Grouped under "BurgPins" Node2D; hidden by default (shown at Region tier).
     fn build_burg_pins(&mut self) {
-        if self.burg_pins_built || self.centroid_lookup.is_empty() {
+        if self.burg_pins_built {
             return;
         }
+
+        // Always create the container so update_lod_visibility can toggle it.
+        let mut group = Node2D::new_alloc();
+        group.set_name("BurgPins");
+        group.set_visible(false); // Hidden until Region tier.
+
+        // Load burgs.bin — reuse the same multi-path loader as rivers.bin / routes.bin.
+        let burgs: Vec<BurgExport> = match self.load_overlay_bin("burgs.bin") {
+            Some(bytes) => match postcard::from_bytes::<Vec<BurgExport>>(&bytes) {
+                Ok(b) => b,
+                Err(e) => {
+                    godot_print!(
+                        "MacroView: burgs.bin decode failed: {} — no burg pins rendered (GAP-3a)",
+                        e
+                    );
+                    self.base_mut().add_child(&group);
+                    self.burg_pins_built = true;
+                    return;
+                }
+            },
+            None => {
+                godot_print!(
+                    "MacroView: burgs.bin not found — burg pins will not render (GAP-3a)"
+                );
+                self.base_mut().add_child(&group);
+                self.burg_pins_built = true;
+                return;
+            }
+        };
 
         // Pin color: #F0ECD4 (UI-SPEC §LOD Tier Visual Contract burg pin color).
         let pin_color = Color::from_rgb(0.941, 0.925, 0.831);
         // 6px half-size at macro world scale — visible but small.
         let half = WORLD_SCALE * 0.0007_f32; // ~5.7 px at nominal zoom
 
-        let mut group = Node2D::new_alloc();
-        group.set_name("BurgPins");
-        group.set_visible(false); // Hidden until Region tier.
+        let mut pin_count = 0u32;
+        for burg in &burgs {
+            // Map burg to its cell centroid (already in render space — same coord as mesh).
+            let centroid = match self.centroid_lookup.get(burg.cell_id as usize) {
+                Some(&c) if c != Vector2::ZERO => c,
+                _ => continue, // skip if cell not in lookup or has zero centroid
+            };
 
-        for &centroid in &self.centroid_lookup {
-            if centroid == Vector2::ZERO {
-                continue;
-            }
             // Build a diamond polygon (4 vertices → 2 triangles).
             let top    = Vector2::new(centroid.x,        centroid.y - half);
             let right  = Vector2::new(centroid.x + half, centroid.y);
