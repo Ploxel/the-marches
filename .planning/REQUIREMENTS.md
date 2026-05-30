@@ -15,13 +15,13 @@ Server core, ECS, networking, persistence.
 - [x] **INFRA-02**: `tokio` async runtime as the standard for I/O, network, and persistence calls
 - [x] **INFRA-03**: PostgreSQL 17 + `sqlx` 0.8 for cold persistence (accounts, inventories, character archive, dynastic history)
 - [x] **INFRA-04**: Redis 7.x via `fred` 10.x for hot persistence (live simulation state, AoI caches)
-- [ ] **INFRA-05**: Distributed-lock layer (Redis-based) for transactional consistency across worker handovers
+- [x] **INFRA-05**: Distributed-lock layer (Redis-based) for transactional consistency across worker handovers
 - [x] **INFRA-06**: Deterministic lockstep network protocol on `quinn` QUIC with custom tick framing
 - [x] **INFRA-07**: Fixed-point math (`fixed` crate) on all hot determinism paths to eliminate f32/f64 cross-CPU drift
 - [x] **INFRA-08**: Lockless SPMC queues (`crossbeam-queue` / `crossfire`) for the per-worker tick scheduler
 - [ ] **INFRA-09**: ECW (Entity-Component-Worker) cluster: custom on `tokio` + `ractor` actors, no off-the-shelf framework
 - [ ] **INFRA-10**: Worker grouping by information-density and centroid spatial-hashing (not by geometric shape)
-- [ ] **INFRA-11**: Cross-worker pub/sub state handover so units cross region boundaries without visible stitching
+- [x] **INFRA-11**: Cross-worker pub/sub state handover so units cross region boundaries without visible stitching
 - [ ] **INFRA-12**: Adaptive Voronoi load balancing — under congestion, cell ownership migrates between workers based on density
 
 ### World & Map (WORLD)
@@ -39,10 +39,10 @@ Map ingestion, topology, spatial indexing, streaming.
 - [x] **WORLD-09**: R-Tree spatial index over cell centroids for fast geospatial queries
 - [x] **WORLD-10**: Hybrid spatial system — R-Tree + flecs archetype queries + flat-grid AoI hash documented and benchmarked
 - [ ] **WORLD-11**: Dynamic Voronoi mutability — player conquest/settlement can redraw borders without rebuilding the index
-- [ ] **WORLD-12**: `RegionManifest` async streaming protocol — zoom triggers manifest request, not full-world load
+- [x] **WORLD-12**: `RegionManifest` async streaming protocol — zoom triggers manifest request, not full-world load
 - [x] **WORLD-13**: Floating-origin client implementation — eliminate f32 jitter at 1:1 scale
 - [ ] **WORLD-14**: Camera-vector pre-fetching — predict next-visible regions to avoid pop-in
-- [ ] **WORLD-15**: Macro↔Micro transition latency budget defined and benchmarked (target: <100 ms physical bake)
+- [x] **WORLD-15**: Macro↔Micro transition latency budget defined and benchmarked (target: <100 ms physical bake)
 
 ### Client & Rendering (CLIENT)
 
@@ -209,13 +209,13 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | INFRA-02 | Phase 1 | Complete |
 | INFRA-03 | Phase 1 | Complete |
 | INFRA-04 | Phase 1 | Complete |
-| INFRA-05 | Phase 3 | Pending |
+| INFRA-05 | Phase 3 | Complete |
 | INFRA-06 | Phase 2 | Complete |
 | INFRA-07 | Phase 1 | Complete |
 | INFRA-08 | Phase 1 | Complete |
 | INFRA-09 | Phase 7 | Pending |
 | INFRA-10 | Phase 7 | Pending |
-| INFRA-11 | Phase 3 | Pending |
+| INFRA-11 | Phase 3 | Complete |
 | INFRA-12 | Phase 7 | Pending |
 | WORLD-01 | Phase 1 | Complete |
 | WORLD-02 | Phase 1 | Complete |
@@ -228,10 +228,10 @@ Every v1 requirement maps to exactly one phase. Populated by the roadmapper on 2
 | WORLD-09 | Phase 1 | Complete |
 | WORLD-10 | Phase 3 | Complete |
 | WORLD-11 | Phase 3 | Pending |
-| WORLD-12 | Phase 3 | Pending |
+| WORLD-12 | Phase 3 | Complete |
 | WORLD-13 | Phase 3 | Complete |
 | WORLD-14 | Phase 3 | Pending |
-| WORLD-15 | Phase 3 | Pending |
+| WORLD-15 | Phase 3 | Complete |
 | CLIENT-01 | Phase 2 | Complete |
 | CLIENT-02 | Phase 2 | Complete |
 | CLIENT-03 | Phase 4 | Pending |
