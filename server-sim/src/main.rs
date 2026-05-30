@@ -42,6 +42,7 @@ use server_sim::import::seeder::seed_world_from_parsed;
 use server_sim::names::CultureNameGen;
 use server_sim::net;
 use server_sim::observability::init_observability;
+use server_sim::streaming::coordinator::{run_streaming_coordinator, MANIFEST_CHANNEL_CAPACITY};
 use server_sim::sim::determinism::world_hash;
 use server_sim::sim::tick::{run_forever_net, run_for_n_ticks, NetworkState};
 use server_sim::spatial::flat_grid::FlatGrid;
@@ -311,6 +312,25 @@ async fn main() {
         disconnect_events: disconnect_events.clone(),
     };
 
+    // Spawn the StreamingCoordinator (03-02 Task 4, SC-1).
+    // The coordinator handles RegionManifestRequests from clients independently of the ECS tick loop.
+    let (coordinator_tx, coordinator_rx) =
+        tokio::sync::mpsc::channel(MANIFEST_CHANNEL_CAPACITY);
+    let rtree_for_coordinator = Arc::new(tokio::sync::RwLock::new(
+        server_sim::spatial::rtree::WorldRTree::build_from_cells(&[]),
+    ));
+    // Heightmap is optional (non-fatal if missing — T-03-09 accepted disposition).
+    let heightmap_arc = server_sim::streaming::terrain_bake::load_heightmap_optional(
+        &azgaar_paths.heightmap_png,
+    );
+    tokio::spawn(run_streaming_coordinator(
+        coordinator_rx,
+        rtree_for_coordinator,
+        heightmap_arc,
+        None, // Redis not wired yet (P3 uses RwLock fallback per INFRA-05)
+    ));
+    tracing::info!("StreamingCoordinator task spawned");
+
     // Spawn the QUIC server accept loop in its own tokio task.
     tokio::spawn(net::server::run_server(
         ingress_registry,
@@ -318,6 +338,7 @@ async fn main() {
         connect_events,
         disconnect_events,
         INGRESS_QUEUE_CAPACITY,
+        coordinator_tx,
     ));
     tracing::info!("network server task spawned");
 

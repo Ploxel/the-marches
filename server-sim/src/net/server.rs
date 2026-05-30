@@ -11,10 +11,17 @@
 //! # Stream topology
 //!
 //! Two unidirectional quinn streams per client connection:
-//! - Client→Server: unidirectional receive stream (ActionFrames)
-//! - Server→Client: unidirectional send stream (TickFrames)
+//! - Client→Server: unidirectional receive stream (ActionFrames / ManifestRequests)
+//! - Server→Client: unidirectional send stream (TickFrames + RegionManifest responses)
 //!
 //! This avoids the complexity of bidirectional stream half-close semantics.
+//!
+//! # ManifestRequest routing (03-02 Task 4, SC-1)
+//!
+//! `ClientAction::ManifestRequest` frames are intercepted in the ingress routing task
+//! and routed to the `StreamingCoordinator` via `coordinator_tx`. The response
+//! `RegionManifest` is serialized with postcard and written back to the client's egress
+//! stream. Regular `ActionFrame`s (MoveToken, Ping, etc.) continue to the tick loop queue.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -23,11 +30,12 @@ use std::sync::{Arc, Mutex};
 use crossbeam_queue::ArrayQueue;
 use quinn::{Endpoint, ServerConfig};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use shared_types::wire_protocol::{ActionFrame, TickFrame};
+use shared_types::wire_protocol::{ActionFrame, RegionManifest, TickFrame};
 use tokio::sync::mpsc;
+use tokio::io::AsyncWriteExt;
 
 use crate::net::egress::run_egress;
-use crate::net::ingress::run_ingress;
+use crate::streaming::coordinator::ManifestRequest;
 
 /// Newtype for client connection IDs.
 ///
@@ -62,6 +70,9 @@ pub type EgressRegistry = Arc<Mutex<BTreeMap<u16, mpsc::Sender<TickFrame>>>>;
 /// connection's `client_id`; the tick loop drains all registered queues in
 /// `BTreeMap` key order for determinism (D-07) (CR-04).
 ///
+/// `coordinator_tx` is the sender side of the StreamingCoordinator's request channel.
+/// ManifestRequest frames from clients are routed here (SC-1, 03-02 Task 4).
+///
 /// # Errors
 ///
 /// Returns an error if TLS cert generation or endpoint creation fails. A failed
@@ -72,6 +83,7 @@ pub async fn run_server(
     connect_events: Arc<Mutex<Vec<u16>>>,
     disconnect_events: Arc<Mutex<Vec<u16>>>,
     queue_capacity: usize,
+    coordinator_tx: mpsc::Sender<ManifestRequest>,
 ) -> anyhow::Result<()> {
     let server_config = build_server_config()?;
     let addr: SocketAddr = BIND_ADDR.parse()?;
@@ -152,6 +164,7 @@ pub async fn run_server(
             egress_registry.clone(),
             egress_rx,
             disconnect_events.clone(),
+            coordinator_tx.clone(),
         ));
     }
 
@@ -162,6 +175,9 @@ pub async fn run_server(
 /// Handle a single client connection: open egress stream, accept ingress stream,
 /// spawn ingress and egress tasks. On teardown, deregister the client's ingress
 /// queue from the shared registry.
+///
+/// ManifestRequest frames from this connection are routed to `coordinator_tx`
+/// rather than the tick loop's ingress queue (SC-1, 03-02 Task 4).
 async fn handle_connection(
     conn: quinn::Connection,
     client_id: ClientId,
@@ -170,6 +186,7 @@ async fn handle_connection(
     egress_registry: EgressRegistry,
     egress_rx: mpsc::Receiver<TickFrame>,
     disconnect_events: Arc<Mutex<Vec<u16>>>,
+    coordinator_tx: mpsc::Sender<ManifestRequest>,
 ) {
     // Server→Client: open a unidirectional send stream.
     let send = match conn.open_uni().await {
@@ -206,13 +223,18 @@ async fn handle_connection(
         }
     };
 
-    // Run ingress inline (not detached) so we know when the stream ends and can
-    // remove the client's queue from the registry — otherwise the tick loop would
-    // keep draining a dead client's queue forever (CR-04 cleanup).
-    // server_tick = None and recorder = None here: the accept path does not record
-    // replays by default, so arrived_at_tick is unused. When OPS-03 recording is
-    // enabled, pass the NetworkState.server_tick handle (WR-01).
-    run_ingress(recv, ingress_queue, client_id.0, None, None).await;
+    // Run ingress with ManifestRequest routing (SC-1, 03-02 Task 4).
+    // ManifestRequest frames are routed to the StreamingCoordinator via coordinator_tx.
+    // All other ActionFrames continue to the ingress_queue for the tick loop.
+    // Runs inline (not detached) so we know when the stream ends (CR-04 cleanup).
+    run_ingress_with_routing(
+        recv,
+        ingress_queue,
+        client_id.0,
+        coordinator_tx,
+        conn,
+    )
+    .await;
 
     // Client stream closed — deregister and push disconnect event.
     deregister_ingress(&ingress_registry, client_id.0);
@@ -221,6 +243,173 @@ async fn handle_connection(
     egress_handle.abort();
 
     tracing::info!(client_id = client_id.0, "client disconnected");
+}
+
+/// Ingress loop with ManifestRequest routing (SC-1, 03-02 Task 4).
+///
+/// Reads ActionFrames from the client's receive stream. For each frame:
+/// - `ClientAction::ManifestRequest`: route to StreamingCoordinator. Spawn an async
+///   task that sends the request to the coordinator, awaits the RegionManifest response
+///   (with 500 ms timeout), and writes the response to a new server→client uni stream.
+///   Non-fatal on timeout or coordinator error — logs warn and continues.
+/// - All other variants: push to `ingress_queue` for the ECS tick loop.
+///
+/// The function returns when the client stream closes, enabling CR-04 cleanup in the caller.
+async fn run_ingress_with_routing(
+    mut recv: quinn::RecvStream,
+    ingress_queue: Arc<ArrayQueue<ActionFrame>>,
+    client_id: u16,
+    coordinator_tx: mpsc::Sender<ManifestRequest>,
+    conn: quinn::Connection,
+) {
+    use crate::net::ingress::MAX_FRAME_LEN;
+    use shared_types::wire_protocol::ClientAction;
+    use tokio::io::AsyncReadExt;
+
+    loop {
+        // Read 4-byte big-endian length prefix.
+        let mut len_buf = [0u8; 4];
+        if recv.read_exact(&mut len_buf).await.is_err() {
+            tracing::info!(client_id, "ingress stream closed");
+            break;
+        }
+        let len = u32::from_be_bytes(len_buf) as usize;
+
+        // WR-07: reject zero-length frames.
+        if len == 0 {
+            tracing::warn!(client_id, "zero-length frame — skipping (WR-07)");
+            continue;
+        }
+
+        // T-02-02: bound check before allocation.
+        if len > MAX_FRAME_LEN {
+            tracing::warn!(
+                client_id,
+                frame_len = len,
+                max = MAX_FRAME_LEN,
+                "frame too large — closing ingress (T-02-02)"
+            );
+            break;
+        }
+
+        // Read payload.
+        let mut buf = vec![0u8; len];
+        if recv.read_exact(&mut buf).await.is_err() {
+            tracing::info!(client_id, "ingress stream closed during payload read");
+            break;
+        }
+
+        // Deserialize.
+        let frame: ActionFrame = match postcard::from_bytes(&buf) {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::warn!(client_id, err = %e, "failed to deserialize ActionFrame — skipping");
+                continue;
+            }
+        };
+
+        match frame.action {
+            ClientAction::ManifestRequest(req) => {
+                // SC-1: route ManifestRequest to StreamingCoordinator (not the tick loop).
+                tracing::debug!(
+                    client_id,
+                    cell_id = req.cell_id,
+                    "ManifestRequest received — routing to StreamingCoordinator"
+                );
+
+                // Create a one-shot response channel.
+                let (resp_tx, mut resp_rx) = mpsc::channel::<RegionManifest>(1);
+                let tick = 0u32; // TODO: pass real server_tick via Arc<AtomicU32> in Wave 2
+
+                // Clone what we need for the spawned task.
+                let coord_tx = coordinator_tx.clone();
+                let conn_clone = conn.clone();
+
+                // Spawn non-blocking task: send → await response → write to new uni stream.
+                // This does NOT block the ingress loop (D-02 principle: ingress stays responsive).
+                tokio::spawn(async move {
+                    // Send to coordinator (non-blocking try_send first).
+                    if let Err(e) = coord_tx.send((req, tick, resp_tx)).await {
+                        tracing::warn!(
+                            client_id,
+                            err = %e,
+                            "ManifestRequest: coordinator channel closed — dropping"
+                        );
+                        return;
+                    }
+
+                    // Await RegionManifest response with 500 ms timeout.
+                    let manifest =
+                        match tokio::time::timeout(
+                            tokio::time::Duration::from_millis(500),
+                            resp_rx.recv(),
+                        )
+                        .await
+                        {
+                            Ok(Some(m)) => m,
+                            Ok(None) => {
+                                tracing::warn!(client_id, "ManifestRequest: coordinator dropped response channel");
+                                return;
+                            }
+                            Err(_elapsed) => {
+                                tracing::warn!(client_id, "ManifestRequest: coordinator timed out (500 ms) — dropping response");
+                                return;
+                            }
+                        };
+
+                    // Serialize with postcard.
+                    let encoded = match postcard::to_allocvec(&manifest) {
+                        Ok(b) => b,
+                        Err(e) => {
+                            tracing::warn!(client_id, err = %e, "ManifestRequest: postcard serialization failed");
+                            return;
+                        }
+                    };
+
+                    // Open a new server→client unidirectional stream for this manifest response.
+                    // The client reads this stream separately from the TickFrame stream.
+                    let mut send = match conn_clone.open_uni().await {
+                        Ok(s) => s,
+                        Err(e) => {
+                            tracing::warn!(client_id, err = %e, "ManifestRequest: failed to open response stream");
+                            return;
+                        }
+                    };
+
+                    // Write length-prefixed postcard frame (same format as TickFrame egress).
+                    let len_prefix = (encoded.len() as u32).to_be_bytes();
+                    if let Err(e) = send.write_all(&len_prefix).await {
+                        tracing::warn!(client_id, err = %e, "ManifestRequest: failed to write length prefix");
+                        return;
+                    }
+                    if let Err(e) = send.write_all(&encoded).await {
+                        tracing::warn!(client_id, err = %e, "ManifestRequest: failed to write manifest payload");
+                        return;
+                    }
+                    if let Err(e) = send.finish() {
+                        tracing::debug!(client_id, err = %e, "ManifestRequest: stream finish error (may be already closed)");
+                    }
+
+                    tracing::debug!(
+                        client_id,
+                        bytes = encoded.len(),
+                        "RegionManifest sent to client"
+                    );
+                });
+            }
+
+            _ => {
+                // Regular ActionFrame → tick loop ingress queue (T-02-03 bounded).
+                let action_frame = ActionFrame {
+                    tick: frame.tick,
+                    action: frame.action,
+                };
+                if ingress_queue.push(action_frame).is_err() {
+                    tracing::warn!(client_id, "ingress queue full — dropping ActionFrame (T-02-03)");
+                }
+            }
+        }
+    }
 }
 
 /// Remove a client's ingress queue from the shared registry on disconnect.
