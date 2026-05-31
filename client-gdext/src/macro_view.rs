@@ -37,6 +37,7 @@ use shared_types::wire_protocol::{
 
 use crate::net_client::NetClient;
 use crate::micro_view::MicroView;
+use crate::character_creation::CharacterCreationScreen;
 
 // ---------------------------------------------------------------------------
 // LOD tier system (D-12, CLIENT-06, WORLD-10)
@@ -155,6 +156,9 @@ struct NameTablesExport {
 const WORLD_SCALE: f32 = 8192.0;
 
 /// Number of token instances to pre-allocate in the MultiMesh (max concurrent players).
+///
+/// Known limit: P3.1 is single-player only. Capacity exceeded warning fires if >64 tokens
+/// spawned — acceptable for P3.1. Address in P7 massification.
 const MAX_TOKEN_INSTANCES: i32 = 64;
 
 /// Camera zoom limits.
@@ -828,6 +832,12 @@ impl MacroView {
                     "MacroView: token spawned entity={} cell={} pos=({:.0},{:.0}) owned={}",
                     id.0, cell, pos.x, pos.y, self.owned_entity_id == Some(id.0)
                 );
+                // Pitfall 3 (RESEARCH.md): if EntitySpawned arrives AFTER EntityAssigned,
+                // center the camera now (owned_entity_id already set, cell now known).
+                if self.owned_entity_id == Some(id.0) {
+                    self.owned_entity_cell = Some(cell);
+                    self.center_camera_on_cell(cell);
+                }
             }
 
             DeltaEvent::EntityMoved { id, to_cell, .. } => {
@@ -868,6 +878,68 @@ impl MacroView {
                 // Re-color the token if it was already spawned before assignment arrived.
                 if let Some(&idx) = self.token_indices.get(&entity_id.0) {
                     self.set_token_color(idx, Color::WHITE);
+                }
+                // Pitfall 3 (RESEARCH.md): if EntitySpawned arrived BEFORE EntityAssigned,
+                // owned_entity_cell is already set — center the camera now.
+                if let Some(cell) = self.owned_entity_cell {
+                    self.center_camera_on_cell(cell);
+                }
+            }
+
+            // -----------------------------------------------------------------------
+            // Phase 3.1 DeltaEvent arms
+            // -----------------------------------------------------------------------
+
+            DeltaEvent::CharacterCreated(_resp) => {
+                // Notify the CharacterCreationScreen so it hides itself and clears pending state.
+                // Path from MacroView (Main/MacroView): ../CharacterCreationLayer/CharacterCreationScreen
+                let maybe_screen: Option<Gd<CharacterCreationScreen>> = self
+                    .base()
+                    .try_get_node_as::<CharacterCreationScreen>(
+                        "../CharacterCreationLayer/CharacterCreationScreen",
+                    );
+                if let Some(mut screen) = maybe_screen {
+                    screen.bind_mut().on_creation_success();
+                } else {
+                    godot_print!(
+                        "MacroView: CharacterCreated received but CharacterCreationScreen not found"
+                    );
+                }
+            }
+
+            DeltaEvent::NameSuggestions(resp) => {
+                // Forward the name suggestions to CharacterCreationScreen.
+                // Collect owned GString values and use extend (AsArg<GString> uses ByRef).
+                let gstrings: Vec<GString> = resp.names.iter().map(|n| GString::from(n.as_str())).collect();
+                let mut arr = PackedStringArray::new();
+                arr.extend(gstrings);
+                let maybe_screen: Option<Gd<CharacterCreationScreen>> = self
+                    .base()
+                    .try_get_node_as::<CharacterCreationScreen>(
+                        "../CharacterCreationLayer/CharacterCreationScreen",
+                    );
+                if let Some(mut screen) = maybe_screen {
+                    screen.bind_mut().on_name_suggestions(arr);
+                } else {
+                    godot_print!(
+                        "MacroView: NameSuggestions received but CharacterCreationScreen not found"
+                    );
+                }
+            }
+
+            DeltaEvent::CharacterCreationFailed { reason } => {
+                godot_print!("CharacterCreation failed: {}", reason);
+                let maybe_screen: Option<Gd<CharacterCreationScreen>> = self
+                    .base()
+                    .try_get_node_as::<CharacterCreationScreen>(
+                        "../CharacterCreationLayer/CharacterCreationScreen",
+                    );
+                if let Some(mut screen) = maybe_screen {
+                    screen.bind_mut().on_creation_failed(GString::from(reason.as_str()));
+                } else {
+                    godot_print!(
+                        "MacroView: CharacterCreationFailed received but CharacterCreationScreen not found"
+                    );
                 }
             }
         }
@@ -943,6 +1015,35 @@ impl MacroView {
             .get(cell_id as usize)
             .copied()
             .unwrap_or(Vector2::ZERO)
+    }
+
+    /// Center the camera on the given cell's centroid (D-12, UI-SPEC §Player-Dot Map Token Contract).
+    ///
+    /// Camera zoom is NOT changed — the player stays at whatever zoom they were at.
+    ///
+    /// Guards against:
+    /// - `cell_id` out of bounds (centroid_lookup empty or index >= len)
+    /// - Uninitialized centroid (Vector2::ZERO = unset slot — skip center)
+    ///
+    /// Safe to call before EntitySpawned if centroid_lookup is not yet populated;
+    /// in that case both guards fire and the call is a safe no-op.
+    fn center_camera_on_cell(&mut self, cell_id: u32) {
+        if (cell_id as usize) >= self.centroid_lookup.len() {
+            return;
+        }
+        let pos = self.centroid_lookup[cell_id as usize];
+        if pos == Vector2::ZERO {
+            // Uninitialized cell slot — skip.
+            return;
+        }
+        let mut base = self.base_mut();
+        if let Some(mut cam) = base.try_get_node_as::<Camera2D>("MapCamera") {
+            cam.set_position(pos);
+            godot_print!(
+                "MacroView: camera centered on cell {} at ({:.0},{:.0})",
+                cell_id, pos.x, pos.y
+            );
+        }
     }
 
     fn set_token_transform(&mut self, idx: i32, pos: Vector2) {

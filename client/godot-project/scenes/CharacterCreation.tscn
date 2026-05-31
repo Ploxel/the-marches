@@ -1,0 +1,336 @@
+[gd_scene load_steps=3 format=3 uid="uid://character_creation_scene"]
+
+[ext_resource type="Script" path="res://scripts/character_creation.gd" id="1_cc_script"]
+
+[node name="CharacterCreationScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+mouse_filter = 0
+script = ExtResource("1_cc_script")
+
+[node name="ModalBg" type="ColorRect" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 0.0
+color = Color(0, 0, 0, 0.55)
+mouse_filter = 1
+
+[node name="ModalCard" type="Panel" parent="."]
+layout_mode = 3
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -290.0
+offset_right = 240.0
+offset_bottom = 290.0
+custom_minimum_size = Vector2(480, 580)
+mouse_filter = 0
+
+[node name="StepHeader" type="HBoxContainer" parent="ModalCard"]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 464.0
+offset_bottom = 44.0
+custom_minimum_size = Vector2(448, 32)
+theme_override_constants/separation = 4
+
+[node name="StepDot1" type="ColorRect" parent="ModalCard/StepHeader"]
+custom_minimum_size = Vector2(10, 10)
+layout_mode = 2
+color = Color(0.941, 0.925, 0.831, 1)
+
+[node name="StepDot2" type="ColorRect" parent="ModalCard/StepHeader"]
+custom_minimum_size = Vector2(10, 10)
+layout_mode = 2
+color = Color(0.4, 0.4, 0.4, 0.6)
+
+[node name="StepDot3" type="ColorRect" parent="ModalCard/StepHeader"]
+custom_minimum_size = Vector2(10, 10)
+layout_mode = 2
+color = Color(0.4, 0.4, 0.4, 0.6)
+
+[node name="StepDot4" type="ColorRect" parent="ModalCard/StepHeader"]
+custom_minimum_size = Vector2(10, 10)
+layout_mode = 2
+color = Color(0.4, 0.4, 0.4, 0.6)
+
+[node name="StepDot5" type="ColorRect" parent="ModalCard/StepHeader"]
+custom_minimum_size = Vector2(10, 10)
+layout_mode = 2
+color = Color(0.4, 0.4, 0.4, 0.6)
+
+[node name="StepLabel" type="Label" parent="ModalCard/StepHeader"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Choose your culture"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="StepBody" type="Control" parent="ModalCard"]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 52.0
+offset_right = 464.0
+offset_bottom = 530.0
+custom_minimum_size = Vector2(448, 478)
+
+[node name="Step1_Culture" type="VBoxContainer" parent="ModalCard/StepBody"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 448.0
+offset_bottom = 478.0
+custom_minimum_size = Vector2(448, 0)
+
+[node name="CultureHeading" type="Label" parent="ModalCard/StepBody/Step1_Culture"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Choose your culture"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="CultureList" type="VBoxContainer" parent="ModalCard/StepBody/Step1_Culture"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Step2_Name" type="VBoxContainer" parent="ModalCard/StepBody"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 448.0
+offset_bottom = 478.0
+custom_minimum_size = Vector2(448, 0)
+visible = false
+
+[node name="NameHeading" type="Label" parent="ModalCard/StepBody/Step2_Name"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Choose your name"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="SuggestionList" type="VBoxContainer" parent="ModalCard/StepBody/Step2_Name"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="SuggestionStatus" type="Label" parent="ModalCard/StepBody/Step2_Name"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Generating names..."
+modulate = Color(0.478, 0.471, 0.408, 1)
+
+[node name="RegenerateNames" type="Button" parent="ModalCard/StepBody/Step2_Name"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 28)
+text = "Regenerate names"
+
+[node name="EnterNameSep" type="HBoxContainer" parent="ModalCard/StepBody/Step2_Name"]
+layout_mode = 2
+
+[node name="EnterNameLabel" type="Label" parent="ModalCard/StepBody/Step2_Name/EnterNameSep"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Or enter a name:"
+modulate = Color(0.478, 0.471, 0.408, 1)
+
+[node name="NameInput" type="LineEdit" parent="ModalCard/StepBody/Step2_Name"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 32)
+placeholder_text = "Type a name..."
+max_length = 32
+
+[node name="NameErrorLabel" type="Label" parent="ModalCard/StepBody/Step2_Name"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = ""
+modulate = Color(0.753, 0.314, 0.314, 1)
+visible = false
+
+[node name="Step3_Class" type="VBoxContainer" parent="ModalCard/StepBody"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 448.0
+offset_bottom = 478.0
+custom_minimum_size = Vector2(448, 0)
+visible = false
+
+[node name="ClassHeading" type="Label" parent="ModalCard/StepBody/Step3_Class"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Choose your origin"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="ClassTabs" type="TabContainer" parent="ModalCard/StepBody/Step3_Class"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 380)
+
+[node name="Rural" type="VBoxContainer" parent="ModalCard/StepBody/Step3_Class/ClassTabs"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Urbano" type="VBoxContainer" parent="ModalCard/StepBody/Step3_Class/ClassTabs"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Enlistado" type="VBoxContainer" parent="ModalCard/StepBody/Step3_Class/ClassTabs"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Instruido" type="VBoxContainer" parent="ModalCard/StepBody/Step3_Class/ClassTabs"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Marginal" type="VBoxContainer" parent="ModalCard/StepBody/Step3_Class/ClassTabs"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Step4_Traits" type="VBoxContainer" parent="ModalCard/StepBody"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 448.0
+offset_bottom = 478.0
+custom_minimum_size = Vector2(448, 0)
+visible = false
+
+[node name="TraitsHeading" type="Label" parent="ModalCard/StepBody/Step4_Traits"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Inherited traits"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="TraitsBody" type="Label" parent="ModalCard/StepBody/Step4_Traits"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+autowrap_mode = 2
+text = "Your lineage shapes you. Traits shown below were determined by your culture and lineage."
+modulate = Color(0.478, 0.471, 0.408, 1)
+
+[node name="TraitsList" type="VBoxContainer" parent="ModalCard/StepBody/Step4_Traits"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="NoTraitsLabel" type="Label" parent="ModalCard/StepBody/Step4_Traits"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "No inherited traits — a blank slate."
+modulate = Color(0.478, 0.471, 0.408, 1)
+
+[node name="Step5_Confirm" type="VBoxContainer" parent="ModalCard/StepBody"]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 448.0
+offset_bottom = 478.0
+custom_minimum_size = Vector2(448, 0)
+visible = false
+
+[node name="ConfirmHeading" type="Label" parent="ModalCard/StepBody/Step5_Confirm"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Ready to begin?"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="SummaryContainer" type="VBoxContainer" parent="ModalCard/StepBody/Step5_Confirm"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="SummaryName" type="Label" parent="ModalCard/StepBody/Step5_Confirm/SummaryContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Name: —"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="SummaryCulture" type="Label" parent="ModalCard/StepBody/Step5_Confirm/SummaryContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Culture: —"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="SummaryFaction" type="Label" parent="ModalCard/StepBody/Step5_Confirm/SummaryContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Faction: —"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="SummaryClass" type="Label" parent="ModalCard/StepBody/Step5_Confirm/SummaryContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Origin: —"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="SummaryTraits" type="Label" parent="ModalCard/StepBody/Step5_Confirm/SummaryContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Traits: none"
+modulate = Color(0.910, 0.894, 0.816, 1)
+
+[node name="AgeNote" type="Label" parent="ModalCard/StepBody/Step5_Confirm"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Minimum age: 16"
+modulate = Color(0.478, 0.471, 0.408, 1)
+
+[node name="ErrorPanel" type="Panel" parent="ModalCard"]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 200.0
+offset_right = 464.0
+offset_bottom = 380.0
+visible = false
+
+[node name="ErrorLabel" type="Label" parent="ModalCard/ErrorPanel"]
+layout_mode = 0
+offset_left = 8.0
+offset_top = 8.0
+offset_right = 432.0
+offset_bottom = 172.0
+autowrap_mode = 2
+theme_override_font_sizes/font_size = 13
+text = ""
+modulate = Color(0.753, 0.314, 0.314, 1)
+
+[node name="FooterRow" type="HBoxContainer" parent="ModalCard"]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 540.0
+offset_right = 464.0
+offset_bottom = 572.0
+custom_minimum_size = Vector2(448, 32)
+
+[node name="BackButton" type="Button" parent="ModalCard/FooterRow"]
+layout_mode = 2
+text = "Back"
+visible = false
+
+[node name="StartOverButton" type="Button" parent="ModalCard/FooterRow"]
+layout_mode = 2
+text = "Start Over"
+visible = false
+
+[node name="FooterSpacer" type="Control" parent="ModalCard/FooterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="NextButton" type="Button" parent="ModalCard/FooterRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(120, 32)
+text = "Next"
+disabled = true
