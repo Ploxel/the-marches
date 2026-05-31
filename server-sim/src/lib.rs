@@ -23,3 +23,4 @@ pub mod observability;
 pub mod persistence;
 pub mod net;
 pub mod streaming;
+pub mod character;
