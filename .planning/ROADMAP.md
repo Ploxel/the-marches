@@ -156,6 +156,21 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   - **Distributed locks (INFRA-05)** land here because streaming handover discipline (region migration, manifest delivery atomicity) needs them before P4 piles tactical state on top.
   - **Pitfall focus:** SUMMARY.md §5.7.1 R-Tree+flat-grid layering, §5.7.2 Voronoi dual-role, §5.7.4 latency budget, plus PITFALLS #8 (hot/cold persistence write discipline through the streaming protocol).
 
+### Phase 03.1: Player-Dot Foundation
+
+**Goal**: Ship a THIN playable-character foundation so every later phase is experienced as *your* character — character creation (name via the culture name-gen system, lineage, culture, inherited genetic traits) that determines starting cell + starting resources + faction alignment; a base D&D-style attribute sheet (the player character uses the full system, NPCs use base attributes only); and persistent character identity with a presence on the macro map. Deep life-sim loops (socioeconomic role, economy/land, marriage/succession, adventuring, survival) are explicitly DEFERRED to P5/P6.
+**Mode:** mvp
+**Depends on**: Phase 3
+**Requirements**: TBD — derived during discuss/plan (character-creation + identity scope).
+**Canonical refs**: `.planning/VISION-player-dot.md`
+
+**Plans**: TBD
+**UI hint**: yes
+**Notes:**
+
+  - Inserted 2026-05-31 via decimal insert (combat wedge stays Phase 4 — no renumber). Reframes the project toward the experience-first Player-Dot loop while keeping the tech-risk-first order for the make-or-break combat wedge.
+  - **SCOPE GUARD:** foundation only. The full Player-Dot life-sim spans P4 (combat-as-character, CHAR-04/05), P5 (economy/land/logistics), P6 (dynasty/marriage/succession/offline-AI). Do not pull those loops forward.
+
 ### Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)
 
 **Goal**: Deliver the headline differentiator — a macro army-as-Legion-token that desfragments into per-soldier entities on a 500v500 tactical sub-map at fluid framerate, with tick-based initiative, blind tactical resource allocation, and competent auto-micro AI so the player commands at squad/army level.
