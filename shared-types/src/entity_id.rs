@@ -56,6 +56,8 @@ pub enum EntityKind {
     River,
     TradeRoute,
     Garrison,
+    /// Player character entity kind — added Phase 3.1 for player EntityId allocation.
+    PlayerCharacter,
 }
 
 /// Monotonic entity sequence counter per kind, using BTreeMap for determinism (D-07).
@@ -96,13 +98,11 @@ impl EntityCounter {
 
     /// Allocate the next EntityId for a live connected player on the given shard.
     ///
-    /// Uses `EntityKind::Garrison` as the player-entity bucket (arbitrary reuse for P2;
-    /// a dedicated `Player` kind can be added in P3 without breaking existing IDs since
-    /// shard+generation+seq are sufficient for uniqueness).
+    /// Uses `EntityKind::PlayerCharacter` for player entity ID allocation (added Phase 3.1).
     ///
-    /// Generation is fixed at 0 for P2 (no entity recycling yet).
+    /// Generation is fixed at 0 for P2/P3 (no entity recycling yet).
     pub fn next_id(&mut self, shard_id: u16) -> EntityId {
-        let seq = self.next(EntityKind::Garrison);
+        let seq = self.next(EntityKind::PlayerCharacter);
         EntityId::new(shard_id, 0, seq)
     }
 }
@@ -133,5 +133,35 @@ mod tests {
         assert_eq!(c.next(EntityKind::Burg), 0);
         assert_eq!(c.next(EntityKind::Burg), 1);
         assert_eq!(c.next(EntityKind::Cell), 0); // independent counter per kind
+    }
+
+    /// Test 1 (Task 2): EntityKind::PlayerCharacter is a valid BTreeMap key and EntityCounter works.
+    #[test]
+    fn entity_kind_player_character_btreemap_and_counter() {
+        let mut c = EntityCounter::new();
+        // PlayerCharacter counter starts at 0 independently
+        assert_eq!(c.next(EntityKind::PlayerCharacter), 0);
+        assert_eq!(c.next(EntityKind::PlayerCharacter), 1);
+        // Garrison counter is unaffected
+        assert_eq!(c.next(EntityKind::Garrison), 0);
+        // PlayerCharacter can be used as a BTreeMap key
+        let mut map: std::collections::BTreeMap<EntityKind, u32> = std::collections::BTreeMap::new();
+        map.insert(EntityKind::PlayerCharacter, 42);
+        assert_eq!(map.get(&EntityKind::PlayerCharacter), Some(&42));
+    }
+
+    /// Test: next_id uses EntityKind::PlayerCharacter for player entity allocation (Phase 3.1).
+    #[test]
+    fn next_id_uses_player_character_kind() {
+        let mut c = EntityCounter::new();
+        let id = c.next_id(1);
+        assert_eq!(id.shard_id(), 1);
+        assert_eq!(id.generation(), 0);
+        assert_eq!(id.seq(), 0);
+        // Second call increments PlayerCharacter counter, not Garrison
+        let id2 = c.next_id(1);
+        assert_eq!(id2.seq(), 1);
+        // Garrison counter must still be at 0 (untouched by next_id)
+        assert_eq!(c.next(EntityKind::Garrison), 0);
     }
 }

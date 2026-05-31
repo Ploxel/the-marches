@@ -11,7 +11,14 @@
 //!   No continuous position broadcast.
 //! - No f32/f64 anywhere. All positions are u32 cell IDs.
 //! - serde derives use the inline `serde::` path (not `use serde::*`).
+//! - **Append-only policy:** postcard encodes enums by variant index (0-based). Inserting
+//!   a new variant mid-sequence shifts all higher indices, corrupting existing serialized
+//!   data. New variants MUST be appended at the END of each enum (T-03.1-01 mitigation).
 
+use crate::character_creation::{
+    CharacterCreationRequest, CharacterCreationResponse, NameSuggestionRequest,
+    NameSuggestionResponse,
+};
 use crate::entity_id::EntityId;
 
 /// A single logical action from a client for one tick.
@@ -54,6 +61,11 @@ pub enum ClientAction {
     /// Routes through the existing action channel. Server-side routing to the
     /// StreamingCoordinator is owned by 03-02 Task 4 (BLOCKER D).
     ManifestRequest(RegionManifestRequest),
+    // --- Phase 3.1 additions: append-only, never insert above ---
+    /// Submit a character creation form. Server validates and responds via DeltaEvent::CharacterCreated.
+    CharacterCreate(CharacterCreationRequest),
+    /// Request culturally appropriate name suggestions. Server responds via DeltaEvent::NameSuggestions.
+    RequestNameSuggestions(NameSuggestionRequest),
 }
 
 /// A server→client delta frame sent once per lockstep tick.
@@ -100,6 +112,13 @@ pub enum DeltaEvent {
     /// The client stores `entity_id` as its owned entity for send_move() calls.
     /// Not broadcast to other clients — only the owning client receives this.
     EntityAssigned { entity_id: EntityId },
+    // --- Phase 3.1 additions: append-only, never insert above ---
+    /// Character creation succeeded. Carries the full creation result.
+    CharacterCreated(CharacterCreationResponse),
+    /// Name suggestions in response to ClientAction::RequestNameSuggestions.
+    NameSuggestions(NameSuggestionResponse),
+    /// Character creation failed. `reason` is a human-readable error message.
+    CharacterCreationFailed { reason: String },
 }
 
 /// A record of a single client action used for deterministic replay (D-18).
@@ -193,6 +212,10 @@ pub struct RegionManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::character_creation::{
+        CharacterCreationRequest, CharacterCreationResponse, CongenitalTraitEntry,
+        NameSuggestionRequest, NameSuggestionResponse,
+    };
     use crate::entity_id::EntityId;
 
     fn test_entity() -> EntityId {
@@ -384,6 +407,114 @@ mod tests {
         assert_eq!(decoded.height_samples.samples.len(), 4096);
         assert_eq!(decoded.burg_pins.len(), 1);
         assert_eq!(decoded.burg_pins[0].burg_id, 7);
+    }
+
+    /// Test T2-1: ClientAction::CharacterCreate round-trips and existing variants unaffected.
+    #[test]
+    fn client_action_character_create_roundtrip() {
+        let req = CharacterCreationRequest {
+            culture_id: 5,
+            origin_class_id: 12,
+            chosen_name: "Brennan".to_string(),
+            client_seed: 0x1234_5678_9ABC_DEF0,
+        };
+        let action = ClientAction::CharacterCreate(req);
+        let frame = ActionFrame { tick: 10, action };
+        let bytes = postcard::to_allocvec(&frame).expect("serialize CharacterCreate");
+        let decoded: ActionFrame = postcard::from_bytes(&bytes).expect("deserialize CharacterCreate");
+        match decoded.action {
+            ClientAction::CharacterCreate(r) => {
+                assert_eq!(r.culture_id, 5);
+                assert_eq!(r.origin_class_id, 12);
+                assert_eq!(r.chosen_name, "Brennan");
+                assert_eq!(r.client_seed, 0x1234_5678_9ABC_DEF0);
+            }
+            _ => panic!("expected CharacterCreate"),
+        }
+
+        // Verify existing variants still round-trip (regression guard)
+        let ping = ActionFrame { tick: 1, action: ClientAction::Ping };
+        let bytes = postcard::to_allocvec(&ping).expect("serialize Ping");
+        let decoded: ActionFrame = postcard::from_bytes(&bytes).expect("deserialize Ping");
+        matches!(decoded.action, ClientAction::Ping);
+    }
+
+    /// Test T2-2: ClientAction::RequestNameSuggestions round-trips.
+    #[test]
+    fn client_action_request_name_suggestions_roundtrip() {
+        let req = NameSuggestionRequest { culture_id: 3, count: 8 };
+        let action = ClientAction::RequestNameSuggestions(req);
+        let frame = ActionFrame { tick: 5, action };
+        let bytes = postcard::to_allocvec(&frame).expect("serialize RequestNameSuggestions");
+        let decoded: ActionFrame = postcard::from_bytes(&bytes).expect("deserialize RequestNameSuggestions");
+        match decoded.action {
+            ClientAction::RequestNameSuggestions(r) => {
+                assert_eq!(r.culture_id, 3);
+                assert_eq!(r.count, 8);
+            }
+            _ => panic!("expected RequestNameSuggestions"),
+        }
+    }
+
+    /// Test T2-3: DeltaEvent::CharacterCreated round-trips.
+    #[test]
+    fn delta_event_character_created_roundtrip() {
+        let resp = CharacterCreationResponse {
+            entity_id: EntityId::new(0, 0, 99),
+            spawn_cell: 500,
+            final_stats: [10, 12, 8, 14, 11, 9],
+            congenital_traits: vec![CongenitalTraitEntry { trait_id: 3, level: 1 }],
+            starting_skills: vec![(0u8, 1u8)],
+            faction_id: 2,
+            faction_name: "The Free Companies".to_string(),
+            culture_name: "Lowlander".to_string(),
+        };
+        let event = DeltaEvent::CharacterCreated(resp);
+        let bytes = postcard::to_allocvec(&event).expect("serialize CharacterCreated");
+        let decoded: DeltaEvent = postcard::from_bytes(&bytes).expect("deserialize CharacterCreated");
+        match decoded {
+            DeltaEvent::CharacterCreated(r) => {
+                assert_eq!(r.entity_id, EntityId::new(0, 0, 99));
+                assert_eq!(r.spawn_cell, 500);
+                assert_eq!(r.final_stats, [10, 12, 8, 14, 11, 9]);
+                assert_eq!(r.faction_name, "The Free Companies");
+            }
+            _ => panic!("expected CharacterCreated"),
+        }
+    }
+
+    /// Test T2-4: DeltaEvent::NameSuggestions round-trips.
+    #[test]
+    fn delta_event_name_suggestions_roundtrip() {
+        let resp = NameSuggestionResponse {
+            names: vec!["Aldric".to_string(), "Caelia".to_string()],
+        };
+        let event = DeltaEvent::NameSuggestions(resp);
+        let bytes = postcard::to_allocvec(&event).expect("serialize NameSuggestions");
+        let decoded: DeltaEvent = postcard::from_bytes(&bytes).expect("deserialize NameSuggestions");
+        match decoded {
+            DeltaEvent::NameSuggestions(r) => {
+                assert_eq!(r.names.len(), 2);
+                assert_eq!(r.names[0], "Aldric");
+            }
+            _ => panic!("expected NameSuggestions"),
+        }
+    }
+
+    /// Test T2-5: DeltaEvent::CharacterCreationFailed round-trips.
+    #[test]
+    fn delta_event_character_creation_failed_roundtrip() {
+        let event = DeltaEvent::CharacterCreationFailed {
+            reason: "Name contains forbidden characters".to_string(),
+        };
+        let bytes = postcard::to_allocvec(&event).expect("serialize CharacterCreationFailed");
+        let decoded: DeltaEvent = postcard::from_bytes(&bytes).expect("deserialize CharacterCreationFailed");
+        match decoded {
+            DeltaEvent::CharacterCreationFailed { reason } => {
+                assert_eq!(reason, "Name contains forbidden characters");
+            }
+            _ => panic!("expected CharacterCreationFailed"),
+        }
     }
 
     /// Test 6: ReplayFrame round-trips preserving all four fields.

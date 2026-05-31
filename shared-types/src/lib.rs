@@ -9,3 +9,4 @@ pub mod entity_id;
 pub mod world_primitives;
 pub mod components;
 pub mod wire_protocol;
+pub mod character_creation;
