@@ -33,8 +33,8 @@ use crate::ecs_components::{
 };
 use crate::names::{validate_name, CultureNameGen};
 use shared_types::character_creation::{
-    CharacterCreationRequest, CharacterCreationResponse, CongenitalTraitEntry,
-    NameSuggestionRequest, NameSuggestionResponse, SKILL_COUNT,
+    CharacterCreationRequest, CharacterCreationResponse, NameSuggestionRequest,
+    NameSuggestionResponse, SKILL_COUNT,
 };
 use shared_types::entity_id::{EntityCounter, EntityId, EntityKind};
 use shared_types::wire_protocol::DeltaEvent;
@@ -154,8 +154,8 @@ impl CharacterCreationHandler {
         // ------------------------------------------------------------------
         let template = &CLASS_TEMPLATES[request.origin_class_id as usize];
         let mut base_stats = [I16F16::from_num(0i32); 6];
-        for i in 0..6 {
-            base_stats[i] = I16F16::from_num(10i32)
+        for (i, stat) in base_stats.iter_mut().enumerate() {
+            *stat = I16F16::from_num(10i32)
                 + I16F16::from_num(template.stat_bonuses[i] as i32);
         }
 
@@ -173,11 +173,11 @@ impl CharacterCreationHandler {
                 .iter()
                 .find(|d| d.id == entry.trait_id)
             {
-                for i in 0..6 {
+                for (i, stat) in base_stats.iter_mut().enumerate() {
                     let delta = I16F16::from_num(
                         def.stat_delta_per_level[i] as i32 * entry.level as i32,
                     );
-                    base_stats[i] = base_stats[i] + delta;
+                    *stat += delta;
                 }
             }
         }
