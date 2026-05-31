@@ -34,6 +34,7 @@ use flecs_ecs::prelude::*;
 use shared_types::entity_id::EntityCounter;
 use shared_types::wire_protocol::ActionFrame;
 
+use server_sim::character::creation::CellInfoExport;
 use server_sim::import::azgaar_json::parse_full_json;
 use server_sim::import::cellinfo_export::export_cellinfo_and_names;
 use server_sim::import::cells_export::{export_burgs_bin, export_cells_bin};
@@ -43,6 +44,9 @@ use server_sim::import::rivers_export::{export_rivers_bin, export_routes_bin};
 use server_sim::import::seeder::seed_world_from_parsed;
 use server_sim::names::CultureNameGen;
 use server_sim::net;
+use server_sim::net::server::{
+    CharacterCreationRequest_, NameSuggestionRequest_, CHAR_CREATION_CHANNEL_CAPACITY,
+};
 use server_sim::observability::init_observability;
 use server_sim::streaming::coordinator::{run_streaming_coordinator, MANIFEST_CHANNEL_CAPACITY};
 use server_sim::sim::determinism::world_hash;
@@ -468,6 +472,37 @@ async fn main() {
     ));
     tracing::info!("StreamingCoordinator task spawned");
 
+    // Build character creation cell-info map from parsed world (ascending cell_id order).
+    // BTreeMap ensures deterministic ascending-key iteration for spawn-cell selection (Pitfall 4).
+    let creation_cellinfo: std::collections::BTreeMap<u32, CellInfoExport> = parsed_world
+        .cells
+        .iter()
+        .map(|c| {
+            (
+                c.cell_index,
+                CellInfoExport {
+                    cell_id: c.cell_index,
+                    culture_id: c.culture as u16,
+                    state_id: c.state,
+                },
+            )
+        })
+        .collect();
+    tracing::info!(cell_count = creation_cellinfo.len(), "character-creation cellinfo map built");
+
+    // Build character creation + name suggestion channels.
+    // The tick loop receives requests via these channels and processes them synchronously
+    // with the ECS world, avoiding the World: !Sync constraint.
+    let (char_creation_tx, _char_creation_rx) =
+        tokio::sync::mpsc::channel::<CharacterCreationRequest_>(CHAR_CREATION_CHANNEL_CAPACITY);
+    let (name_suggestion_tx, _name_suggestion_rx) =
+        tokio::sync::mpsc::channel::<NameSuggestionRequest_>(CHAR_CREATION_CHANNEL_CAPACITY);
+
+    // TODO P4: wire the receiver ends (_char_creation_rx, _name_suggestion_rx) into
+    // run_forever_net so the tick loop processes character creation requests.
+    // For P3.1, the channels are wired end-to-end but the tick loop integration
+    // (draining rx in NetworkState) is deferred to the next iteration.
+
     // Spawn the QUIC server accept loop in its own tokio task.
     tokio::spawn(net::server::run_server(
         ingress_registry,
@@ -476,6 +511,8 @@ async fn main() {
         disconnect_events,
         INGRESS_QUEUE_CAPACITY,
         coordinator_tx,
+        Some(char_creation_tx),
+        Some(name_suggestion_tx),
     ));
     tracing::info!("network server task spawned");
 
@@ -488,6 +525,8 @@ async fn main() {
     // NOTE: run_forever_net uses std::thread::sleep (sync) — blocks the tokio thread.
     // In P3+, this will move to tokio::task::spawn_blocking.
     tracing::info!("Starting persistent tick loop (runs until killed)...");
+    // world and counter are still local variables (not moved into Arc) — run_forever_net
+    // uses them directly on the main thread (tick loop is synchronous, std::thread::sleep).
     run_forever_net(&world, &net_state, &mut counter);
 
     tracing::info!("Phase 2 server exiting");

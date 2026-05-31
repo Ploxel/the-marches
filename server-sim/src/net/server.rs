@@ -32,10 +32,29 @@ use quinn::{Endpoint, ServerConfig};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use shared_types::wire_protocol::{ActionFrame, RegionManifest, TickFrame};
 use tokio::sync::mpsc;
-use tokio::io::AsyncWriteExt;
 
 use crate::net::egress::run_egress;
 use crate::streaming::coordinator::ManifestRequest;
+
+/// A character-creation request routed from the async ingress path to the tick loop.
+///
+/// The tick loop processes these requests synchronously (same thread as ECS), avoiding the
+/// `World: !Sync` barrier that prevents sharing an `Arc<World>` with async tokio tasks.
+///
+/// `egress_tx` is the per-client egress sender; the tick loop uses it to push the
+/// CharacterCreated or CharacterCreationFailed response back to the requesting client.
+pub type CharacterCreationRequest_ = (
+    u16,                                             // client_id
+    shared_types::character_creation::CharacterCreationRequest, // the request
+    tokio::sync::mpsc::Sender<shared_types::wire_protocol::TickFrame>, // egress for response
+);
+
+/// A name suggestion request routed from the async ingress path to the tick loop.
+pub type NameSuggestionRequest_ = (
+    u16,                                            // client_id
+    shared_types::character_creation::NameSuggestionRequest,
+    tokio::sync::mpsc::Sender<shared_types::wire_protocol::TickFrame>,
+);
 
 /// Newtype for client connection IDs.
 ///
@@ -63,6 +82,9 @@ pub type IngressRegistry = Arc<Mutex<BTreeMap<u16, Arc<ArrayQueue<ActionFrame>>>
 /// Populated by the accept loop on connect; drained by the tick loop fanout.
 pub type EgressRegistry = Arc<Mutex<BTreeMap<u16, mpsc::Sender<TickFrame>>>>;
 
+/// Channel capacity for character creation + name suggestion request queues.
+pub const CHAR_CREATION_CHANNEL_CAPACITY: usize = 32;
+
 /// Start the QUIC server and accept client connections indefinitely.
 ///
 /// Each accepted connection is handled in a spawned tokio task. On connect, a
@@ -73,10 +95,15 @@ pub type EgressRegistry = Arc<Mutex<BTreeMap<u16, mpsc::Sender<TickFrame>>>>;
 /// `coordinator_tx` is the sender side of the StreamingCoordinator's request channel.
 /// ManifestRequest frames from clients are routed here (SC-1, 03-02 Task 4).
 ///
+/// `char_creation_tx` / `name_suggestion_tx` are optional senders for routing
+/// character creation and name suggestion requests to the tick loop (Phase 3.1, Plan 03).
+/// When None, those frames pass to the tick loop's ingress queue and are silently dropped.
+///
 /// # Errors
 ///
 /// Returns an error if TLS cert generation or endpoint creation fails. A failed
 /// per-connection handshake does NOT terminate the accept loop (CR-03).
+#[allow(clippy::too_many_arguments)]
 pub async fn run_server(
     ingress_registry: IngressRegistry,
     egress_registry: EgressRegistry,
@@ -84,6 +111,8 @@ pub async fn run_server(
     disconnect_events: Arc<Mutex<Vec<u16>>>,
     queue_capacity: usize,
     coordinator_tx: mpsc::Sender<ManifestRequest>,
+    char_creation_tx: Option<mpsc::Sender<CharacterCreationRequest_>>,
+    name_suggestion_tx: Option<mpsc::Sender<NameSuggestionRequest_>>,
 ) -> anyhow::Result<()> {
     let server_config = build_server_config()?;
     let addr: SocketAddr = BIND_ADDR.parse()?;
@@ -165,6 +194,8 @@ pub async fn run_server(
             egress_rx,
             disconnect_events.clone(),
             coordinator_tx.clone(),
+            char_creation_tx.clone(),
+            name_suggestion_tx.clone(),
         ));
     }
 
@@ -178,6 +209,11 @@ pub async fn run_server(
 ///
 /// ManifestRequest frames from this connection are routed to `coordinator_tx`
 /// rather than the tick loop's ingress queue (SC-1, 03-02 Task 4).
+///
+/// Character creation / name suggestion frames are routed to char_creation_tx /
+/// name_suggestion_tx when Some (Phase 3.1, Plan 03). The tick loop drains those
+/// channels and processes the requests with ECS access.
+#[allow(clippy::too_many_arguments)]
 async fn handle_connection(
     conn: quinn::Connection,
     client_id: ClientId,
@@ -187,6 +223,8 @@ async fn handle_connection(
     egress_rx: mpsc::Receiver<TickFrame>,
     disconnect_events: Arc<Mutex<Vec<u16>>>,
     coordinator_tx: mpsc::Sender<ManifestRequest>,
+    char_creation_tx: Option<mpsc::Sender<CharacterCreationRequest_>>,
+    name_suggestion_tx: Option<mpsc::Sender<NameSuggestionRequest_>>,
 ) {
     // Server→Client: open a unidirectional send stream.
     let send = match conn.open_uni().await {
@@ -198,6 +236,17 @@ async fn handle_connection(
             push_disconnect(&disconnect_events, client_id.0);
             return;
         }
+    };
+
+    // Obtain a clone of this client's egress mpsc sender for character-creation responses.
+    // The sender was registered in egress_registry by the accept loop just before spawning
+    // this task. Clone it now so character creation responses can be pushed directly to
+    // the requesting client (never broadcast — T-03.1-08 / design intent).
+    let egress_sender_for_char: Option<mpsc::Sender<TickFrame>> = {
+        egress_registry
+            .lock()
+            .ok()
+            .and_then(|reg| reg.get(&client_id.0).cloned())
     };
 
     // Start egress FIRST, before accepting the ingress stream. A QUIC unidirectional
@@ -223,9 +272,8 @@ async fn handle_connection(
         }
     };
 
-    // Run ingress with ManifestRequest routing (SC-1, 03-02 Task 4).
-    // ManifestRequest frames are routed to the StreamingCoordinator via coordinator_tx.
-    // All other ActionFrames continue to the ingress_queue for the tick loop.
+    // Run ingress with ManifestRequest routing (SC-1, 03-02 Task 4) and
+    // character creation dispatch (Phase 3.1, Plan 03).
     // Runs inline (not detached) so we know when the stream ends (CR-04 cleanup).
     run_ingress_with_routing(
         recv,
@@ -233,6 +281,9 @@ async fn handle_connection(
         client_id.0,
         coordinator_tx,
         conn,
+        char_creation_tx,
+        name_suggestion_tx,
+        egress_sender_for_char,
     )
     .await;
 
@@ -245,26 +296,29 @@ async fn handle_connection(
     tracing::info!(client_id = client_id.0, "client disconnected");
 }
 
-/// Ingress loop with ManifestRequest routing (SC-1, 03-02 Task 4).
+/// Ingress loop with ManifestRequest routing (SC-1, 03-02 Task 4) and
+/// character creation dispatch (Phase 3.1, Plan 03).
 ///
 /// Reads ActionFrames from the client's receive stream. For each frame:
-/// - `ClientAction::ManifestRequest`: route to StreamingCoordinator. Spawn an async
-///   task that sends the request to the coordinator, awaits the RegionManifest response
-///   (with 500 ms timeout), and writes the response to a new server→client uni stream.
-///   Non-fatal on timeout or coordinator error — logs warn and continues.
+/// - `ClientAction::ManifestRequest`: route to StreamingCoordinator.
+/// - `ClientAction::CharacterCreate`: route to char_creation_tx channel (tick loop processes it).
+/// - `ClientAction::RequestNameSuggestions`: route to name_suggestion_tx channel.
 /// - All other variants: push to `ingress_queue` for the ECS tick loop.
 ///
 /// The function returns when the client stream closes, enabling CR-04 cleanup in the caller.
+#[allow(clippy::too_many_arguments)]
 async fn run_ingress_with_routing(
     mut recv: quinn::RecvStream,
     ingress_queue: Arc<ArrayQueue<ActionFrame>>,
     client_id: u16,
     coordinator_tx: mpsc::Sender<ManifestRequest>,
     conn: quinn::Connection,
+    char_creation_tx: Option<mpsc::Sender<CharacterCreationRequest_>>,
+    name_suggestion_tx: Option<mpsc::Sender<NameSuggestionRequest_>>,
+    egress_sender: Option<mpsc::Sender<TickFrame>>,
 ) {
     use crate::net::ingress::MAX_FRAME_LEN;
     use shared_types::wire_protocol::ClientAction;
-    use tokio::io::AsyncReadExt;
 
     loop {
         // Read 4-byte big-endian length prefix.
@@ -398,6 +452,57 @@ async fn run_ingress_with_routing(
                 });
             }
 
+            ClientAction::CharacterCreate(req) => {
+                // Phase 3.1: route CharacterCreate to the tick loop via channel.
+                // The tick loop has synchronous ECS access — no World: !Sync issue.
+                if let (Some(tx), Some(sender)) = (&char_creation_tx, &egress_sender) {
+                    let msg = (client_id, req, sender.clone());
+                    if let Err(e) = tx.try_send(msg) {
+                        tracing::warn!(
+                            client_id,
+                            err = %e,
+                            "CharacterCreate: creation channel full or closed — dropping"
+                        );
+                    }
+                } else {
+                    // No creation channel — fall through to tick loop (silently dropped there).
+                    let action_frame = ActionFrame {
+                        tick: frame.tick,
+                        action: ClientAction::CharacterCreate(req),
+                    };
+                    if ingress_queue.push(action_frame).is_err() {
+                        tracing::warn!(client_id, "ingress queue full — dropping ActionFrame (T-02-03)");
+                    }
+                }
+            }
+
+            ClientAction::RequestNameSuggestions(req) => {
+                // Phase 3.1: route RequestNameSuggestions to the tick loop.
+                // T-03.1-09: cap count at 8 before sending to avoid DoS.
+                let capped_req = shared_types::character_creation::NameSuggestionRequest {
+                    culture_id: req.culture_id,
+                    count: req.count.min(8),
+                };
+                if let (Some(tx), Some(sender)) = (&name_suggestion_tx, &egress_sender) {
+                    let msg = (client_id, capped_req, sender.clone());
+                    if let Err(e) = tx.try_send(msg) {
+                        tracing::warn!(
+                            client_id,
+                            err = %e,
+                            "RequestNameSuggestions: channel full or closed — dropping"
+                        );
+                    }
+                } else {
+                    let action_frame = ActionFrame {
+                        tick: frame.tick,
+                        action: ClientAction::RequestNameSuggestions(capped_req),
+                    };
+                    if ingress_queue.push(action_frame).is_err() {
+                        tracing::warn!(client_id, "ingress queue full — dropping ActionFrame (T-02-03)");
+                    }
+                }
+            }
+
             _ => {
                 // Regular ActionFrame → tick loop ingress queue (T-02-03 bounded).
                 let action_frame = ActionFrame {
@@ -451,6 +556,7 @@ fn push_disconnect(disconnect_events: &Arc<Mutex<Vec<u16>>>, client_id: u16) {
 fn build_server_config() -> anyhow::Result<ServerConfig> {
     // Generate a self-signed certificate for localhost.
     let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()])?;
+    #[allow(clippy::useless_conversion)] // pre-existing: rcgen API changed between versions
     let cert_der = CertificateDer::from(cert.cert.der().clone());
     let key_der = PrivateKeyDer::try_from(cert.key_pair.serialize_der())
         .map_err(|e| anyhow::anyhow!("private key error: {}", e))?;
