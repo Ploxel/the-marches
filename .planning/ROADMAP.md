@@ -169,8 +169,8 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 **Wave 1** *(parallel - no shared files)*
 
-- [ ] 03.1-01-PLAN.md - shared-types wire contracts: CharacterCreationRequest/Response, SkillKind (39 skills), CongenitalTraitEntry, EntityKind::PlayerCharacter, ClientAction/DeltaEvent variants
-- [ ] 03.1-02-PLAN.md - server ECS foundation: PlayerSheet/SkillSet/CongenitalTraits/NpcPersonality/IsPlayerCharacter + CLASS_TEMPLATES[25] + TRAIT_POOL[14] + roll_traits()
+- [x] 03.1-01-PLAN.md - shared-types wire contracts: CharacterCreationRequest/Response, SkillKind (39 skills), CongenitalTraitEntry, EntityKind::PlayerCharacter, ClientAction/DeltaEvent variants
+- [x] 03.1-02-PLAN.md - server ECS foundation: PlayerSheet/SkillSet/CongenitalTraits/NpcPersonality/IsPlayerCharacter + CLASS_TEMPLATES[25] + TRAIT_POOL[14] + roll_traits()
 
 **Wave 2** *(blocked on Wave 1 - parallel)*
 
@@ -283,7 +283,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 | 1. ECS Core + Determinism Discipline | 4/7 | Complete    | 2026-05-28 |
 | 2. Network + Lockstep + Client Bootstrap | 4/4 | Complete    | 2026-05-29 |
 | 3. Open-World Streaming Infrastructure | 4/4 | Complete    | 2026-05-30 |
-| 3.1. Player-Dot Foundation | 0/4 | Planned | - |
+| 3.1. Player-Dot Foundation | 2/4 | In Progress|  |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |
 | 6. Geopolitical Contracts + Async + Magic + DM | 0/TBD | Not started | - |

@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: planning
-last_updated: "2026-05-31T03:42:57.431Z"
-last_activity: 2026-05-30
+status: executing
+last_updated: "2026-05-31T13:00:14.988Z"
+last_activity: 2026-05-31 -- Phase 03.1 execution started
 progress:
   total_phases: 8
   completed_phases: 2
-  total_plans: 16
+  total_plans: 20
   completed_plans: 13
   percent: 25
 ---
@@ -20,14 +20,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-27)
 
 **Core value:** A persistent feudal world that simulates millions of entities believably, where every fief, contract, and battle has weight because it persists — and where being offline doesn't mean being absent.
-**Current focus:** Phase 4 — tactical scale (macro↔micro combat wedge)
+**Current focus:** Phase 03.1 — player-dot-foundation-playable-character-creation-name-via-c
 
 ## Current Position
 
-Phase: 4
-Plan: Not started
-Status: Ready to plan
-Last activity: 2026-05-30
+Phase: 03.1 (player-dot-foundation-playable-character-creation-name-via-c) — EXECUTING
+Plan: 1 of 4
+Status: Executing Phase 03.1
+Last activity: 2026-05-31 -- Phase 03.1 execution started
 
 Progress: [████████░░] 75%
 
