@@ -468,9 +468,11 @@ fn apply_replay_frame(world: &World, frame: &ReplayFrame, flecs_ids: &BTreeMap<E
         ClientAction::Attack { .. }
         | ClientAction::Ritual { .. }
         | ClientAction::Ping
-        | ClientAction::ManifestRequest(_) => {
-            // Not wired in P2 replay path — ManifestRequest is routed to the
-            // StreamingCoordinator at ingress time and never recorded as a replay frame.
+        | ClientAction::ManifestRequest(_)
+        | ClientAction::CharacterCreate(_)
+        | ClientAction::RequestNameSuggestions(_) => {
+            // Not wired in the replay path — ManifestRequest and character-creation
+            // actions are routed at ingress time and never recorded as replay frames.
         }
     }
 }

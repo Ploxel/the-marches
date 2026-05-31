@@ -520,6 +520,14 @@ pub fn validate_and_apply_frame(
             // reached in production. Log and drop silently.
             tracing::debug!(client_id, "ManifestRequest reached tick loop — should be intercepted by ingress routing");
         }
+
+        ClientAction::CharacterCreate(_) | ClientAction::RequestNameSuggestions(_) => {
+            // Character creation + name-suggestion requests are handled on the quinn
+            // ingress path (server-sim/src/character/creation.rs, wired in 03.1-03),
+            // not as per-tick simulation actions. They must never reach the tick
+            // loop in production — log and drop, mirroring ManifestRequest above.
+            tracing::debug!(client_id, "character-creation action reached tick loop — should be intercepted by ingress routing");
+        }
     }
 }
 
@@ -655,6 +663,12 @@ fn event_source_cell(event: &DeltaEvent) -> u32 {
         DeltaEvent::EntityDespawned { cell, .. } => *cell,
         // EntityAssigned has no cell — should not reach fanout (filtered above).
         DeltaEvent::EntityAssigned { .. } => 0,
+        // Character-creation responses are sent directly to the requesting client
+        // (handled at ingress, 03.1-03), never AOI-fanned. Return 0 — they should
+        // not reach this fanout path in production.
+        DeltaEvent::CharacterCreated(_)
+        | DeltaEvent::NameSuggestions(_)
+        | DeltaEvent::CharacterCreationFailed { .. } => 0,
     }
 }
 
