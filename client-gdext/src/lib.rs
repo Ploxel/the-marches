@@ -22,6 +22,7 @@ pub mod macro_view;
 pub mod floating_origin;
 pub mod micro_view;
 pub mod prefetcher;
+pub mod character_creation;
 
 /// gdext entry point module.
 ///
