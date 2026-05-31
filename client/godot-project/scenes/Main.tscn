@@ -1,7 +1,8 @@
-[gd_scene load_steps=4 format=3 uid="uid://main_scene"]
+[gd_scene load_steps=5 format=3 uid="uid://main_scene"]
 
 [ext_resource type="PackedScene" path="res://scenes/MacroView.tscn" id="1_macroview"]
 [ext_resource type="PackedScene" path="res://scenes/HUD.tscn" id="2_hud"]
+[ext_resource type="PackedScene" path="res://scenes/CharacterCreation.tscn" id="3_character_creation"]
 
 [node name="Main" type="Node"]
 
@@ -11,3 +12,8 @@
 layer = 10
 
 [node name="HUDScene" parent="HUD" instance=ExtResource("2_hud")]
+
+[node name="CharacterCreationLayer" type="CanvasLayer" parent="."]
+layer = 15
+
+[node name="CharacterCreationScreen" parent="CharacterCreationLayer" instance=ExtResource("3_character_creation")]
