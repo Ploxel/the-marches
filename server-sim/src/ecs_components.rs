@@ -18,6 +18,7 @@
 use fixed::types::I16F16;
 use flecs_ecs::prelude::*;
 use shared_types::{
+    character_creation::{CongenitalTraitEntry, SKILL_COUNT},
     entity_id::EntityId,
     world_primitives::{BiomeType, RiverType, TierType},
 };
@@ -252,3 +253,168 @@ pub struct VassalOf;
 /// Cell ownership relationship tag: faction_entity.add_first(OwnsCell, cell_entity)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Component)]
 pub struct OwnsCell;
+
+// ---------------------------------------------------------------------------
+// Player character components (D-01, D-02, D-03, D-04, D-05, D-07, D-08, D-09, D-10)
+// ---------------------------------------------------------------------------
+
+/// Full player character sheet (PJ entity only).
+/// D-01: STR/DEX/CON/INT/WIS/CHA canonical order; D-02: 3–18 value + modifier formula.
+/// D-04: age is DATA ONLY in P3.1 — age-tick/death/succession loop is DEFERRED (P6).
+/// D-07: all stats as I16F16 fixed-point for determinism.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Component)]
+pub struct PlayerSheet {
+    /// Base attribute values (3–18 range encoded as I16F16).
+    /// Reuses existing StatSheet component inline — avoids multi-component fan-out.
+    pub base_stats: StatSheet,
+    /// Age at creation (minimum 16 per D-10).
+    pub age: u8,
+    /// Culture index (0..13) — determines spawn cell and name corpus.
+    pub culture_id: u8,
+    /// Origin class index (0..24) — data only after creation (D-07/D-08).
+    pub origin_class: u8,
+    /// Faction of spawn cell at creation time (D-06).
+    pub starting_faction: u16,
+}
+
+/// PJ skill set: 39 skills (indexes match SkillKind enum discriminants).
+/// Value = raw XP accumulated per skill (u16 per skill — max 65535 XP, sufficient for P3.1).
+/// NOT Copy — array is 78 bytes; too large to cheaply copy per tick.
+#[derive(Debug, Clone, Component)]
+pub struct SkillSet {
+    pub xp: [u16; SKILL_COUNT],
+}
+
+impl SkillSet {
+    /// Returns a zeroed SkillSet with all XP at 0.
+    pub fn default() -> Self {
+        Self { xp: [0u16; SKILL_COUNT] }
+    }
+}
+
+/// Congenital traits for a character entity.
+/// Uses Vec<CongenitalTraitEntry> to avoid per-trait archetype explosion (RESEARCH.md Pitfall 1).
+/// All traits for one character live in one component — one archetype change per entity creation.
+#[derive(Debug, Clone, Component)]
+pub struct CongenitalTraits {
+    pub traits: Vec<CongenitalTraitEntry>,
+}
+
+/// P6: behavior wired in the offline-AI phase. In P3.1 this is DATA ONLY — no system, tick-loop,
+/// or query reads it. Do not add behavior here.
+///
+/// NPC AI personality axes — modeled after CK3's AI personality system.
+/// All axes 0–100 (50 = neutral). u8 per field prevents archetype churn vs bool,
+/// per existing ecs_components.rs bool-field rule.
+#[derive(Debug, Clone, Component)]
+pub struct NpcPersonality {
+    pub greed: u8,
+    pub honor: u8,
+    pub boldness: u8,
+    pub compassion: u8,
+    pub energy: u8,
+    pub rationality: u8,
+    pub sociability: u8,
+}
+
+/// Marker component distinguishing a PJ entity from NPCs.
+/// Zero-sized tag — set ONCE at entity creation (no per-tick archetype migration per T-02-03 rule).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Component)]
+pub struct IsPlayerCharacter;
+
+// ---------------------------------------------------------------------------
+// Stat modifier function (D-02)
+// ---------------------------------------------------------------------------
+
+/// Compute the D&D stat modifier for a given attribute value.
+/// Formula: (val − 10) / 2 truncated toward zero → result in −4..+4 for the 3–18 range.
+/// Pure fixed-point arithmetic — no float (D-07).
+pub fn stat_modifier(val: I16F16) -> i8 {
+    let ten = I16F16::from_num(10i32);
+    let two = I16F16::from_num(2i32);
+    let diff = val - ten;
+    // truncate toward zero (integer division)
+    let result = (diff / two).to_num::<i32>();
+    result as i8
+}
+
+// ---------------------------------------------------------------------------
+// Tests for new character components (Task 1 - TDD RED phase)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod ecs_components_tests {
+    use super::*;
+
+    #[test]
+    fn player_sheet_construct_and_clone() {
+        let base = StatSheet {
+            str_val: fixed::types::I16F16::from_num(10),
+            dex_val: fixed::types::I16F16::from_num(10),
+            con_val: fixed::types::I16F16::from_num(10),
+            int_val: fixed::types::I16F16::from_num(10),
+            wis_val: fixed::types::I16F16::from_num(10),
+            cha_val: fixed::types::I16F16::from_num(10),
+        };
+        let sheet = PlayerSheet {
+            base_stats: base,
+            age: 16,
+            culture_id: 0,
+            origin_class: 0,
+            starting_faction: 0,
+        };
+        let _ = sheet.clone();
+    }
+
+    #[test]
+    fn skill_set_default_zeroed() {
+        use shared_types::character_creation::SKILL_COUNT;
+        let ss = SkillSet::default();
+        assert_eq!(ss.xp.len(), SKILL_COUNT);
+        for &v in &ss.xp {
+            assert_eq!(v, 0);
+        }
+    }
+
+    #[test]
+    fn stat_modifier_values() {
+        use fixed::types::I16F16;
+        assert_eq!(stat_modifier(I16F16::from_num(10)), 0);
+        assert_eq!(stat_modifier(I16F16::from_num(18)), 4);
+        assert_eq!(stat_modifier(I16F16::from_num(3)), -4);
+        assert_eq!(stat_modifier(I16F16::from_num(8)), -1);
+    }
+
+    #[test]
+    fn congenital_traits_component_compiles() {
+        use shared_types::character_creation::CongenitalTraitEntry;
+        let ct = CongenitalTraits { traits: vec![] };
+        let _ = ct.clone();
+        // Verify we can store a trait entry
+        let ct2 = CongenitalTraits {
+            traits: vec![CongenitalTraitEntry { trait_id: 0, level: 1 }],
+        };
+        assert_eq!(ct2.traits.len(), 1);
+    }
+
+    #[test]
+    fn npc_personality_fields_and_clone() {
+        let np = NpcPersonality {
+            greed: 50,
+            honor: 50,
+            boldness: 50,
+            compassion: 50,
+            energy: 50,
+            rationality: 50,
+            sociability: 50,
+        };
+        let _ = np.clone();
+        assert_eq!(np.greed, 50u8);
+        assert_eq!(np.sociability, 50u8);
+    }
+
+    #[test]
+    fn is_player_character_zero_sized() {
+        assert_eq!(std::mem::size_of::<IsPlayerCharacter>(), 0);
+    }
+}
