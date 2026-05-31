@@ -1,4 +1,4 @@
-# Roadmap: The Marches
+﻿# Roadmap: The Marches
 
 **Created:** 2026-05-27
 **Granularity:** coarse (research overrides toward 7 phases — see preamble)
@@ -164,11 +164,22 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 **Requirements**: TBD — derived during discuss/plan (character-creation + identity scope).
 **Canonical refs**: `.planning/VISION-player-dot.md`
 
-**Plans**: TBD
+**Plans**: 4 plans
 **UI hint**: yes
+
+**Wave 1** *(parallel - no shared files)*
+
+- [ ] 03.1-01-PLAN.md - shared-types wire contracts: CharacterCreationRequest/Response, SkillKind (39 skills), CongenitalTraitEntry, EntityKind::PlayerCharacter, ClientAction/DeltaEvent variants
+- [ ] 03.1-02-PLAN.md - server ECS foundation: PlayerSheet/SkillSet/CongenitalTraits/NpcPersonality/IsPlayerCharacter + CLASS_TEMPLATES[25] + TRAIT_POOL[14] + roll_traits()
+
+**Wave 2** *(blocked on Wave 1 - parallel)*
+
+- [ ] 03.1-03-PLAN.md - server creation handler: CharacterCreationHandler validate-roll-spawn + ingress.rs dispatch arms
+- [ ] 03.1-04-PLAN.md - client creation screen: CharacterCreationScreen GodotClass + 5-step Godot UI + macro_view.rs center_camera_on_cell + Player-Dot token
+
 **Notes:**
 
-  - Inserted 2026-05-31 via decimal insert (combat wedge stays Phase 4 — no renumber). Reframes the project toward the experience-first Player-Dot loop while keeping the tech-risk-first order for the make-or-break combat wedge.
+  - Inserted 2026-05-31 via decimal insert (combat wedge stays Phase 4 - no renumber). Reframes the project toward the experience-first Player-Dot loop while keeping the tech-risk-first order for the make-or-break combat wedge.
   - **SCOPE GUARD:** foundation only. The full Player-Dot life-sim spans P4 (combat-as-character, CHAR-04/05), P5 (economy/land/logistics), P6 (dynasty/marriage/succession/offline-AI). Do not pull those loops forward.
 
 ### Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)
@@ -272,6 +283,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 | 1. ECS Core + Determinism Discipline | 4/7 | Complete    | 2026-05-28 |
 | 2. Network + Lockstep + Client Bootstrap | 4/4 | Complete    | 2026-05-29 |
 | 3. Open-World Streaming Infrastructure | 4/4 | Complete    | 2026-05-30 |
+| 3.1. Player-Dot Foundation | 0/4 | Planned | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |
 | 6. Geopolitical Contracts + Async + Magic + DM | 0/TBD | Not started | - |
@@ -279,5 +291,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 
 ---
 *Created: 2026-05-27*
-*Updated: 2026-05-29 — Phase 3 planned (4 plans, 3 waves)*
+*Updated: 2026-05-31 - Phase 3.1 planned (4 plans, 2 waves)*
 *Coverage: 106/106 v1 requirements mapped to exactly one phase each.*
