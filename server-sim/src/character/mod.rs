@@ -13,11 +13,11 @@
 
 pub mod templates;
 pub mod traits;
-// creation.rs is created in plan 03 — declaration added now so module compiles once it exists
-// pub mod creation;
+pub mod creation;
 
 pub use templates::{ClassTemplate, Estrato, CLASS_TEMPLATES};
 pub use traits::{CongenitalTraitDef, TRAIT_POOL, roll_traits};
+pub use creation::{CellInfoExport, CharacterCreationHandler};
 
 #[cfg(test)]
 mod tests {
