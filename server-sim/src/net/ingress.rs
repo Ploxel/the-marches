@@ -16,14 +16,20 @@
 //! - T-02-05: TODO CLIENT-01 / Plan 02 — server must validate that each ActionFrame's
 //!   entity_id is owned by the sending client. Frames with non-owned entity_ids must
 //!   be rejected. This is documented here as a requirement for Plan 02 integration.
+//!
+//! # Character creation dispatch (Phase 3.1, Plan 03)
+//!
+//! `CharacterCreate` and `RequestNameSuggestions` frames are intercepted before
+//! reaching the ECS tick loop, via `dispatch_character_action()`.  This follows
+//! the same pattern as `ManifestRequest` routing in `server.rs`.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use crossbeam_queue::ArrayQueue;
-use shared_types::wire_protocol::{ActionFrame, ReplayFrame};
-use tokio::io::AsyncReadExt;
+use shared_types::wire_protocol::{ActionFrame, ClientAction, DeltaEvent, ReplayFrame, TickFrame};
 
+use crate::character::creation::CharacterCreationHandler;
 use crate::net::replay::ReplayRecorderHandle;
 
 /// Maximum allowed frame payload length in bytes.
@@ -89,6 +95,121 @@ pub async fn run_ingress(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Character creation dispatch (Phase 3.1, Plan 03)
+// ---------------------------------------------------------------------------
+
+/// Context required to dispatch a character-creation action.
+///
+/// Bundled as a struct so the dispatch function signature stays manageable and
+/// mirrors the ManifestRequest routing pattern in `server.rs`.
+pub struct CharacterDispatchCtx<'a> {
+    pub world: &'a flecs_ecs::core::World,
+    pub cellinfo: &'a std::collections::BTreeMap<u32, crate::character::creation::CellInfoExport>,
+    pub entity_counter: &'a std::sync::Mutex<shared_types::entity_id::EntityCounter>,
+    pub name_gen: &'a crate::names::CultureNameGen,
+    pub connection_entity_raw: u64,
+    pub client_id: u16,
+    pub egress_sender: tokio::sync::mpsc::Sender<TickFrame>,
+}
+
+/// Dispatch a `ClientAction::CharacterCreate` or `ClientAction::RequestNameSuggestions`.
+///
+/// On success: pushes a `DeltaEvent::CharacterCreated` or `DeltaEvent::NameSuggestions`
+/// TickFrame to the requesting client's egress channel (never broadcast).
+///
+/// On failure: pushes a `DeltaEvent::CharacterCreationFailed` TickFrame to the client.
+///
+/// Returns `true` if the action was a character-creation action (and was handled),
+/// `false` if the action was not a character-creation action (caller should route
+/// to the tick loop queue instead).
+pub fn dispatch_character_action(ctx: &CharacterDispatchCtx<'_>, action: &ClientAction, tick: u32) -> bool {
+    use flecs_ecs::prelude::Entity;
+
+    match action {
+        ClientAction::CharacterCreate(req) => {
+            // Cap NameSuggestionRequest.count at 8 is handled in handle_name_suggestion.
+            // For CharacterCreate, validation is in handle().
+
+            let delta_event: DeltaEvent = {
+                let connection_view =
+                    ctx.world.entity_from_id(Entity::from(ctx.connection_entity_raw));
+
+                let result = {
+                    let mut counter = ctx.entity_counter.lock().unwrap_or_else(|e| e.into_inner());
+                    CharacterCreationHandler::handle(
+                        ctx.world,
+                        ctx.cellinfo,
+                        &mut counter,
+                        ctx.name_gen,
+                        connection_view,
+                        req.clone(),
+                    )
+                };
+
+                match result {
+                    Ok(event) => {
+                        tracing::info!(
+                            client_id = ctx.client_id,
+                            "CharacterCreate succeeded"
+                        );
+                        event
+                    }
+                    Err(reason) => {
+                        tracing::warn!(
+                            client_id = ctx.client_id,
+                            reason = %reason,
+                            "CharacterCreate failed (T-03.1-06..T-03.1-11)"
+                        );
+                        DeltaEvent::CharacterCreationFailed { reason }
+                    }
+                }
+            };
+
+            // Send ONLY to the requesting client — never broadcast.
+            let frame = TickFrame { tick, events: vec![delta_event] };
+            if let Err(e) = ctx.egress_sender.try_send(frame) {
+                tracing::warn!(
+                    client_id = ctx.client_id,
+                    err = %e,
+                    "CharacterCreate response: egress send failed"
+                );
+            }
+            true
+        }
+
+        ClientAction::RequestNameSuggestions(req) => {
+            // T-03.1-09: cap count at 8 server-side before calling name_gen.
+            let capped_req = shared_types::character_creation::NameSuggestionRequest {
+                culture_id: req.culture_id,
+                count: req.count.min(8),
+            };
+
+            let delta_event = CharacterCreationHandler::handle_name_suggestion(
+                ctx.name_gen,
+                capped_req,
+            );
+
+            // Send ONLY to the requesting client.
+            let frame = TickFrame { tick, events: vec![delta_event] };
+            if let Err(e) = ctx.egress_sender.try_send(frame) {
+                tracing::warn!(
+                    client_id = ctx.client_id,
+                    err = %e,
+                    "NameSuggestions response: egress send failed"
+                );
+            }
+            true
+        }
+
+        _ => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Frame framing
+// ---------------------------------------------------------------------------
+
 /// Read one length-prefixed postcard frame from the stream.
 ///
 /// Format: 4-byte big-endian u32 length, then `length` bytes of postcard payload.
@@ -125,4 +246,199 @@ async fn recv_framed(recv: &mut quinn::RecvStream) -> anyhow::Result<ActionFrame
     // Deserialize.
     let frame: ActionFrame = postcard::from_bytes(&buf)?;
     Ok(frame)
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests — character creation dispatch (Task 2, Plan 03.1-03)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::character::creation::CellInfoExport;
+    use crate::names::CultureNameGen;
+    use flecs_ecs::prelude::*;
+    use shared_types::character_creation::{CharacterCreationRequest, NameSuggestionRequest};
+    use shared_types::entity_id::EntityCounter;
+    use shared_types::wire_protocol::{ClientAction, DeltaEvent, TickFrame};
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    fn make_cellinfo() -> BTreeMap<u32, CellInfoExport> {
+        let mut map = BTreeMap::new();
+        for c in 0u8..14 {
+            map.insert(c as u32 + 1, CellInfoExport {
+                cell_id: c as u32 + 1,
+                culture_id: c as u16,
+                state_id: c as u16 + 10,
+            });
+        }
+        map
+    }
+
+    fn setup_world() -> (World, u64) {
+        let world = World::new();
+        world.component::<crate::ecs_components::PlayerSheet>();
+        world.component::<crate::ecs_components::SkillSet>();
+        world.component::<crate::ecs_components::CongenitalTraits>();
+        world.component::<crate::ecs_components::CharName>();
+        world.component::<crate::ecs_components::CellId>();
+        world.component::<crate::ecs_components::FactionId>();
+        world.component::<crate::ecs_components::IsPlayerCharacter>();
+        world.component::<crate::ecs_components::HotTier>();
+        let entity = world.entity();
+        let raw_id = entity.id().0;
+        (world, raw_id)
+    }
+
+    // Test 1: CharacterCreate action → DeltaEvent queued for client (not panic)
+    #[test]
+    fn test1_character_create_queues_delta_event() {
+        let (world, raw_id) = setup_world();
+        let cellinfo = make_cellinfo();
+        let counter = Mutex::new(EntityCounter::new());
+        let name_gen = CultureNameGen::new();
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<TickFrame>(4);
+
+        let ctx = CharacterDispatchCtx {
+            world: &world,
+            cellinfo: &cellinfo,
+            entity_counter: &counter,
+            name_gen: &name_gen,
+            connection_entity_raw: raw_id,
+            client_id: 1,
+            egress_sender: tx,
+        };
+
+        let req = CharacterCreationRequest {
+            culture_id: 0,
+            origin_class_id: 0,
+            chosen_name: "Alaric".to_string(),
+            client_seed: 42,
+        };
+        let action = ClientAction::CharacterCreate(req);
+
+        let handled = dispatch_character_action(&ctx, &action, 1);
+        assert!(handled, "CharacterCreate should return true (was handled)");
+
+        // Verify a TickFrame was queued.
+        let frame = rx.try_recv().expect("a TickFrame should have been queued");
+        assert_eq!(frame.events.len(), 1, "frame should contain exactly 1 event");
+        match &frame.events[0] {
+            DeltaEvent::CharacterCreated(resp) => {
+                assert!(resp.spawn_cell > 0, "spawn_cell should be populated");
+            }
+            DeltaEvent::CharacterCreationFailed { reason } => {
+                panic!("expected CharacterCreated, got CharacterCreationFailed: {}", reason);
+            }
+            other => panic!("expected CharacterCreated, got {:?}", other),
+        }
+    }
+
+    // Test 2: RequestNameSuggestions action → NameSuggestions DeltaEvent queued
+    #[test]
+    fn test2_name_suggestions_queues_delta_event() {
+        let (world, raw_id) = setup_world();
+        let cellinfo = make_cellinfo();
+        let counter = Mutex::new(EntityCounter::new());
+        let name_gen = CultureNameGen::new();
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<TickFrame>(4);
+
+        let ctx = CharacterDispatchCtx {
+            world: &world,
+            cellinfo: &cellinfo,
+            entity_counter: &counter,
+            name_gen: &name_gen,
+            connection_entity_raw: raw_id,
+            client_id: 2,
+            egress_sender: tx,
+        };
+
+        let req = NameSuggestionRequest { culture_id: 0, count: 5 };
+        let action = ClientAction::RequestNameSuggestions(req);
+
+        let handled = dispatch_character_action(&ctx, &action, 1);
+        assert!(handled, "RequestNameSuggestions should return true");
+
+        let frame = rx.try_recv().expect("a TickFrame should have been queued");
+        assert_eq!(frame.events.len(), 1);
+        match &frame.events[0] {
+            DeltaEvent::NameSuggestions(resp) => {
+                assert!(!resp.names.is_empty(), "names should not be empty");
+                assert!(resp.names.len() <= 8, "names should be capped at 8");
+            }
+            other => panic!("expected NameSuggestions, got {:?}", other),
+        }
+    }
+
+    // Test 3: malformed CharacterCreationRequest (culture_id=200) → CharacterCreationFailed in egress
+    #[test]
+    fn test3_malformed_request_produces_creation_failed() {
+        let (world, raw_id) = setup_world();
+        let cellinfo = make_cellinfo();
+        let counter = Mutex::new(EntityCounter::new());
+        let name_gen = CultureNameGen::new();
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<TickFrame>(4);
+
+        let ctx = CharacterDispatchCtx {
+            world: &world,
+            cellinfo: &cellinfo,
+            entity_counter: &counter,
+            name_gen: &name_gen,
+            connection_entity_raw: raw_id,
+            client_id: 3,
+            egress_sender: tx,
+        };
+
+        let req = CharacterCreationRequest {
+            culture_id: 200, // out of range — should fail
+            origin_class_id: 0,
+            chosen_name: "Alaric".to_string(),
+            client_seed: 42,
+        };
+        let action = ClientAction::CharacterCreate(req);
+
+        let handled = dispatch_character_action(&ctx, &action, 1);
+        assert!(handled, "CharacterCreate should return true even on failure");
+
+        let frame = rx.try_recv().expect("a TickFrame should have been queued even on error");
+        assert_eq!(frame.events.len(), 1);
+        match &frame.events[0] {
+            DeltaEvent::CharacterCreationFailed { reason } => {
+                assert!(!reason.is_empty(), "reason should be populated");
+            }
+            other => panic!("expected CharacterCreationFailed, got {:?}", other),
+        }
+    }
+
+    // Test 4: non-character-creation actions return false (not handled by dispatch)
+    #[test]
+    fn test4_non_creation_actions_return_false() {
+        let (world, raw_id) = setup_world();
+        let cellinfo = make_cellinfo();
+        let counter = Mutex::new(EntityCounter::new());
+        let name_gen = CultureNameGen::new();
+        let (tx, _rx) = tokio::sync::mpsc::channel::<TickFrame>(4);
+
+        let ctx = CharacterDispatchCtx {
+            world: &world,
+            cellinfo: &cellinfo,
+            entity_counter: &counter,
+            name_gen: &name_gen,
+            connection_entity_raw: raw_id,
+            client_id: 4,
+            egress_sender: tx,
+        };
+
+        let ping = ClientAction::Ping;
+        assert!(!dispatch_character_action(&ctx, &ping, 1), "Ping should not be handled");
+
+        let entity_id = shared_types::entity_id::EntityId::new(0, 0, 0);
+        let move_token = ClientAction::MoveToken {
+            entity_id,
+            from_cell: 1,
+            to_cell: 2,
+        };
+        assert!(!dispatch_character_action(&ctx, &move_token, 1), "MoveToken should not be handled");
+    }
 }
