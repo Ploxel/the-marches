@@ -10,28 +10,28 @@
 ##   - "Regenerate names" debounce (T-03.1-13 DoS mitigation)
 ##   - Populating class tabs from static data
 ##
-## Extends Control (matches CharacterCreationScreen base class in the .tscn)
+## Extends CharacterCreationScreen (matches CharacterCreationScreen base class in the .tscn)
 
-extends Control
+extends CharacterCreationScreen
 
 # -------------------------------------------------------------------------
 # Culture names (indices 0..13, matching Azgaar cultures in Eryndor world)
 # -------------------------------------------------------------------------
 const CULTURE_NAMES: Array = [
-    "Wildlands",
-    "Durinn",
-    "Sunken Coast",
-    "Highlands",
-    "Lowlanders",
-    "Rivermen",
-    "Ashlands",
-    "Stoneborn",
-    "Thornwatch",
-    "Irongrove",
-    "Saltmarsh",
-    "Driftwood",
-    "Greyveil",
-    "Edgewood"
+    "Wildlands",    # 0
+    "Durinn",       # 1
+    "Elvish",       # 2
+    "Enlandic",     # 3
+    "Trow",         # 4
+    "Schwarzen",    # 5
+    "Kobblin",      # 6
+    "Drake",        # 7
+    "Rakhnid",      # 8
+    "Angshire",     # 9
+    "Astellian",    # 10
+    "Orcish",       # 11
+    "Imperial",     # 12
+    "Rabian",       # 13
 ]
 
 # Class data: [id, name, estrato_tab (0-4), stat_label, skills_label, equipment_label]
