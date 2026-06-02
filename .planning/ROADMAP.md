@@ -181,11 +181,16 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 - [x] 03.1-05-PLAN.md - tick-loop draining of char_creation_rx/name_suggestion_rx + handler invocation with deterministic RNG + CharacterCreated/NameSuggestions/CharacterCreationFailed emission (closes the 03.1-03 `TODO P4` deferral; see `03.1-GAP-channel-wiring.md`)
 
+**Wave 4** *(gap closure - UAT fixes from 03.1-04 checkpoint)*
+
+- [ ] 03.1-06-PLAN.md - UAT fixes: real Eryndor culture names in client + fix culture selection; "creation IS your entity" model (drop connect auto-spawn, creation emits EntitySpawned/EntityAssigned); small round player dot (see `03.1-GAP-uat-fixes.md`)
+
 **Notes:**
 
   - Inserted 2026-05-31 via decimal insert (combat wedge stays Phase 4 - no renumber). Reframes the project toward the experience-first Player-Dot loop while keeping the tech-risk-first order for the make-or-break combat wedge.
   - **SCOPE GUARD:** foundation only. The full Player-Dot life-sim spans P4 (combat-as-character, CHAR-04/05), P5 (economy/land/logistics), P6 (dynasty/marriage/succession/offline-AI). Do not pull those loops forward.
   - **GAP (2026-06-02):** Plan 03.1-03 hit `flecs::World: !Sync` and routed character-creation requests over an mpsc channel, but deferred the receiver-end draining to a `TODO P4` (`server-sim/src/main.rs` ~L496-504). The end-to-end slice (token appears on map after creation) does NOT yet function. Gap-closure plan 03.1-05 added to wire it; the 03.1-04 human-verify checkpoint runs only after 03.1-05 completes. Full context: `03.1-GAP-channel-wiring.md`.
+  - **UAT GAP (2026-06-02):** 03.1-05 wired the end-to-end and tests pass, but the 03.1-04 human-verify checkpoint FAILED in Godot on three findings: (1) client culture list uses invented names + selection broken; (2) player dot is too big/hexagonal and is actually the connect-time token, not the created character; (3) main menu entries missing (deferred). User decision: "character creation IS your entity" — drop connect auto-spawn, creation emits EntitySpawned/EntityAssigned. Gap-closure plan 03.1-06 added. Full context: `03.1-GAP-uat-fixes.md`.
 
 ### Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)
 
