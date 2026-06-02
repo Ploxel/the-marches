@@ -38,7 +38,10 @@ use tracing::info;
 use shared_types::entity_id::{EntityCounter, EntityId};
 use shared_types::wire_protocol::{ActionFrame, ClientAction, DeltaEvent, TickFrame};
 
+use crate::character::creation::{CellInfoExport, CharacterCreationHandler};
 use crate::ecs_components::CellId as CellIdComponent;
+use crate::names::CultureNameGen;
+use crate::net::server::{CharacterCreationRequest_, NameSuggestionRequest_};
 use crate::spatial::flat_grid::FlatGrid;
 
 /// Target tick rate: 20 Hz = 50 ms per tick.
@@ -114,6 +117,16 @@ pub struct NetworkState {
 
     /// Disconnect-event queue: client_ids that have disconnected (Task 2a).
     pub disconnect_events: Arc<Mutex<Vec<u16>>>,
+
+    /// Receiver end of the character-creation request channel (03.1-05 gap closure).
+    /// Drained each lockstep tick by `drain_character_creation_requests`.
+    pub char_creation_rx:
+        Arc<Mutex<tokio::sync::mpsc::Receiver<CharacterCreationRequest_>>>,
+
+    /// Receiver end of the name-suggestion request channel (03.1-05 gap closure).
+    /// Drained each lockstep tick by `drain_name_suggestion_requests`.
+    pub name_suggestion_rx:
+        Arc<Mutex<tokio::sync::mpsc::Receiver<NameSuggestionRequest_>>>,
 }
 
 impl NetworkState {
@@ -673,6 +686,162 @@ fn event_source_cell(event: &DeltaEvent) -> u32 {
 }
 
 // ---------------------------------------------------------------------------
+// Character-creation drain functions (03.1-05 gap closure)
+// ---------------------------------------------------------------------------
+
+/// Drain all pending `CharacterCreationRequest_` messages from `net.char_creation_rx`
+/// and process them synchronously on the tick thread.
+///
+/// Drains in ascending client_id order for determinism (D-07).
+/// Only called at the lockstep tick boundary (tick_num % 4 == 0) when `name_gen`
+/// and `cellinfo` are available (production path via `run_forever_net`).
+///
+/// # Threat mitigations
+///
+/// - T-03.1-12: non-blocking `try_recv` loop; channel capacity already bounded at 32.
+/// - T-03.1-13: missing entity lookup logs warn and skips (no ECS side-effects, no panic).
+/// - T-03.1-14: sorted by client_id ascending before processing.
+pub fn drain_character_creation_requests(
+    world: &World,
+    net: &NetworkState,
+    counter: &mut EntityCounter,
+    name_gen: &CultureNameGen,
+    cellinfo: &std::collections::BTreeMap<u32, CellInfoExport>,
+    tick: u32,
+) {
+    // Drain all pending messages under lock, then release before processing.
+    let mut batch: Vec<CharacterCreationRequest_> = {
+        let mut guard = match net.char_creation_rx.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        let mut v = Vec::new();
+        while let Ok(msg) = guard.try_recv() {
+            v.push(msg);
+        }
+        v
+    };
+
+    if batch.is_empty() {
+        return;
+    }
+
+    // Sort by client_id ascending for determinism (D-07, mirrors dequeue_action_frames).
+    batch.sort_unstable_by_key(|(cid, _, _)| *cid);
+
+    // Snapshot entity_ownership and entity_flecs_ids for client→entity lookup.
+    let (ownership_snapshot, flecs_ids_snapshot) = {
+        let ownership = net.entity_ownership.lock().unwrap_or_else(|e| e.into_inner());
+        let flecs_ids = net.entity_flecs_ids.lock().unwrap_or_else(|e| e.into_inner());
+        (ownership.clone(), flecs_ids.clone())
+    };
+
+    for (client_id, request, egress_sender) in batch {
+        // Find the connection entity for this client (T-03.1-13).
+        let entity_raw_opt: Option<u64> = ownership_snapshot
+            .iter()
+            .find(|(_, &cid)| cid == client_id)
+            .and_then(|(eid, _)| flecs_ids_snapshot.get(eid).copied());
+
+        let raw_id = match entity_raw_opt {
+            Some(r) => r,
+            None => {
+                tracing::warn!(
+                    client_id,
+                    "CharacterCreate: no entity for client — dropping"
+                );
+                continue;
+            }
+        };
+
+        let connection_view = world.entity_from_id(Entity::from(raw_id));
+
+        match CharacterCreationHandler::handle(
+            world,
+            cellinfo,
+            counter,
+            name_gen,
+            connection_view,
+            request,
+        ) {
+            Ok(event) => {
+                let frame = TickFrame { tick, events: vec![event] };
+                match egress_sender.try_send(frame) {
+                    Ok(_) => {
+                        tracing::info!(client_id, "CharacterCreate processed in tick loop");
+                    }
+                    Err(e) => {
+                        tracing::warn!(client_id, err = %e, "CharacterCreate: egress send failed");
+                    }
+                }
+            }
+            Err(reason) => {
+                let frame = TickFrame {
+                    tick,
+                    events: vec![DeltaEvent::CharacterCreationFailed {
+                        reason: reason.clone(),
+                    }],
+                };
+                match egress_sender.try_send(frame) {
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::warn!(client_id, err = %e, "CharacterCreate: egress send failed");
+                    }
+                }
+                tracing::warn!(
+                    client_id,
+                    reason = %reason,
+                    "CharacterCreate validation failed in tick loop"
+                );
+            }
+        }
+    }
+}
+
+/// Drain all pending `NameSuggestionRequest_` messages from `net.name_suggestion_rx`
+/// and process them synchronously on the tick thread.
+///
+/// Drains in ascending client_id order for determinism (D-07).
+pub fn drain_name_suggestion_requests(
+    net: &NetworkState,
+    name_gen: &CultureNameGen,
+    tick: u32,
+) {
+    // Drain all pending messages under lock, then release before processing.
+    let mut batch: Vec<NameSuggestionRequest_> = {
+        let mut guard = match net.name_suggestion_rx.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        let mut v = Vec::new();
+        while let Ok(msg) = guard.try_recv() {
+            v.push(msg);
+        }
+        v
+    };
+
+    if batch.is_empty() {
+        return;
+    }
+
+    // Sort by client_id ascending for determinism (D-07).
+    batch.sort_unstable_by_key(|(cid, _, _)| *cid);
+
+    for (client_id, request, egress_sender) in batch {
+        let event = CharacterCreationHandler::handle_name_suggestion(name_gen, request);
+        let frame = TickFrame { tick, events: vec![event] };
+        match egress_sender.try_send(frame) {
+            Ok(_) => {
+                tracing::debug!(client_id, "NameSuggestions processed in tick loop");
+            }
+            Err(e) => {
+                tracing::warn!(client_id, err = %e, "NameSuggestions: egress send failed");
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Core tick functions (unchanged from P1)
 // ---------------------------------------------------------------------------
 
@@ -687,7 +856,7 @@ fn event_source_cell(event: &DeltaEvent) -> u32 {
 /// * `ticks` - Number of ticks to execute.
 pub fn run_n_ticks(world: &World, ticks: u32) {
     for tick_num in 0..ticks {
-        execute_tick(world, tick_num as u64, None, None);
+        execute_tick(world, tick_num as u64, None, None, None, None);
     }
 }
 
@@ -777,7 +946,7 @@ pub fn run_for_duration(world: &World, duration: Duration) {
     let mut tick_num: u64 = 0;
 
     while loop_start.elapsed() < duration {
-        let _did_progress = execute_tick(world, tick_num, None, None);
+        let _did_progress = execute_tick(world, tick_num, None, None, None, None);
         tick_num = tick_num.saturating_add(1);
     }
 }
@@ -799,7 +968,7 @@ pub fn run_for_duration_net(world: &World, duration: Duration, net: &NetworkStat
     // Passing None counter means connect events are not processed in this mode.
     // For a full live server use run_forever_net.
     while loop_start.elapsed() < duration {
-        let _did_progress = execute_tick(world, tick_num, Some(net), None);
+        let _did_progress = execute_tick(world, tick_num, Some(net), None, None, None);
         tick_num = tick_num.saturating_add(1);
     }
 }
@@ -814,10 +983,19 @@ pub fn run_for_duration_net(world: &World, duration: Duration, net: &NetworkStat
 /// * `world` - Reference to the flecs World.
 /// * `net` - Shared network state.
 /// * `counter` - EntityCounter for allocating EntityIds on client connect.
-pub fn run_forever_net(world: &World, net: &NetworkState, counter: &mut EntityCounter) {
+/// * `name_gen` - Culture name generator for character creation + name suggestions.
+/// * `cellinfo` - BTreeMap of CellInfoExport for spawn-cell selection.
+pub fn run_forever_net(
+    world: &World,
+    net: &NetworkState,
+    counter: &mut EntityCounter,
+    name_gen: &CultureNameGen,
+    cellinfo: &std::collections::BTreeMap<u32, CellInfoExport>,
+) {
     let mut tick_num: u64 = 0;
     loop {
-        let _did_progress = execute_tick(world, tick_num, Some(net), Some(counter));
+        let _did_progress =
+            execute_tick(world, tick_num, Some(net), Some(counter), Some(name_gen), Some(cellinfo));
         tick_num = tick_num.saturating_add(1);
     }
 }
@@ -831,7 +1009,14 @@ pub fn run_forever_net(world: &World, net: &NetworkState, counter: &mut EntityCo
 /// despawning player entities).
 ///
 /// Returns the bool returned by `world.progress()` (false if `world.quit()` was called).
-fn execute_tick(world: &World, tick_num: u64, net_state: Option<&NetworkState>, counter: Option<&mut EntityCounter>) -> bool {
+pub(crate) fn execute_tick(
+    world: &World,
+    tick_num: u64,
+    net_state: Option<&NetworkState>,
+    mut counter: Option<&mut EntityCounter>,
+    name_gen: Option<&CultureNameGen>,
+    cellinfo: Option<&std::collections::BTreeMap<u32, CellInfoExport>>,
+) -> bool {
     let tick_start = Instant::now();
 
     // Lockstep tick: dequeue and apply ActionFrames BEFORE world.progress().
@@ -842,8 +1027,8 @@ fn execute_tick(world: &World, tick_num: u64, net_state: Option<&NetworkState>, 
         net.server_tick.store(server_tick, Ordering::Relaxed);
         if tick_num % 4 == 0 {
             // Process connect/disconnect events first (in ascending order for determinism).
-            if let Some(counter) = counter {
-                process_connect_events(world, net, counter, server_tick);
+            if let Some(ref mut ctr) = counter {
+                process_connect_events(world, net, ctr, server_tick);
                 process_disconnect_events(world, net);
             }
 
@@ -852,6 +1037,13 @@ fn execute_tick(world: &World, tick_num: u64, net_state: Option<&NetworkState>, 
                 for frame in client_frames {
                     validate_and_apply_frame(world, frame, *client_id, net, server_tick);
                 }
+            }
+
+            // Drain character creation requests (03.1-05 gap closure, per D-06/D-09).
+            // Only drains when name_gen and cellinfo are provided (production path via run_forever_net).
+            if let (Some(gen), Some(cells), Some(ref mut ctr)) = (name_gen, cellinfo, counter) {
+                drain_character_creation_requests(world, net, ctr, gen, cells, server_tick);
+                drain_name_suggestion_requests(net, gen, server_tick);
             }
         }
     }
@@ -945,6 +1137,10 @@ mod tests {
 
         let flat_grid = FlatGrid::new(0.001); // small cell_size for P2 test
 
+        // Dummy channel rx ends for new fields (tests don't inject messages via these).
+        let (_cc_tx, cc_rx) = tokio::sync::mpsc::channel::<CharacterCreationRequest_>(1);
+        let (_ns_tx, ns_rx) = tokio::sync::mpsc::channel::<NameSuggestionRequest_>(1);
+
         let net = NetworkState {
             ingress_queues: Arc::new(Mutex::new(ingress_map.clone())),
             egress_senders: Arc::new(Mutex::new(egress_senders_map)),
@@ -956,6 +1152,8 @@ mod tests {
             server_tick: Arc::new(AtomicU32::new(0)),
             connect_events: Arc::new(Mutex::new(Vec::new())),
             disconnect_events: Arc::new(Mutex::new(Vec::new())),
+            char_creation_rx: Arc::new(Mutex::new(cc_rx)),
+            name_suggestion_rx: Arc::new(Mutex::new(ns_rx)),
         };
 
         (net, ingress_map, egress_receivers_map)
@@ -1200,13 +1398,13 @@ mod tests {
 
         // On tick 1 (not % 4), no dequeue should happen.
         push_frame();
-        execute_tick(&world, 1, Some(&net), None);
+        execute_tick(&world, 1, Some(&net), None, None, None);
 
         // Frame should still be in the queue (not dequeued on tick 1).
         assert_eq!(ingress[&1].len(), 1, "frame must remain in queue on non-lockstep tick");
 
         // On tick 4 (% 4 == 0), dequeue fires.
-        execute_tick(&world, 4, Some(&net), None);
+        execute_tick(&world, 4, Some(&net), None, None, None);
 
         // Frame should be consumed on tick 4.
         assert_eq!(ingress[&1].len(), 0, "frame must be consumed on lockstep tick (% 4 == 0)");
@@ -1309,3 +1507,6 @@ mod tests {
         assert!(has_despawned, "EntityDespawned must be emitted on disconnect");
     }
 }
+
+#[cfg(test)]
+mod tick_tests_character_creation;
