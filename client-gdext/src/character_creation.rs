@@ -76,9 +76,6 @@ impl IControl for CharacterCreationScreen {
         }
     }
 
-    fn ready(&mut self) {
-        godot_print!("CharacterCreationScreen ready");
-    }
 }
 
 #[godot_api]
