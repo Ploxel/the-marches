@@ -392,7 +392,7 @@ func _update_confirm_summary() -> void:
 
 func _get_current_selections() -> Array:
     var name_str := name_input.text if name_input.text != "" else "—"
-    var culture_name := CULTURE_NAMES[_selected_culture_id] if _selected_culture_id >= 0 else "—"
+    var culture_name: String = CULTURE_NAMES[_selected_culture_id] if _selected_culture_id >= 0 else "—"
     var class_label := ""
     if _selected_class_id >= 0:
         for entry in CLASS_DATA:
