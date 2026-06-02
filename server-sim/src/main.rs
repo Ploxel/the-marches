@@ -433,6 +433,14 @@ async fn main() {
     // Disconnect-event queue: client_ids that have disconnected (Task 2a).
     let disconnect_events: Arc<Mutex<Vec<u16>>> = Arc::new(Mutex::new(Vec::new()));
 
+    // Character creation + name suggestion channels (03.1-05 gap closure).
+    // Created here so rx ends can be moved directly into NetworkState before
+    // the QUIC server task is spawned (tx ends are passed to run_server below).
+    let (char_creation_tx, char_creation_rx) =
+        tokio::sync::mpsc::channel::<CharacterCreationRequest_>(CHAR_CREATION_CHANNEL_CAPACITY);
+    let (name_suggestion_tx, name_suggestion_rx) =
+        tokio::sync::mpsc::channel::<NameSuggestionRequest_>(CHAR_CREATION_CHANNEL_CAPACITY);
+
     let net_state = NetworkState {
         ingress_queues: ingress_registry.clone(),
         egress_senders: egress_senders.clone(),
@@ -444,6 +452,8 @@ async fn main() {
         server_tick: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         connect_events: connect_events.clone(),
         disconnect_events: disconnect_events.clone(),
+        char_creation_rx: Arc::new(Mutex::new(char_creation_rx)),
+        name_suggestion_rx: Arc::new(Mutex::new(name_suggestion_rx)),
     };
 
     // Spawn the StreamingCoordinator (03-02 Task 4, SC-1).
@@ -490,19 +500,6 @@ async fn main() {
         .collect();
     tracing::info!(cell_count = creation_cellinfo.len(), "character-creation cellinfo map built");
 
-    // Build character creation + name suggestion channels.
-    // The tick loop receives requests via these channels and processes them synchronously
-    // with the ECS world, avoiding the World: !Sync constraint.
-    let (char_creation_tx, _char_creation_rx) =
-        tokio::sync::mpsc::channel::<CharacterCreationRequest_>(CHAR_CREATION_CHANNEL_CAPACITY);
-    let (name_suggestion_tx, _name_suggestion_rx) =
-        tokio::sync::mpsc::channel::<NameSuggestionRequest_>(CHAR_CREATION_CHANNEL_CAPACITY);
-
-    // TODO P4: wire the receiver ends (_char_creation_rx, _name_suggestion_rx) into
-    // run_forever_net so the tick loop processes character creation requests.
-    // For P3.1, the channels are wired end-to-end but the tick loop integration
-    // (draining rx in NetworkState) is deferred to the next iteration.
-
     // Spawn the QUIC server accept loop in its own tokio task.
     tokio::spawn(net::server::run_server(
         ingress_registry,
@@ -527,7 +524,7 @@ async fn main() {
     tracing::info!("Starting persistent tick loop (runs until killed)...");
     // world and counter are still local variables (not moved into Arc) — run_forever_net
     // uses them directly on the main thread (tick loop is synchronous, std::thread::sleep).
-    run_forever_net(&world, &net_state, &mut counter);
+    run_forever_net(&world, &net_state, &mut counter, &name_gen, &creation_cellinfo);
 
     tracing::info!("Phase 2 server exiting");
 }
