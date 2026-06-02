@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/character_creation.gd" id="1_cc_script"]
 
-[node name="CharacterCreationScreen" type="Control"]
+[node name="CharacterCreationScreen" type="CharacterCreationScreen"]
 layout_mode = 3
 anchors_preset = 15
 anchor_left = 0.0
