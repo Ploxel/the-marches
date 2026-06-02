@@ -688,13 +688,14 @@ impl MacroView {
         }
     }
 
-    /// Initialize MultiMesh for GPU-instanced player tokens (8-gon circle, radius 4.0).
+    /// Initialize MultiMesh for GPU-instanced player tokens (20-gon circle, small radius).
     fn init_token_multimesh(&mut self) {
-        // Token radius in world units. Small dots at macro scale (per design: macro tokens
-        // are army-stack markers / active-population dots, not big sprites). ~0.0035 of
-        // WORLD_SCALE reads as a small but visible dot at the macro fit-zoom.
-        let radius = WORLD_SCALE * 0.0035_f32;
-        let sides = 8;
+        // Token radius in world units. Small round dot at macro scale (per design: macro tokens
+        // are army-stack markers / active-population dots, not big sprites). 0.0010 of
+        // WORLD_SCALE gives radius ~8.2 world units — visibly small at macro fit-zoom.
+        // A 20-gon at this size reads as circular (visually indistinguishable from a circle).
+        let radius = WORLD_SCALE * 0.0010_f32;
+        let sides = 20;
         let mut circle_verts: Vec<Vector2> = Vec::new();
         let mut circle_colors: Vec<Color> = Vec::new();
 
