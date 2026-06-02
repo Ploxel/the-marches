@@ -39,7 +39,7 @@ use shared_types::entity_id::{EntityCounter, EntityId};
 use shared_types::wire_protocol::{ActionFrame, ClientAction, DeltaEvent, TickFrame};
 
 use crate::character::creation::{CellInfoExport, CharacterCreationHandler};
-use crate::ecs_components::CellId as CellIdComponent;
+use crate::ecs_components::{CellId as CellIdComponent, IsPlayerCharacter};
 use crate::names::CultureNameGen;
 use crate::net::server::{CharacterCreationRequest_, NameSuggestionRequest_};
 use crate::spatial::flat_grid::FlatGrid;
@@ -142,16 +142,21 @@ impl NetworkState {
 // Connect / disconnect event processing (Task 2c)
 // ---------------------------------------------------------------------------
 
-/// Drain the connect-event queue and spawn a flecs entity per new client.
+/// Drain the connect-event queue and register a bare connection entity per new client.
 ///
 /// Processes client_ids in ascending order (deterministic, D-07).
 /// For each newly connected client:
 /// 1. Allocates an EntityId (via EntityCounter).
-/// 2. Spawns a flecs entity with CellId at a deterministic spawn cell.
-/// 3. Records entity_flecs_ids and entity_ownership.
-/// 4. Pushes EntitySpawned delta broadcast to ALL clients.
-/// 5. Sends EntityAssigned to the owning client only (via direct egress injection).
-/// 6. Re-syncs the new client with EntitySpawned for all already-existing players.
+/// 2. Spawns a flecs entity with CellId at a deterministic placeholder cell.
+/// 3. Records entity_flecs_ids, entity_ownership, and client_cells.
+///    These registrations are required so drain_character_creation_requests can look
+///    up the connection entity when the character creation request arrives.
+///
+/// DOES NOT emit EntitySpawned or EntityAssigned — those are deferred to
+/// drain_character_creation_requests so the client only sees a dot after creation.
+///
+/// 4. Re-syncs the new client with EntitySpawned for all already-existing PlayerCharacters
+///    (entities with IsPlayerCharacter tag only — bare connection entities are invisible).
 pub fn process_connect_events(world: &World, net: &NetworkState, counter: &mut EntityCounter, tick: u32) {
     // Drain connect events under lock, then release before processing.
     let mut new_clients: Vec<u16> = {
@@ -169,9 +174,10 @@ pub fn process_connect_events(world: &World, net: &NetworkState, counter: &mut E
         return;
     }
 
-    // Snapshot existing entities for re-sync.
-    let existing_entities: Vec<(EntityId, u32, u16)> = {
-        // Build list of (entity_id, cell, client_id) for all currently connected clients.
+    // Snapshot existing PlayerCharacter entities for re-sync.
+    // Only entities with IsPlayerCharacter tag are broadcast — bare connection entities
+    // are internal server artifacts invisible to clients until character creation (T-03.1-16).
+    let existing_player_entities: Vec<(EntityId, u32, u16)> = {
         let flecs_ids_guard = net.entity_flecs_ids.lock().unwrap_or_else(|e| e.into_inner());
         let ownership_guard = net.entity_ownership.lock().unwrap_or_else(|e| e.into_inner());
         let cells_guard = net.client_cells.lock().unwrap_or_else(|e| e.into_inner());
@@ -179,6 +185,11 @@ pub fn process_connect_events(world: &World, net: &NetworkState, counter: &mut E
         flecs_ids_guard
             .iter()
             .filter_map(|(eid, &raw)| {
+                // Only include entities that are actual PlayerCharacters (not bare connections).
+                let e = world.entity_from_id(Entity::from(raw));
+                if !e.has(IsPlayerCharacter) {
+                    return None;
+                }
                 // Find which client owns this entity.
                 let client_id = ownership_guard.iter().find(|(e, _)| *e == eid).map(|(_, &c)| c)?;
                 // Get its current cell.
@@ -189,18 +200,22 @@ pub fn process_connect_events(world: &World, net: &NetworkState, counter: &mut E
     };
 
     for client_id in new_clients {
-        // Deterministic spawn cell: client_id % SPAWN_CELLS.len()
-        let spawn_cell = SPAWN_CELLS[(client_id as usize) % SPAWN_CELLS.len()];
+        // Placeholder spawn cell: client_id % SPAWN_CELLS.len().
+        // This cell is used only as an internal placeholder for the connection entity.
+        // The actual spawn cell is determined at character creation time.
+        let placeholder_cell = SPAWN_CELLS[(client_id as usize) % SPAWN_CELLS.len()];
 
         // Allocate EntityId on this server's shard (shard_id=0 for P2).
         let entity_id = counter.next_id(0);
 
-        // Spawn flecs entity with CellId.
+        // Spawn bare connection entity with CellId placeholder.
+        // This entity is NOT a PlayerCharacter — it has no IsPlayerCharacter tag.
+        // It is used only for identity lookup during character creation.
         let flecs_entity = world.entity();
-        flecs_entity.set(CellIdComponent(spawn_cell));
+        flecs_entity.set(CellIdComponent(placeholder_cell));
         let flecs_raw = flecs_entity.id().0;
 
-        // Register in maps.
+        // Register in maps (required for drain_character_creation_requests lookup).
         {
             let mut flecs_ids = net.entity_flecs_ids.lock().unwrap_or_else(|e| e.into_inner());
             flecs_ids.insert(entity_id, flecs_raw);
@@ -211,37 +226,16 @@ pub fn process_connect_events(world: &World, net: &NetworkState, counter: &mut E
         }
         {
             let mut cells = net.client_cells.lock().unwrap_or_else(|e| e.into_inner());
-            cells.insert(client_id, spawn_cell);
+            cells.insert(client_id, placeholder_cell);
         }
 
-        // Broadcast EntitySpawned to ALL clients.
-        let spawn_event = DeltaEvent::EntitySpawned {
-            id: entity_id,
-            cell: spawn_cell,
-            owner_faction: (client_id % 8) as u16,
-        };
-        net.push_delta_event(spawn_event.clone());
+        // EntitySpawned and EntityAssigned are DEFERRED to drain_character_creation_requests.
+        // The client will not see a dot on the map until character creation completes.
 
-        // Send EntityAssigned to the OWNING client only.
-        // We inject it directly into the egress mpsc channel bypassing the lockstep
-        // fanout, so the client knows which entity is "theirs" immediately.
-        let assigned_event = DeltaEvent::EntityAssigned { entity_id };
-        let assigned_frame = TickFrame {
-            tick,
-            events: vec![assigned_event],
-        };
-        {
-            let egress = net.egress_senders.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(sender) = egress.get(&client_id) {
-                if let Err(e) = sender.try_send(assigned_frame) {
-                    tracing::warn!(client_id, err = %e, "EntityAssigned send failed");
-                }
-            }
-        }
-
-        // Re-sync: send the new client EntitySpawned for all already-existing players.
-        if !existing_entities.is_empty() {
-            let resync_events: Vec<DeltaEvent> = existing_entities
+        // Re-sync: send the new client EntitySpawned for all already-existing PlayerCharacters.
+        // Bare connection entities are excluded from re-sync (invisible to clients).
+        if !existing_player_entities.is_empty() {
+            let resync_events: Vec<DeltaEvent> = existing_player_entities
                 .iter()
                 .map(|(eid, cell, existing_client)| DeltaEvent::EntitySpawned {
                     id: *eid,
@@ -265,8 +259,8 @@ pub fn process_connect_events(world: &World, net: &NetworkState, counter: &mut E
         tracing::info!(
             client_id,
             entity_id = entity_id.0,
-            spawn_cell,
-            "player entity spawned"
+            placeholder_cell,
+            "connection entity registered (dot deferred to character creation)"
         );
     }
 }
@@ -764,11 +758,47 @@ pub fn drain_character_creation_requests(
             connection_view,
             request,
         ) {
-            Ok(event) => {
-                let frame = TickFrame { tick, events: vec![event] };
+            Ok((event, new_entity_id, spawn_cell, pc_flecs_raw)) => {
+                // Register the new PlayerCharacter entity in all three maps.
+                // Order mirrors process_connect_events for consistency (D-07).
+                {
+                    let mut flecs_ids = net.entity_flecs_ids.lock().unwrap_or_else(|e| e.into_inner());
+                    flecs_ids.insert(new_entity_id, pc_flecs_raw);
+                }
+                {
+                    let mut ownership = net.entity_ownership.lock().unwrap_or_else(|e| e.into_inner());
+                    ownership.insert(new_entity_id, client_id);
+                }
+                {
+                    let mut cells = net.client_cells.lock().unwrap_or_else(|e| e.into_inner());
+                    cells.insert(client_id, spawn_cell);
+                }
+
+                // Broadcast EntitySpawned to all clients via pending_deltas (AOI fanout).
+                net.push_delta_event(DeltaEvent::EntitySpawned {
+                    id: new_entity_id,
+                    cell: spawn_cell,
+                    owner_faction: (client_id % 8) as u16,
+                });
+
+                // Send EntityAssigned + CharacterCreated atomically to the owning client.
+                // EntityAssigned first so the client knows which entity is theirs before
+                // the character data arrives.
+                let frame = TickFrame {
+                    tick,
+                    events: vec![
+                        DeltaEvent::EntityAssigned { entity_id: new_entity_id },
+                        event,
+                    ],
+                };
                 match egress_sender.try_send(frame) {
                     Ok(_) => {
-                        tracing::info!(client_id, "CharacterCreate processed in tick loop");
+                        tracing::info!(
+                            client_id,
+                            entity_id = new_entity_id.0,
+                            spawn_cell,
+                            "CharacterCreate processed — entity registered, EntitySpawned+EntityAssigned emitted"
+                        );
                     }
                     Err(e) => {
                         tracing::warn!(client_id, err = %e, "CharacterCreate: egress send failed");
@@ -1411,11 +1441,11 @@ mod tests {
     }
 
     // ---------------------------------------------------------------------------
-    // Test 7: connect event spawns entity and emits EntitySpawned + EntityAssigned
+    // Test 7: connect event registers entity but does NOT emit EntitySpawned/EntityAssigned
     // ---------------------------------------------------------------------------
 
     #[tokio::test]
-    async fn tick_connect_spawns_entity_and_sends_assigned() {
+    async fn tick_connect_registers_entity_no_spawn_emitted() {
         let world = World::new();
         let mut counter = EntityCounter::new();
 
@@ -1438,31 +1468,33 @@ mod tests {
         // Process connect events.
         process_connect_events(&world, &net, &mut counter, 0);
 
-        // Entity should exist in entity_flecs_ids.
+        // Entity should exist in entity_flecs_ids (connection entity IS registered).
         let entity_id: Option<EntityId> = {
             let flecs_ids = net.entity_flecs_ids.lock().unwrap();
             flecs_ids.keys().next().copied()
         };
-        assert!(entity_id.is_some(), "entity should be registered after connect");
+        assert!(entity_id.is_some(), "connection entity should be registered in entity_flecs_ids after connect");
 
-        // Ownership should map the entity to client 0.
+        // Ownership should map the entity to client 0 (ownership IS registered).
         {
             let ownership = net.entity_ownership.lock().unwrap();
             let owner = ownership.get(&entity_id.unwrap()).copied();
-            assert_eq!(owner, Some(0u16), "entity should be owned by client 0");
+            assert_eq!(owner, Some(0u16), "connection entity should be owned by client 0");
         }
 
-        // EntityAssigned frame should have been sent to client 0.
-        let assigned_frame = rx.try_recv().expect("EntityAssigned frame should be sent");
-        let has_assigned = assigned_frame.events.iter().any(|e| {
-            matches!(e, DeltaEvent::EntityAssigned { .. })
-        });
-        assert!(has_assigned, "EntityAssigned event must be in the sent frame");
+        // NO EntityAssigned frame should be sent to client 0 after connect.
+        assert!(
+            rx.try_recv().is_err(),
+            "no EntityAssigned frame should be sent to client on connect (deferred to character creation)"
+        );
 
-        // Pending deltas should contain EntitySpawned.
+        // Pending deltas should be EMPTY — no EntitySpawned broadcast on connect.
         let deltas = collect_delta_events(&net);
         let has_spawned = deltas.iter().any(|e| matches!(e, DeltaEvent::EntitySpawned { .. }));
-        assert!(has_spawned, "EntitySpawned must be in pending deltas");
+        assert!(
+            !has_spawned,
+            "EntitySpawned must NOT be in pending deltas after connect (deferred to character creation)"
+        );
 
         let _ = receivers; // suppress unused warning
     }

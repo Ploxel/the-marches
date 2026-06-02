@@ -148,7 +148,14 @@ pub fn dispatch_character_action(ctx: &CharacterDispatchCtx<'_>, action: &Client
                 };
 
                 match result {
-                    Ok(event) => {
+                    Ok((event, _eid, _cell, _raw)) => {
+                        // NOTE: This dispatch path (ingress.rs) is the legacy direct path from
+                        // plan 03.1-03, superseded by the channel-based tick loop path (03.1-05).
+                        // In the channel path (tick.rs drain_character_creation_requests),
+                        // _eid/_cell/_raw are used to register the entity in NetworkState maps
+                        // and emit EntitySpawned+EntityAssigned. This direct path does not have
+                        // access to NetworkState, so entity registration does not happen here.
+                        // This path is only used in ingress.rs unit tests.
                         tracing::info!(
                             client_id = ctx.client_id,
                             "CharacterCreate succeeded"

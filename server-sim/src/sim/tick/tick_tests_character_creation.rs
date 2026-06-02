@@ -23,7 +23,7 @@ use crate::ecs_components::{
 };
 use crate::names::CultureNameGen;
 use crate::net::server::{CharacterCreationRequest_, NameSuggestionRequest_};
-use crate::sim::tick::{execute_tick, NetworkState};
+use crate::sim::tick::{drain_character_creation_requests, execute_tick, process_connect_events, NetworkState};
 use crate::spatial::flat_grid::FlatGrid;
 
 // ---------------------------------------------------------------------------
@@ -125,7 +125,7 @@ fn make_full_net(
 }
 
 // ---------------------------------------------------------------------------
-// Test 1: happy path — request-in → entity-spawned → CharacterCreated emitted
+// Test 1: happy path — request-in → entity-spawned → CharacterCreated + EntityAssigned emitted
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -148,15 +148,8 @@ async fn tick_char_creation_integration() {
         .try_send((1, valid_request(42), resp_tx))
         .expect("channel send should succeed");
 
-    // Run tick 0 — lockstep boundary (0 % 4 == 0).
-    execute_tick(
-        &world,
-        0,
-        Some(&net),
-        Some(&mut counter),
-        Some(&name_gen),
-        Some(&cellinfo),
-    );
+    // Directly call drain (not execute_tick) so pending_deltas is not fanned-out before we check.
+    drain_character_creation_requests(&world, &net, &mut counter, &name_gen, &cellinfo, 0);
 
     // (a) A flecs entity with IsPlayerCharacter tag must exist.
     let mut found = false;
@@ -169,18 +162,31 @@ async fn tick_char_creation_integration() {
         });
     assert!(found, "IsPlayerCharacter entity must exist after character creation");
 
-    // (b) Egress channel received a CharacterCreated event.
+    // (b) Egress channel received a frame with CharacterCreated and EntityAssigned events.
     let frame = resp_rx
         .try_recv()
         .expect("egress should have received a TickFrame");
-    assert_eq!(frame.events.len(), 1, "frame should contain exactly one event");
-    match &frame.events[0] {
-        DeltaEvent::CharacterCreated(resp) => {
-            // (c) spawn_cell > 0.
-            assert!(resp.spawn_cell > 0, "spawn_cell must be > 0 in CharacterCreated response");
-        }
-        other => panic!("expected CharacterCreated, got {:?}", other),
+    assert!(
+        frame.events.len() >= 2,
+        "frame should contain EntityAssigned + CharacterCreated (got {} events)",
+        frame.events.len()
+    );
+    let has_char_created = frame.events.iter().any(|e| matches!(e, DeltaEvent::CharacterCreated(_)));
+    assert!(has_char_created, "frame must contain CharacterCreated event: {:?}", frame.events);
+
+    let has_entity_assigned = frame.events.iter().any(|e| matches!(e, DeltaEvent::EntityAssigned { .. }));
+    assert!(has_entity_assigned, "frame must contain EntityAssigned event: {:?}", frame.events);
+
+    // (c) spawn_cell > 0 in the CharacterCreated response.
+    if let Some(DeltaEvent::CharacterCreated(resp)) = frame.events.iter().find(|e| matches!(e, DeltaEvent::CharacterCreated(_))) {
+        assert!(resp.spawn_cell > 0, "spawn_cell must be > 0 in CharacterCreated response");
     }
+
+    // (d) pending_deltas contains EntitySpawned (broadcast to all clients).
+    // We check here before fanout, since we used drain directly (not execute_tick).
+    let deltas = crate::sim::tick::collect_delta_events(&net);
+    let has_entity_spawned = deltas.iter().any(|e| matches!(e, DeltaEvent::EntitySpawned { .. }));
+    assert!(has_entity_spawned, "EntitySpawned must be in pending_deltas after character creation");
 }
 
 // ---------------------------------------------------------------------------
@@ -440,11 +446,13 @@ async fn tick_char_creation_determinism() {
             );
 
             let frame = resp_rx.try_recv().expect("expected CharacterCreated frame");
-            match &frame.events[0] {
-                DeltaEvent::CharacterCreated(resp) => {
+            // Frame now contains [EntityAssigned, CharacterCreated] — find CharacterCreated.
+            match frame.events.iter().find(|e| matches!(e, DeltaEvent::CharacterCreated(_))) {
+                Some(DeltaEvent::CharacterCreated(resp)) => {
                     (resp.final_stats.to_vec(), resp.congenital_traits.clone())
                 }
-                other => panic!("expected CharacterCreated, got {:?}", other),
+                Some(other) => panic!("unexpected event type: {:?}", other),
+                None => panic!("CharacterCreated not found in frame events: {:?}", frame.events),
             }
         };
 
@@ -463,6 +471,208 @@ async fn tick_char_creation_determinism() {
     for (ta, tb) in traits_a.iter().zip(traits_b.iter()) {
         assert_eq!(ta.trait_id, tb.trait_id, "trait_id must match (determinism)");
         assert_eq!(ta.level, tb.level, "trait level must match (determinism)");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Test A: connect fires — entity IS registered, but no EntitySpawned/EntityAssigned emitted
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn tick_connect_no_spawn_emitted() {
+    let world = setup_world();
+    let mut counter = EntityCounter::new();
+
+    // Build NetworkState with NO pre-existing entities.
+    let (_cc_tx_dummy, cc_rx) = mpsc::channel::<CharacterCreationRequest_>(32);
+    let (_ns_tx_dummy, ns_rx) = mpsc::channel::<NameSuggestionRequest_>(32);
+
+    let (egress_tx, mut egress_rx) = mpsc::channel::<TickFrame>(16);
+    let mut egress_senders = BTreeMap::new();
+    egress_senders.insert(0u16, egress_tx);
+
+    let net = NetworkState {
+        ingress_queues: Arc::new(Mutex::new(BTreeMap::new())),
+        egress_senders: Arc::new(Mutex::new(egress_senders)),
+        client_cells: Arc::new(Mutex::new(BTreeMap::new())),
+        entity_ownership: Arc::new(Mutex::new(BTreeMap::new())),
+        entity_flecs_ids: Arc::new(Mutex::new(BTreeMap::new())),
+        flat_grid: Arc::new(crate::spatial::flat_grid::FlatGrid::new(0.001)),
+        pending_deltas: Arc::new(Mutex::new(Vec::new())),
+        server_tick: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        connect_events: Arc::new(Mutex::new(vec![0u16])),
+        disconnect_events: Arc::new(Mutex::new(Vec::new())),
+        char_creation_rx: Arc::new(Mutex::new(cc_rx)),
+        name_suggestion_rx: Arc::new(Mutex::new(ns_rx)),
+    };
+
+    // Process connect events.
+    process_connect_events(&world, &net, &mut counter, 0);
+
+    // entity_flecs_ids must have exactly ONE entry (connection entity registered).
+    {
+        let flecs_ids = net.entity_flecs_ids.lock().unwrap();
+        assert_eq!(
+            flecs_ids.len(),
+            1,
+            "exactly one connection entity should be registered in entity_flecs_ids after connect"
+        );
+    }
+
+    // entity_ownership must map the entity to client 0.
+    {
+        let ownership = net.entity_ownership.lock().unwrap();
+        assert_eq!(
+            ownership.len(),
+            1,
+            "exactly one ownership entry after connect"
+        );
+        let owner = ownership.values().next().copied();
+        assert_eq!(owner, Some(0u16), "connection entity must be owned by client 0");
+    }
+
+    // pending_deltas must be EMPTY — no EntitySpawned broadcast on connect.
+    let deltas = crate::sim::tick::collect_delta_events(&net);
+    assert!(
+        deltas.is_empty(),
+        "pending_deltas must be empty after connect (EntitySpawned deferred to creation): {:?}",
+        deltas
+    );
+
+    // No EntityAssigned frame should be sent to the egress channel.
+    assert!(
+        egress_rx.try_recv().is_err(),
+        "no EntityAssigned should be sent to egress on connect (deferred to creation)"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Test B: after connect, creation drain emits EntitySpawned + EntityAssigned and registers entity
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn tick_creation_drain_emits_spawn_and_assigned() {
+    let world = setup_world();
+    let mut counter = EntityCounter::new();
+    let name_gen = CultureNameGen::new();
+    let cellinfo = make_cellinfo();
+
+    // Step 1: connect client 0 (reuse the channel pattern from Test A).
+    let (cc_tx, cc_rx) = mpsc::channel::<CharacterCreationRequest_>(32);
+    let (_ns_tx_dummy, ns_rx) = mpsc::channel::<NameSuggestionRequest_>(32);
+
+    let (egress_tx, mut egress_rx) = mpsc::channel::<TickFrame>(32);
+    let mut egress_senders = BTreeMap::new();
+    egress_senders.insert(0u16, egress_tx);
+
+    let net = NetworkState {
+        ingress_queues: Arc::new(Mutex::new(BTreeMap::new())),
+        egress_senders: Arc::new(Mutex::new(egress_senders)),
+        client_cells: Arc::new(Mutex::new(BTreeMap::new())),
+        entity_ownership: Arc::new(Mutex::new(BTreeMap::new())),
+        entity_flecs_ids: Arc::new(Mutex::new(BTreeMap::new())),
+        flat_grid: Arc::new(crate::spatial::flat_grid::FlatGrid::new(0.001)),
+        pending_deltas: Arc::new(Mutex::new(Vec::new())),
+        server_tick: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        connect_events: Arc::new(Mutex::new(vec![0u16])),
+        disconnect_events: Arc::new(Mutex::new(Vec::new())),
+        char_creation_rx: Arc::new(Mutex::new(cc_rx)),
+        name_suggestion_rx: Arc::new(Mutex::new(ns_rx)),
+    };
+
+    // Process connect event (registers connection entity, no spawn emitted).
+    process_connect_events(&world, &net, &mut counter, 0);
+
+    // Verify connect registered one entity.
+    let conn_entity_id = {
+        let flecs_ids = net.entity_flecs_ids.lock().unwrap();
+        assert_eq!(flecs_ids.len(), 1, "one connection entity after connect");
+        *flecs_ids.keys().next().unwrap()
+    };
+
+    // Drain egress from connect (should be empty — no EntityAssigned on connect).
+    assert!(egress_rx.try_recv().is_err(), "no frame from connect (pre-condition)");
+
+    // Step 2: push a valid creation request for client 0.
+    let (resp_tx, mut resp_rx) = mpsc::channel::<TickFrame>(8);
+    cc_tx
+        .try_send((0u16, valid_request(42), resp_tx))
+        .expect("cc_tx send should succeed");
+
+    // Run drain_character_creation_requests.
+    drain_character_creation_requests(&world, &net, &mut counter, &name_gen, &cellinfo, 1);
+
+    // (a) pending_deltas contains exactly one EntitySpawned for the PlayerCharacter.
+    let deltas = crate::sim::tick::collect_delta_events(&net);
+    let spawned: Vec<_> = deltas.iter().filter(|e| matches!(e, DeltaEvent::EntitySpawned { .. })).collect();
+    assert_eq!(
+        spawned.len(),
+        1,
+        "exactly one EntitySpawned should be in pending_deltas after creation: {:?}",
+        deltas
+    );
+    // The spawn_cell in EntitySpawned must be nonzero.
+    if let DeltaEvent::EntitySpawned { cell, .. } = spawned[0] {
+        assert!(*cell > 0, "EntitySpawned.cell must be nonzero");
+    }
+
+    // (b) direct egress frame contains EntityAssigned and CharacterCreated.
+    let frame = resp_rx
+        .try_recv()
+        .expect("egress should have received a TickFrame after creation");
+    let has_assigned = frame.events.iter().any(|e| matches!(e, DeltaEvent::EntityAssigned { .. }));
+    let has_char_created = frame.events.iter().any(|e| matches!(e, DeltaEvent::CharacterCreated(_)));
+    assert!(has_assigned, "egress frame must contain EntityAssigned: {:?}", frame.events);
+    assert!(has_char_created, "egress frame must contain CharacterCreated: {:?}", frame.events);
+
+    // (c) entity_ownership has TWO entries: connection entity + PlayerCharacter entity.
+    {
+        let ownership = net.entity_ownership.lock().unwrap();
+        assert_eq!(
+            ownership.len(),
+            2,
+            "entity_ownership must have 2 entries (connection + player character): {:?}",
+            ownership
+        );
+        // Both must be owned by client 0.
+        for (&_eid, &cid) in ownership.iter() {
+            assert_eq!(cid, 0u16, "all entities must be owned by client 0");
+        }
+    }
+
+    // (d) entity_flecs_ids has TWO entries.
+    {
+        let flecs_ids = net.entity_flecs_ids.lock().unwrap();
+        assert_eq!(
+            flecs_ids.len(),
+            2,
+            "entity_flecs_ids must have 2 entries after creation: {:?}",
+            flecs_ids
+        );
+        // The original connection entity must still be present.
+        assert!(
+            flecs_ids.contains_key(&conn_entity_id),
+            "original connection entity must still be in entity_flecs_ids"
+        );
+    }
+
+    // (e) client_cells maps client 0 to the spawn_cell from CharacterCreated.
+    let spawn_cell_from_event = if let Some(DeltaEvent::CharacterCreated(resp)) =
+        frame.events.iter().find(|e| matches!(e, DeltaEvent::CharacterCreated(_)))
+    {
+        resp.spawn_cell
+    } else {
+        panic!("CharacterCreated event not found in frame");
+    };
+
+    {
+        let cells = net.client_cells.lock().unwrap();
+        let client_cell = cells.get(&0u16).copied();
+        assert_eq!(
+            client_cell,
+            Some(spawn_cell_from_event),
+            "client_cells[0] must equal spawn_cell from CharacterCreated"
+        );
     }
 }
 

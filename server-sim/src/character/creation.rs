@@ -23,6 +23,7 @@
 //! // TODO P4: persist PlayerSheet on disconnect (PostgreSQL cold-store)
 
 use fixed::types::I16F16;
+use flecs_ecs::core::IdOperations;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
@@ -63,7 +64,17 @@ pub struct CharacterCreationHandler;
 
 impl CharacterCreationHandler {
     /// Validate a `CharacterCreationRequest`, roll traits, spawn an ECS entity, and
-    /// return `DeltaEvent::CharacterCreated` on success or `Err(reason)` on failure.
+    /// return a 4-tuple `(DeltaEvent, EntityId, u32, u64)` on success or `Err(reason)` on failure.
+    ///
+    /// The tuple contains:
+    /// - `DeltaEvent::CharacterCreated(...)` — the creation response event
+    /// - `EntityId` — the new character's logical entity id
+    /// - `u32` — the spawn cell
+    /// - `u64` — the raw flecs entity id of the spawned PlayerCharacter
+    ///
+    /// The caller (drain_character_creation_requests in tick.rs) uses the extra fields
+    /// to register the new entity in entity_flecs_ids, entity_ownership, and client_cells,
+    /// and to emit EntitySpawned + EntityAssigned.
     ///
     /// # Validation order (MUST happen before any ECS allocation)
     ///
@@ -88,7 +99,7 @@ impl CharacterCreationHandler {
         name_gen: &CultureNameGen,
         connection_entity: flecs_ecs::core::EntityView<'_>,
         request: CharacterCreationRequest,
-    ) -> Result<DeltaEvent, String> {
+    ) -> Result<(DeltaEvent, EntityId, u32, u64), String> {
         // ------------------------------------------------------------------
         // 1. Duplicate creation check (T-03.1-08)
         // ------------------------------------------------------------------
@@ -224,7 +235,7 @@ impl CharacterCreationHandler {
             cha_val: base_stats[5],
         };
 
-        world
+        let pc_entity = world
             .entity()
             .set(PlayerSheet {
                 base_stats: stat_sheet,
@@ -242,6 +253,7 @@ impl CharacterCreationHandler {
             .set(FactionId(faction_id))
             .add(IsPlayerCharacter)
             .add(HotTier);
+        let pc_flecs_raw = pc_entity.id().0;
 
         tracing::info!(
             entity_id = entity_id.0,
@@ -278,16 +290,21 @@ impl CharacterCreationHandler {
         // Use name_gen to suppress unused warning (name_gen is used in handle_name_suggestion).
         let _ = name_gen;
 
-        Ok(DeltaEvent::CharacterCreated(CharacterCreationResponse {
+        Ok((
+            DeltaEvent::CharacterCreated(CharacterCreationResponse {
+                entity_id,
+                spawn_cell,
+                final_stats,
+                congenital_traits: rolled_traits,
+                starting_skills,
+                faction_id,
+                faction_name,
+                culture_name,
+            }),
             entity_id,
             spawn_cell,
-            final_stats,
-            congenital_traits: rolled_traits,
-            starting_skills,
-            faction_id,
-            faction_name,
-            culture_name,
-        }))
+            pc_flecs_raw,
+        ))
     }
 
     /// Handle a name suggestion request.
@@ -463,7 +480,8 @@ mod tests {
         );
         assert!(result.is_ok(), "valid request should succeed: {:?}", result);
 
-        match result.unwrap() {
+        let (event, _eid, _cell, _raw) = result.unwrap();
+        match event {
             DeltaEvent::CharacterCreated(resp) => {
                 // entity_id.0 != 0 (seq=0 → EntityId::new(0,0,0) → packed u64 = 0, which is OK;
                 // the plan says "!= 0" but with shard=0, gen=0, seq=0 the packed value IS 0.
@@ -505,10 +523,11 @@ mod tests {
                 client_seed: 999,
             };
             let ev = world.entity_from_id(Entity::from(raw_id));
-            CharacterCreationHandler::handle(
+            let (event, _, _, _) = CharacterCreationHandler::handle(
                 &world, &cellinfo, &mut counter, &name_gen, ev, req,
             )
-            .unwrap()
+            .unwrap();
+            event
         };
 
         let r1 = run();
@@ -547,11 +566,11 @@ mod tests {
             let mut counter = EntityCounter::new();
             let req = valid_request();
             let ev = world.entity_from_id(Entity::from(raw_id));
-            match CharacterCreationHandler::handle(
+            let (event, _, _, _) = CharacterCreationHandler::handle(
                 &world, &cellinfo, &mut counter, &name_gen, ev, req,
             )
-            .unwrap()
-            {
+            .unwrap();
+            match event {
                 DeltaEvent::CharacterCreated(resp) => resp.spawn_cell,
                 _ => panic!("expected CharacterCreated"),
             }
