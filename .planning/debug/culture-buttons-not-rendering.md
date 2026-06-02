@@ -151,3 +151,40 @@ verification: >
   14 culture buttons appear and are selectable.
 files_changed:
   - client-gdext/src/character_creation.rs
+
+---
+
+## CORRECTION (real root cause — Godot log evidence)
+
+The dual-`ready()` hypothesis above was WRONG. After the Rust `ready()` removal did
+not fix the symptom, the Godot log (`%APPDATA%/Godot/app_userdata/The Marches/logs/godot.log`)
+revealed the actual cause:
+
+```
+SCRIPT ERROR: Parse Error: Expected variable name after "var".
+   at: GDScript::reload (res://scripts/character_creation.gd:169)
+ERROR: Failed to load script "res://scripts/character_creation.gd" with error "Parse error".
+```
+
+real_root_cause: >
+  character_creation.gd used `class_name` as a LOCAL VARIABLE name (line 169 in
+  _build_class_tabs, and again lines 396-404 in _get_current_selections). `class_name`
+  is a RESERVED KEYWORD in GDScript (declares a script's global class name). This is a
+  hard parse error, so the ENTIRE script failed to load — `_ready()` never ran, and the
+  culture buttons (built only in GDScript) never appeared. The visible headings were
+  static .tscn labels. This bug predates 03.1-06 (it shipped in the original 03.1-04
+  GDScript); the culture step was never functional. Earlier hypotheses (node type,
+  dual ready) were red herrings masked by this load failure.
+
+real_fix: >
+  Renamed the local variable `class_name` -> `class_label` at both sites in
+  client/godot-project/scripts/character_creation.gd. The script now parses and loads,
+  so `_ready()` -> `_build_culture_list()` runs and builds the 14 culture buttons.
+
+lesson: >
+  For Godot/gdext bugs, READ THE GODOT LOG FIRST
+  (%APPDATA%/Godot/app_userdata/<project>/logs/godot.log) — a parse/load error there is
+  ground truth and would have pointed straight at line 169 instead of two wrong fixes.
+
+real_files_changed:
+  - client/godot-project/scripts/character_creation.gd

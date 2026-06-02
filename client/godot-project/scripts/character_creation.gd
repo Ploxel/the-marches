@@ -166,7 +166,7 @@ func _build_class_tabs() -> void:
     var tab_names := ["Rural", "Urbano", "Enlistado", "Instruido", "Marginal"]
     for entry in CLASS_DATA:
         var class_id: int = entry[0]
-        var class_name: String = entry[1]
+        var class_label: String = entry[1]
         var estrato_tab: int = entry[2]
         var stat_label_txt: String = entry[3]
         var skills_txt: String = entry[4]
@@ -178,7 +178,7 @@ func _build_class_tabs() -> void:
 
         var card := Button.new()
         card.custom_minimum_size = Vector2(0, 72)
-        card.text = "%s\n%s\n%s\n%s" % [class_name, stat_label_txt, skills_txt, equipment_txt]
+        card.text = "%s\n%s\n%s\n%s" % [class_label, stat_label_txt, skills_txt, equipment_txt]
         card.alignment = HORIZONTAL_ALIGNMENT_LEFT
         card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -393,15 +393,15 @@ func _update_confirm_summary() -> void:
 func _get_current_selections() -> Array:
     var name_str := name_input.text if name_input.text != "" else "—"
     var culture_name := CULTURE_NAMES[_selected_culture_id] if _selected_culture_id >= 0 else "—"
-    var class_name := ""
+    var class_label := ""
     if _selected_class_id >= 0:
         for entry in CLASS_DATA:
             if entry[0] == _selected_class_id:
-                class_name = entry[1]
+                class_label = entry[1]
                 break
-    if class_name == "":
-        class_name = "—"
-    return [name_str, culture_name, class_name]
+    if class_label == "":
+        class_label = "—"
+    return [name_str, culture_name, class_label]
 
 # -------------------------------------------------------------------------
 # Error display (called externally when CharacterCreationFailed arrives)
