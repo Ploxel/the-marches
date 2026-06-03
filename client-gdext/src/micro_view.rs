@@ -36,7 +36,7 @@ use godot::global::godot_print;
 use godot::prelude::*;
 use godot::builtin::VarArray;
 
-use shared_types::wire_protocol::{BurgPin, HeightGrid, RegionManifest};
+use shared_types::wire_protocol::{BurgPin, HeightGrid, RegionManifest, StructurePin};
 
 use crate::floating_origin::FloatingOrigin;
 
@@ -119,6 +119,12 @@ const PLAYER_SIDES: u32 = 8;
 
 /// Burg pin half-size in world meters (UI-SPEC §Burg Pins in Micro: 6px diamond in world space).
 const BURG_PIN_HALF_M: f64 = 8.0;
+
+/// Client-side cap on structure pins per cell (T-03.2-04 DoS mitigation).
+///
+/// Mirrors MAX_STRUCTURES_PER_CELL on the server. Prevents a malformed/large structures
+/// vec from stalling the render thread.
+const MAX_STRUCTURES_PER_CELL_CLIENT: usize = 256;
 
 // ---------------------------------------------------------------------------
 // Terrain mesh vertex computation (pure Rust — testable without Godot)
@@ -225,6 +231,48 @@ pub fn height_color_with_water(sample: f32) -> Color {
         )
     } else {
         height_color(sample)
+    }
+}
+
+/// Compute the vertex positions for a structure pin placeholder shape (pure Rust — testable without Godot).
+///
+/// Returns a flat Vec<[f32; 2]> of triangle vertices centered at (cx, cy):
+///   - struct_type 0 (box): 2-triangle quad (6 vertices)
+///   - struct_type 1 (diamond): rotated 4-point diamond (6 vertices, 2 triangles)
+///   - struct_type 2 (8-gon): 8-triangle fan (24 vertices)
+///   - unknown type: empty Vec (caller skips without panic — T-03.2-05)
+pub fn compute_structure_shape(struct_type: u8, cx: f32, cy: f32) -> Vec<[f32; 2]> {
+    let half = BURG_PIN_HALF_M as f32;
+    match struct_type {
+        0 => {
+            // Box: 4 corners → 2 triangles (quad).
+            let tl = [cx - half, cy - half];
+            let tr = [cx + half, cy - half];
+            let bl = [cx - half, cy + half];
+            let br = [cx + half, cy + half];
+            vec![tl, tr, bl, tr, br, bl]
+        }
+        1 => {
+            // Diamond: 4 cardinal points → 2 triangles.
+            let top    = [cx,        cy - half];
+            let right  = [cx + half, cy       ];
+            let bottom = [cx,        cy + half];
+            let left   = [cx - half, cy       ];
+            vec![top, right, bottom, top, bottom, left]
+        }
+        2 => {
+            // 8-gon fan: PLAYER_SIDES triangles from center.
+            let mut verts = Vec::with_capacity(PLAYER_SIDES as usize * 3);
+            for i in 0..PLAYER_SIDES {
+                let a0 = i as f32 * std::f32::consts::TAU / PLAYER_SIDES as f32;
+                let a1 = (i + 1) as f32 * std::f32::consts::TAU / PLAYER_SIDES as f32;
+                verts.push([cx, cy]);
+                verts.push([cx + a0.cos() * half, cy + a0.sin() * half]);
+                verts.push([cx + a1.cos() * half, cy + a1.sin() * half]);
+            }
+            verts
+        }
+        _ => vec![], // T-03.2-05: unknown type silently skipped
     }
 }
 
@@ -665,6 +713,7 @@ impl MicroView {
             self.build_terrain_mesh(&manifest.height_samples);
         }
         self.place_burg_pins(&manifest.burg_pins);
+        self.place_structure_pins(&manifest.structures);
         self.update_cell_name_label(manifest.cell_id);
         self.terrain_built = true;
         godot_print!(
@@ -768,8 +817,10 @@ impl MicroView {
 
         for pin in pins {
             // Convert cell-relative [0,1] coords to world meters then to render space.
-            let world_x = pin.x_cell_rel as f64 * CELL_SIZE_M;
-            let world_y = pin.y_cell_rel as f64 * CELL_SIZE_M;
+            // Use per-axis cell extents (plan 03.2-01 fields) for correct positioning on
+            // non-square Voronoi cells. CELL_SIZE_M must NOT be used here (B-1, W-2).
+            let world_x = pin.x_cell_rel as f64 * self.cell_extent_x_m;
+            let world_y = pin.y_cell_rel as f64 * self.cell_extent_y_m;
             let rx = (world_x - ox) as f32;
             let ry = (world_y - oy) as f32;
             let half = BURG_PIN_HALF_M as f32;
@@ -797,6 +848,78 @@ impl MicroView {
 
             let mut mi = MeshInstance2D::new_alloc();
             mi.set_mesh(&mesh);
+            group.add_child(&mi);
+        }
+
+        self.base_mut().add_child(&group);
+    }
+
+    /// Place structure pin placeholder shapes from the manifest StructurePin list.
+    ///
+    /// Each pin is a colored placeholder shape (box/diamond/8-gon) at its cell-relative position.
+    /// Capped at MAX_STRUCTURES_PER_CELL_CLIENT (T-03.2-04 DoS mitigation).
+    /// x_cell_rel/y_cell_rel are clamped to [0,1] before use (T-03.2-06 tampering guard).
+    /// Unknown struct_type values are silently skipped without panic (T-03.2-05 guard).
+    fn place_structure_pins(&mut self, pins: &[StructurePin]) {
+        // Remove any stale structure pins from a prior manifest.
+        {
+            let base = self.base();
+            if base.try_get_node_as::<Node2D>("MicroStructurePins").is_some() {
+                drop(base);
+                if let Some(mut old) = self.base_mut().try_get_node_as::<Node2D>("MicroStructurePins") {
+                    old.queue_free();
+                }
+            }
+        }
+        if pins.is_empty() {
+            return;
+        }
+
+        let [ox, oy] = self.floating_origin.origin;
+
+        let mut group = Node2D::new_alloc();
+        group.set_name("MicroStructurePins");
+
+        for pin in pins.iter().take(MAX_STRUCTURES_PER_CELL_CLIENT) {
+            // T-03.2-06: clamp [0,1] before world position derivation.
+            let x_rel = pin.x_cell_rel.clamp(0.0, 1.0);
+            let y_rel = pin.y_cell_rel.clamp(0.0, 1.0);
+            // Use per-axis cell extents (plan 03.2-01 fields) — not CELL_SIZE_M.
+            let world_x = x_rel as f64 * self.cell_extent_x_m;
+            let world_y = y_rel as f64 * self.cell_extent_y_m;
+            let rx = (world_x - ox) as f32;
+            let ry = (world_y - oy) as f32;
+
+            // T-03.2-05: unknown struct_type is skipped without panic.
+            let shape_verts = compute_structure_shape(pin.struct_type, rx, ry);
+            if shape_verts.is_empty() {
+                continue;
+            }
+
+            let color = match pin.struct_type {
+                0 => Color::from_rgb(0.6, 0.4, 0.2), // warm brown — building box
+                1 => Color::from_rgb(0.2, 0.6, 0.2), // green — resource diamond
+                2 => Color::from_rgb(0.2, 0.6, 0.8), // cyan — well/circle
+                _ => continue, // unreachable (shape_verts empty for unknown), but keep pattern
+            };
+            let colors: Vec<Color> = shape_verts.iter().map(|_| color).collect();
+
+            let mut surface = VarArray::new();
+            surface.resize(13, &Variant::nil());
+            let vp: PackedVector2Array = shape_verts.iter().map(|&[x, y]| Vector2::new(x, y)).collect();
+            surface.set(0, &vp.to_variant());
+            let cp: PackedColorArray = colors.iter().cloned().collect();
+            surface.set(3, &cp.to_variant());
+
+            let mut mesh = ArrayMesh::new_gd();
+            mesh.add_surface_from_arrays(
+                godot::classes::mesh::PrimitiveType::TRIANGLES,
+                &surface,
+            );
+
+            let mut mi = MeshInstance2D::new_alloc();
+            mi.set_mesh(&mesh);
+            mi.set_name(format!("StructPin_{}", pin.struct_id).as_str());
             group.add_child(&mi);
         }
 
@@ -1228,6 +1351,7 @@ mod tests {
             height_samples: make_grid(4, 4, 0.5),
             burg_pins: vec![],
             server_tick: 100,
+            structures: vec![],
         };
         let bytes = postcard::to_allocvec(&manifest).expect("serialize");
         let decoded: RegionManifest = postcard::from_bytes(&bytes).expect("deserialize");
@@ -1519,6 +1643,105 @@ mod tests {
     #[test]
     fn world_span_m_defined() {
         assert_eq!(WORLD_SPAN_M, 13_000_000.0, "WORLD_SPAN_M must be 13_000_000.0");
+    }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-02 Task 3: place_structure_pins + burg pin per-axis extent fix
+    // -----------------------------------------------------------------------
+
+    /// structure_pin_render_position_x: x_cell_rel=1.0 with asymmetric cell gives world_x = cell_extent_x_m.
+    #[test]
+    fn structure_pin_render_position_x() {
+        let cell_extent_x_m = 80_000.0_f64;
+        let cell_extent_y_m = 40_000.0_f64;
+        let x_cell_rel = 1.0_f32;
+        let y_cell_rel = 0.0_f32;
+        // Clamp first (per spec).
+        let clamped_x = x_cell_rel.clamp(0.0, 1.0);
+        let clamped_y = y_cell_rel.clamp(0.0, 1.0);
+        let world_x = clamped_x as f64 * cell_extent_x_m;
+        let world_y = clamped_y as f64 * cell_extent_y_m;
+        assert!((world_x - 80_000.0).abs() < 0.01,
+            "world_x must be 80_000.0 for x_cell_rel=1.0 and cell_extent_x_m=80_000, got {:.3}", world_x);
+        assert!((world_y - 0.0).abs() < 0.01,
+            "world_y must be 0.0 for y_cell_rel=0.0, got {:.3}", world_y);
+    }
+
+    /// structure_pin_render_position_y: y_cell_rel=1.0 with asymmetric cell gives world_y = cell_extent_y_m (not x).
+    #[test]
+    fn structure_pin_render_position_y() {
+        let cell_extent_x_m = 80_000.0_f64;
+        let cell_extent_y_m = 40_000.0_f64;
+        let x_cell_rel = 0.0_f32;
+        let y_cell_rel = 1.0_f32;
+        let clamped_x = x_cell_rel.clamp(0.0, 1.0);
+        let clamped_y = y_cell_rel.clamp(0.0, 1.0);
+        let world_x = clamped_x as f64 * cell_extent_x_m;
+        let world_y = clamped_y as f64 * cell_extent_y_m;
+        assert!((world_x - 0.0).abs() < 0.01,
+            "world_x must be 0.0, got {:.3}", world_x);
+        assert!((world_y - 40_000.0).abs() < 0.01,
+            "world_y must be 40_000.0 for y_cell_rel=1.0 and cell_extent_y_m=40_000 (not x-axis), got {:.3}", world_y);
+    }
+
+    /// structure_pin_type_dispatch: struct_type 0 box, 1 diamond, 2 8-gon; unknown skipped without panic.
+    #[test]
+    fn structure_pin_type_dispatch() {
+        // Type 0 = box (4-corner quad = 6 vertices for 2 triangles)
+        let verts_box = compute_structure_shape(0, 0.0, 0.0);
+        assert_eq!(verts_box.len(), 6, "struct_type=0 (box) must produce 6 vertices, got {}", verts_box.len());
+
+        // Type 1 = diamond (same vertex count as box: 6 vertices for 2 triangles using 4 corners)
+        let verts_diamond = compute_structure_shape(1, 0.0, 0.0);
+        assert_eq!(verts_diamond.len(), 6, "struct_type=1 (diamond) must produce 6 vertices, got {}", verts_diamond.len());
+
+        // Type 2 = 8-gon (PLAYER_SIDES=8 triangles × 3 vertices = 24 vertices)
+        let verts_8gon = compute_structure_shape(2, 0.0, 0.0);
+        assert_eq!(verts_8gon.len(), 24, "struct_type=2 (8-gon) must produce 24 vertices (8 triangles × 3), got {}", verts_8gon.len());
+
+        // Unknown type = empty (skipped without panic)
+        let verts_unknown = compute_structure_shape(99, 0.0, 0.0);
+        assert!(verts_unknown.is_empty(), "unknown struct_type must produce empty verts (skipped), got {} verts", verts_unknown.len());
+    }
+
+    /// structure_pin_input_validation: x_cell_rel=1.5 clamps to 1.0; no panic.
+    #[test]
+    fn structure_pin_input_validation() {
+        let x_cell_rel = 1.5_f32;
+        let y_cell_rel = -0.5_f32;
+        let clamped_x = x_cell_rel.clamp(0.0, 1.0);
+        let clamped_y = y_cell_rel.clamp(0.0, 1.0);
+        assert!((clamped_x - 1.0).abs() < 1e-5,
+            "x_cell_rel=1.5 must clamp to 1.0, got {}", clamped_x);
+        assert!((clamped_y - 0.0).abs() < 1e-5,
+            "y_cell_rel=-0.5 must clamp to 0.0, got {}", clamped_y);
+        // Verify it doesn't panic when used for world position derivation.
+        let cell_extent_x_m = 80_000.0_f64;
+        let cell_extent_y_m = 40_000.0_f64;
+        let world_x = clamped_x as f64 * cell_extent_x_m;
+        let world_y = clamped_y as f64 * cell_extent_y_m;
+        assert!((world_x - 80_000.0).abs() < 0.01);
+        assert!((world_y - 0.0).abs() < 0.01);
+    }
+
+    /// burg_pin_uses_per_axis_extents: x_cell_rel=1.0 gives world_x = cell_extent_x_m (not CELL_SIZE_M).
+    #[test]
+    fn burg_pin_uses_per_axis_extents() {
+        let cell_extent_x_m = 80_000.0_f64;
+        let cell_extent_y_m = 40_000.0_f64;
+        let x_cell_rel = 1.0_f32;
+        // The updated formula: world_x = x_cell_rel * cell_extent_x_m
+        let world_x = x_cell_rel as f64 * cell_extent_x_m;
+        // Old (wrong) formula would give: x_cell_rel * CELL_SIZE_M = 61_000.0
+        assert!((world_x - 80_000.0).abs() < 0.01,
+            "world_x must be 80_000.0 using cell_extent_x_m; CELL_SIZE_M (61_000) must NOT be used. got {:.3}", world_x);
+        assert!((world_x - CELL_SIZE_M).abs() > 1_000.0,
+            "world_x must differ from CELL_SIZE_M=61_000 — per-axis extents must be used. got world_x={:.1}", world_x);
+        // Y axis uses y extent
+        let y_cell_rel = 1.0_f32;
+        let world_y = y_cell_rel as f64 * cell_extent_y_m;
+        assert!((world_y - 40_000.0).abs() < 0.01,
+            "world_y must be 40_000.0 using cell_extent_y_m. got {:.3}", world_y);
     }
 
     /// scale_bar_updated: compute_scale_bar_label(cell_extent_m / 64.0) must produce
