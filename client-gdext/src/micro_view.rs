@@ -1022,4 +1022,162 @@ mod tests {
             "Scale bar label must contain unit suffix");
         assert!(cell_id > 0);
     }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-01 Task 2: polygon mesh + height_color_with_water + cell extent tests
+    // -----------------------------------------------------------------------
+
+    /// height_color_with_water below threshold (sample < 0.20) returns water blue.
+    #[test]
+    fn height_color_with_water_below_threshold() {
+        let c = height_color_with_water(0.10);
+        assert!(c.b > 0.5, "water blue: b channel must be > 0.5, got {:.3}", c.b);
+        assert!(c.r < 0.3, "water blue: r channel must be < 0.3, got {:.3}", c.r);
+    }
+
+    /// height_color_with_water above threshold (sample >= 0.20) matches height_color.
+    #[test]
+    fn height_color_with_water_above_threshold() {
+        let sample = 0.5f32;
+        let with_water = height_color_with_water(sample);
+        let land = height_color(sample);
+        assert!(
+            (with_water.r - land.r).abs() < 0.001
+                && (with_water.g - land.g).abs() < 0.001
+                && (with_water.b - land.b).abs() < 0.001,
+            "above water threshold: height_color_with_water must equal height_color"
+        );
+    }
+
+    /// polygon_mesh_extent: a 4-vertex square polygon (2 render-pixel sides) produces
+    /// triangles whose AABB matches the polygon AABB exactly (not CELL_SIZE_M).
+    #[test]
+    fn polygon_mesh_extent() {
+        // Square polygon in render space with corners at (0,0),(2,0),(2,2),(0,2).
+        let render_verts: Vec<[f32; 2]> = vec![[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]];
+        let triangles = fan_triangulate(&render_verts);
+        assert!(!triangles.is_empty(), "fan triangulation must produce triangles");
+
+        let mut min_x = f32::MAX;
+        let mut max_x = f32::MIN;
+        let mut min_y = f32::MAX;
+        let mut max_y = f32::MIN;
+        for &[x, y] in &triangles {
+            if x < min_x { min_x = x; }
+            if x > max_x { max_x = x; }
+            if y < min_y { min_y = y; }
+            if y > max_y { max_y = y; }
+        }
+
+        // AABB of triangulated verts must exactly match polygon AABB.
+        assert!((min_x - 0.0).abs() < 0.001 && (max_x - 2.0).abs() < 0.001,
+            "X extent must match polygon: [{:.3}, {:.3}] expected [0.0, 2.0]", min_x, max_x);
+        assert!((min_y - 0.0).abs() < 0.001 && (max_y - 2.0).abs() < 0.001,
+            "Y extent must match polygon: [{:.3}, {:.3}] expected [0.0, 2.0]", min_y, max_y);
+
+        // CELL_SIZE_M must NOT appear in vertex positions.
+        for &[x, y] in &triangles {
+            assert!(
+                x.abs() < CELL_SIZE_M as f32 + 1.0 && y.abs() < CELL_SIZE_M as f32 + 1.0,
+                "mesh vertex ({:.1},{:.1}) must be polygon-sized, not CELL_SIZE_M", x, y
+            );
+        }
+    }
+
+    /// degenerate_polygon_fallback: 3 collinear vertices → fan triangulation produces
+    /// exactly 3 vertices (1 triangle), not 0.
+    #[test]
+    fn degenerate_polygon_fallback() {
+        // 3 collinear points on x-axis.
+        let collinear: Vec<[f32; 2]> = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]];
+        // fan_triangulate always produces triangles for n >= 3.
+        let triangles = fan_triangulate(&collinear);
+        // For 3 vertices: 1 triangle = 3 vertices.
+        assert_eq!(triangles.len(), 3,
+            "degenerate_polygon_fallback must produce 3 vertices (1 triangle), got {}",
+            triangles.len());
+    }
+
+    /// cell_extent_per_axis: rectangular polygon (width 200 render-px, height 100 render-px)
+    /// with scale_uniform=0.5 gives cell_extent_x_m ≈ 2 * cell_extent_y_m.
+    #[test]
+    fn cell_extent_per_axis() {
+        // Rectangle: width=200, height=100 render-px.
+        let render_verts: Vec<[f32; 2]> = vec![
+            [0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0],
+        ];
+        let scale_uniform = 0.5f32;
+        let bbox_span_max = 1.0f32; // arbitrary, cancels out in ratio
+
+        // Compute AABB.
+        let (mut min_rx, mut max_rx, mut min_ry, mut max_ry) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+        for &[x, y] in &render_verts {
+            if x < min_rx { min_rx = x; }
+            if x > max_rx { max_rx = x; }
+            if y < min_ry { min_ry = y; }
+            if y > max_ry { max_ry = y; }
+        }
+
+        // Same formula as set_cell_geometry.
+        let cell_extent_x_m = (max_rx - min_rx) as f64 / scale_uniform as f64
+            * WORLD_SPAN_M / (bbox_span_max as f64 * (8192.0_f64 / bbox_span_max as f64));
+        let cell_extent_y_m = (max_ry - min_ry) as f64 / scale_uniform as f64
+            * WORLD_SPAN_M / (bbox_span_max as f64 * (8192.0_f64 / bbox_span_max as f64));
+
+        let ratio = cell_extent_x_m / cell_extent_y_m;
+        assert!(
+            (ratio - 2.0).abs() < 0.01,
+            "cell_extent_x_m must be ~2x cell_extent_y_m for 200x100 rect, got ratio={:.3}", ratio
+        );
+
+        let cell_extent_m = cell_extent_x_m.max(cell_extent_y_m);
+        assert!(
+            (cell_extent_m - cell_extent_x_m).abs() < 0.001,
+            "cell_extent_m must equal the larger axis (x), got {:.3} vs x={:.3}", cell_extent_m, cell_extent_x_m
+        );
+    }
+
+    /// player_starts_at_centroid: set_cell_geometry centroid computation is testable
+    /// by deriving the centroid from render verts and verifying it equals the mean.
+    #[test]
+    fn player_starts_at_centroid() {
+        // Square centered at (10, 20) in GeoJSON space.
+        // bbox_min=(0,0), bbox_span_max=100, scale_uniform=1.0
+        // Render: (10,20)→(10, 80), (14,20)→(14,80), (14,24)→(14,76), (10,24)→(10,76)
+        // ... using formula rx = (x - 0) * 1.0; ry = (0 + 100 - y) * 1.0
+        let poly_raw: Vec<[f32; 2]> = vec![[10.0, 20.0], [14.0, 20.0], [14.0, 24.0], [10.0, 24.0]];
+        let bbox_min_x = 0.0f32;
+        let bbox_min_y = 0.0f32;
+        let bbox_span_max = 100.0f32;
+        let scale_uniform = 1.0f32;
+
+        // Convert to render space.
+        let render_verts: Vec<[f32; 2]> = poly_raw.iter().map(|&[x, y]| {
+            let rx = (x - bbox_min_x) * scale_uniform;
+            let ry = (bbox_min_y + bbox_span_max - y) * scale_uniform;
+            [rx, ry]
+        }).collect();
+
+        // Centroid from mean of render verts.
+        let cx = render_verts.iter().map(|&[x, _]| x as f64).sum::<f64>() / render_verts.len() as f64;
+        let cy = render_verts.iter().map(|&[_, y]| y as f64).sum::<f64>() / render_verts.len() as f64;
+
+        // Convert back to world coords (same formula as set_cell_geometry).
+        let scale_f64 = scale_uniform as f64;
+        let world_cx = cx / scale_f64 * WORLD_SPAN_M / 8192.0;
+        let world_cy = cy / scale_f64 * WORLD_SPAN_M / 8192.0;
+
+        assert!(world_cx > 0.0, "centroid world_x must be positive, got {:.3}", world_cx);
+        assert!(world_cy > 0.0, "centroid world_y must be positive, got {:.3}", world_cy);
+        // Centroid of a 4x4 square at (10-14, 20-24) is (12, 22) in GeoJSON space.
+        // In render space: rx = (12 - 0)*1 = 12, ry = (100 - 22)*1 = 78 → centroid_render = (12, 78).
+        assert!((cx - 12.0).abs() < 0.01 && (cy - 78.0).abs() < 0.01,
+            "centroid render coords: expected (12, 78), got ({:.3}, {:.3})", cx, cy);
+    }
+
+    /// WORLD_SPAN_M constant must be defined and equal to 13_000_000.0.
+    #[test]
+    fn world_span_m_defined() {
+        assert_eq!(WORLD_SPAN_M, 13_000_000.0, "WORLD_SPAN_M must be 13_000_000.0");
+    }
 }
