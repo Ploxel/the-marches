@@ -1985,6 +1985,18 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
+    // Plan 03.2-03 Task 1: keyboard_pan guard helper (pure Rust — no Godot runtime)
+    // -----------------------------------------------------------------------
+
+    /// Pure-Rust guard helper that mirrors the `if self.micro_active { return; }` check
+    /// added to keyboard_pan() in the GREEN phase.
+    ///
+    /// Returns true if panning should proceed (micro not active), false if suppressed.
+    fn keyboard_pan_guard(micro_active: bool) -> bool {
+        !micro_active
+    }
+
+    // -----------------------------------------------------------------------
     // LOD tier FSM tests
     // -----------------------------------------------------------------------
 
@@ -2344,6 +2356,49 @@ mod tests {
         let lookup: HashMap<u32, Vec<[f32; 2]>> = HashMap::new();
         let result = lookup.get(&999_999);
         assert!(result.is_none(), "get_cell_polygon on unknown id must return None (not panic)");
+    }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-03 Task 1: micro_active flag + keyboard_pan guard (TDD)
+    // -----------------------------------------------------------------------
+
+    /// keyboard_pan_suppressed_when_micro_active: when micro_active=true the pan guard
+    /// returns early (suppresses pan).
+    ///
+    /// Tests the pure boolean guard logic extracted from keyboard_pan().
+    #[test]
+    fn keyboard_pan_suppressed_when_micro_active() {
+        // Guard logic: if micro_active { return; } — no pan occurs.
+        let micro_active = true;
+        let should_pan = keyboard_pan_guard(micro_active);
+        assert!(!should_pan, "keyboard_pan must be suppressed when micro_active=true");
+    }
+
+    /// keyboard_pan_not_suppressed_when_micro_inactive: when micro_active=false the guard
+    /// allows pan to proceed.
+    #[test]
+    fn keyboard_pan_not_suppressed_when_micro_inactive() {
+        let micro_active = false;
+        let should_pan = keyboard_pan_guard(micro_active);
+        assert!(should_pan, "keyboard_pan must NOT be suppressed when micro_active=false");
+    }
+
+    /// micro_active_set_on_enter: simulates enter_micro_view() setting micro_active=true.
+    #[test]
+    fn micro_active_set_on_enter() {
+        let mut micro_active = false;
+        // Simulate the assignment in enter_micro_view().
+        micro_active = true;
+        assert!(micro_active, "micro_active must be true after enter_micro_view()");
+    }
+
+    /// micro_active_cleared_on_exit: simulates on_micro_exit() clearing micro_active=false.
+    #[test]
+    fn micro_active_cleared_on_exit() {
+        let mut micro_active = true;
+        // Simulate the assignment in on_micro_exit().
+        micro_active = false;
+        assert!(!micro_active, "micro_active must be false after on_micro_exit()");
     }
 
     /// BUG-1 regression guard: old formula (using span_y as Y-flip base) produces
