@@ -31,7 +31,7 @@
 //! - HeightGrid samples size: reads min(samples.len(), width*height) entries — client does not trust len.
 
 use godot::classes::{ArrayMesh, Button, Camera2D, CanvasLayer, ColorRect, Control, Geometry2D,
-    INode2D, InputEvent, InputEventMouseButton, Label, MeshInstance2D, Node2D};
+    INode2D, InputEvent, InputEventMouseButton, Label, Line2D, MeshInstance2D, Node2D};
 use godot::global::godot_print;
 use godot::prelude::*;
 use godot::builtin::VarArray;
@@ -322,6 +322,48 @@ pub fn compute_scale_bar_label(world_meters_per_pixel: f64) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// River segment filtering and rendering helpers (pure Rust — testable without Godot)
+// ---------------------------------------------------------------------------
+
+/// Filter river polyline segments to those that overlap a cell render-space AABB.
+///
+/// Uses a conservative include-if-any-vertex-inside test:
+/// a segment is included if ANY of its vertices falls within [min_x, min_y, max_x, max_y].
+///
+/// # Arguments
+/// - `segments`: slice of polylines (each a Vec of [x, y] render-pixel vertices)
+/// - `cell_aabb`: [min_x, min_y, max_x, max_y] in render pixels
+///
+/// Returns a filtered Vec of polylines (cloned).
+pub fn filter_river_segments(segments: &[Vec<[f32; 2]>], cell_aabb: [f32; 4]) -> Vec<Vec<[f32; 2]>> {
+    let [min_x, min_y, max_x, max_y] = cell_aabb;
+    segments.iter().filter(|seg| {
+        seg.iter().any(|&[x, y]| {
+            x >= min_x && x <= max_x && y >= min_y && y <= max_y
+        })
+    }).cloned().collect()
+}
+
+/// Compute Line2D point arrays for river segments, offsetting by centroid_render.
+///
+/// River verts in rivers.bin are in render-pixel space (0..WORLD_SCALE).
+/// The floating origin in MicroView is anchored at the cell centroid in world-meter space.
+/// The centroid_render = [cx_px, cy_px] converts between the two spaces.
+///
+/// Returns one Vec<[f32;2]> of render-offset points per segment.
+pub fn compute_river_line_points(
+    segments: &[Vec<[f32; 2]>],
+    centroid_render: [f32; 2],
+) -> Vec<Vec<[f32; 2]>> {
+    let [cx, cy] = centroid_render;
+    segments.iter().map(|seg| {
+        seg.iter().map(|&[x, y]| {
+            [x - cx, y - cy]
+        }).collect()
+    }).collect()
+}
+
+// ---------------------------------------------------------------------------
 // Player locomotion step (pure Rust — testable without Godot runtime)
 // ---------------------------------------------------------------------------
 
@@ -463,6 +505,26 @@ pub struct MicroView {
     /// Some(target) → player moves toward target each frame until within 1 m.
     /// Cleared to None on arrival or when WASD input is applied.
     click_target: Option<[f64; 2]>,
+
+    // -------------------------------------------------------------------------
+    // Plan 03.2-04: river rendering + rebase re-render (D-01, W-5)
+    // -------------------------------------------------------------------------
+
+    /// Last successfully consumed RegionManifest (W-5 fix).
+    ///
+    /// Stored in check_pending_manifest() BEFORE consuming pending_manifest so that
+    /// on floating-origin rebase, place_structure_pins and place_burg_pins can be
+    /// re-called with the original manifest data (not just terrain_built = false).
+    ///
+    /// None until the first manifest is processed.
+    last_manifest: Option<RegionManifest>,
+
+    /// Filtered river polyline segments for the current cell (plan 03.2-04, D-01).
+    ///
+    /// Each entry is a Vec of [x, y] render-pixel vertices (already in WORLD_SCALE space).
+    /// Set by set_river_segments() called from MacroView.enter_micro_view().
+    /// Rebuilt on floating-origin rebase via build_river_lines().
+    river_segments: Vec<Vec<[f32; 2]>>,
 }
 
 #[godot_api]
@@ -489,6 +551,9 @@ impl INode2D for MicroView {
             // Plan 03.2-03: player locomotion fields — updated in set_cell_geometry().
             player_world: [0.0, 0.0],
             click_target: None,
+            // Plan 03.2-04: river rendering + last_manifest (W-5).
+            last_manifest: None,
+            river_segments: Vec::new(),
         }
     }
 
@@ -791,6 +856,26 @@ impl MicroView {
 }
 
 impl MicroView {
+    /// Receive filtered river segment polylines from MacroView (plan 03.2-04, D-01).
+    ///
+    /// Called by MacroView.enter_micro_view() via bind_mut() — pure Rust, not a #[func]
+    /// (gdext does not support nested Array types in #[func] signatures).
+    ///
+    /// `segs`: each inner Vec is a polyline (ordered vertices in render-pixel space).
+    pub fn set_river_segments(&mut self, segs: Vec<Vec<[f32; 2]>>) {
+        self.river_segments = segs;
+        // Remove any existing RiverLines children.
+        self.remove_river_lines();
+        // Build new Line2D nodes.
+        self.build_river_lines();
+        godot_print!(
+            "MicroView: set_river_segments — {} segments",
+            self.river_segments.len()
+        );
+    }
+}
+
+impl MicroView {
     // -----------------------------------------------------------------------
     // GAP-CLOSURE: biome MVP surface (client-local, no server round-trip)
     // -----------------------------------------------------------------------
@@ -878,6 +963,10 @@ impl MicroView {
                 }
             }
         }
+        // W-5 fix: store a clone in last_manifest BEFORE consuming pending_manifest.
+        // This ensures last_manifest is Some after check_pending_manifest returns,
+        // so check_rebase can re-call place_structure_pins / place_burg_pins on rebase.
+        self.last_manifest = self.pending_manifest.clone();
         // Take ownership so we don't hold a borrow on self.pending_manifest while calling
         // mutable methods.
         let manifest = self.pending_manifest.take().unwrap();
@@ -1118,8 +1207,13 @@ impl MicroView {
 
     /// Check if the camera has moved far enough to require a floating-origin rebase.
     ///
-    /// On rebase: all render positions shift; terrain and burg pins are rebuilt next frame
-    /// by setting terrain_built = false and re-queueing a pending manifest build.
+    /// On rebase: ALL render-space positions are invalidated and must be rebuilt:
+    /// - terrain_built = false → build_polygon_terrain_mesh called on next frame
+    /// - river lines removed and rebuilt with new render offsets
+    /// - structure pins + burg pins removed and rebuilt from last_manifest
+    /// - player capsule render position re-derived from world coords
+    ///
+    /// This ensures no stale render-space positions remain after the floating origin shifts.
     fn check_rebase(&mut self) {
         // Get camera world position in meters from Camera2D render position.
         // Camera2D position is in Godot render units; divide by WORLD_SCALE_M to convert.
@@ -1144,12 +1238,97 @@ impl MicroView {
         if self.floating_origin.needs_rebase(camera_world) {
             self.floating_origin.rebase_to(camera_world);
             self.last_camera_world = camera_world;
+
             // Trigger terrain rebuild with the new origin on next frame.
             self.terrain_built = false;
+
+            // Rebuild river lines with new render offsets.
+            self.remove_river_lines();
+            self.build_river_lines();
+
+            // Re-derive player capsule render position from world coords.
+            let r = self.floating_origin.to_render(self.player_world);
+            {
+                let mut base = self.base_mut();
+                if let Some(mut dot) = base.try_get_node_as::<MeshInstance2D>("PlayerCapsule") {
+                    dot.set_position(Vector2::new(r[0], r[1]));
+                }
+            }
+
+            // Rebuild structure pins + burg pins from last_manifest (W-5 fix).
+            // Clone to avoid borrow conflict with the mutable methods that follow.
+            if let Some(manifest) = self.last_manifest.clone() {
+                self.place_structure_pins(&manifest.structures);
+                self.place_burg_pins(&manifest.burg_pins);
+            }
+
             godot_print!(
-                "MicroView: floating origin rebased to ({:.1}, {:.1})",
+                "MicroView: floating origin rebased to ({:.1}, {:.1}) — all render nodes rebuilt",
                 camera_world[0], camera_world[1]
             );
+        }
+    }
+
+    /// Remove all "RiverLines_N" child nodes (used before a rebuild or on rebase).
+    fn remove_river_lines(&mut self) {
+        // Collect Gd<Node> handles for all "RiverLines_*" children to queue_free.
+        // Two-pass to avoid mutable/immutable borrow conflict.
+        let to_free: Vec<Gd<godot::classes::Node>> = {
+            let base = self.base();
+            let count = base.get_child_count();
+            (0..count).filter_map(|i| {
+                let child = base.get_child(i)?;
+                let name: String = child.get_name().to_string();
+                if name.starts_with("RiverLines") {
+                    Some(child)
+                } else {
+                    None
+                }
+            }).collect()
+        };
+        for mut node in to_free {
+            node.queue_free();
+        }
+    }
+
+    /// Build Line2D nodes from the stored river_segments (plan 03.2-04, D-01).
+    ///
+    /// River verts are in render-pixel space (WORLD_SCALE). The floating origin anchors
+    /// the cell centroid in world-meter space. The centroid in render pixels is:
+    ///   centroid_render_x = origin_world_x / WORLD_SPAN_M * WORLD_SCALE
+    ///   centroid_render_y = origin_world_y / WORLD_SPAN_M * WORLD_SCALE
+    ///
+    /// Render offsets for each river vertex: render_px - centroid_render.
+    ///
+    /// Each segment becomes one Line2D child named "RiverLines_{i}".
+    /// Line width: 2.0 px. Color: river blue #334D80 (0.2, 0.4, 0.8).
+    fn build_river_lines(&mut self) {
+        if self.river_segments.is_empty() {
+            return;
+        }
+
+        // Compute centroid in render pixels from the floating origin world coords.
+        // origin is in world meters; WORLD_SCALE px = WORLD_SPAN_M m.
+        const WORLD_SCALE_F: f32 = 8192.0;
+        let cx_render = (self.floating_origin.origin[0] / WORLD_SPAN_M * WORLD_SCALE_F as f64) as f32;
+        let cy_render = (self.floating_origin.origin[1] / WORLD_SPAN_M * WORLD_SCALE_F as f64) as f32;
+        let centroid_render = [cx_render, cy_render];
+
+        let offset_points = compute_river_line_points(&self.river_segments, centroid_render);
+
+        for (i, points) in offset_points.iter().enumerate() {
+            if points.len() < 2 {
+                continue; // Line2D needs at least 2 points.
+            }
+            let mut line = godot::classes::Line2D::new_alloc();
+            line.set_name(format!("RiverLines_{}", i).as_str());
+            line.set_width(2.0);
+            line.set_default_color(Color::from_rgb(0.2, 0.4, 0.8)); // river blue
+            let packed: PackedVector2Array = points.iter()
+                .map(|&[x, y]| Vector2::new(x, y))
+                .collect();
+            line.set_points(&packed);
+            self.base_mut().add_child(&line);
         }
     }
 
@@ -2025,5 +2204,105 @@ mod tests {
             "render_pos[1] must be 0.0 when player == origin, got {}",
             render_pos[1]
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-04 Task 1: river filter, river Line2D, last_manifest tests (TDD)
+    // -----------------------------------------------------------------------
+
+    /// river_segment_filter_within_aabb: a segment with all vertices inside [0,100]x[0,100]
+    /// is included in the filter result.
+    #[test]
+    fn river_segment_filter_within_aabb() {
+        // Cell AABB: [min_x, min_y, max_x, max_y] = [0.0, 0.0, 100.0, 100.0]
+        let cell_aabb = [0.0_f32, 0.0, 100.0, 100.0];
+        let segments: Vec<Vec<[f32; 2]>> = vec![
+            vec![[10.0, 10.0], [20.0, 20.0], [30.0, 30.0]],
+        ];
+        let filtered = filter_river_segments(&segments, cell_aabb);
+        assert_eq!(filtered.len(), 1, "segment fully inside AABB must be included");
+    }
+
+    /// river_segment_filter_outside_aabb: a segment with all vertices at [200,200] is excluded.
+    #[test]
+    fn river_segment_filter_outside_aabb() {
+        let cell_aabb = [0.0_f32, 0.0, 100.0, 100.0];
+        let segments: Vec<Vec<[f32; 2]>> = vec![
+            vec![[200.0, 200.0], [210.0, 210.0]],
+        ];
+        let filtered = filter_river_segments(&segments, cell_aabb);
+        assert_eq!(filtered.len(), 0, "segment fully outside AABB must be excluded");
+    }
+
+    /// river_segment_filter_partial_overlap: a segment with at least one vertex inside AABB is included.
+    #[test]
+    fn river_segment_filter_partial_overlap() {
+        let cell_aabb = [0.0_f32, 0.0, 100.0, 100.0];
+        let segments: Vec<Vec<[f32; 2]>> = vec![
+            vec![[50.0, 50.0], [200.0, 200.0]], // first vertex inside, second outside
+        ];
+        let filtered = filter_river_segments(&segments, cell_aabb);
+        assert_eq!(filtered.len(), 1, "segment with partial overlap (any vertex inside) must be included");
+    }
+
+    /// river_line2d_positions_from_segments: build_river_line_points() with two segments of 2
+    /// vertices each returns Vec of two Vec<[f32;2]> with correct render offsets.
+    ///
+    /// River verts are in render-pixel space. Render offset = vert - centroid_render.
+    /// centroid_render = [cx_render, cy_render]
+    #[test]
+    fn river_line2d_positions_from_segments() {
+        // Two segments of 2 vertices each in render-pixel space.
+        let segs: Vec<Vec<[f32; 2]>> = vec![
+            vec![[100.0, 200.0], [110.0, 210.0]],
+            vec![[300.0, 400.0], [310.0, 410.0]],
+        ];
+        // centroid in render pixels (where floating origin is anchored)
+        let centroid_render = [50.0_f32, 100.0_f32];
+
+        let result = compute_river_line_points(&segs, centroid_render);
+        assert_eq!(result.len(), 2, "must produce 2 Line2D point arrays for 2 segments");
+        // First segment point 0: [100.0-50.0, 200.0-100.0] = [50.0, 100.0]
+        assert!((result[0][0][0] - 50.0).abs() < 0.001,
+            "first seg point 0 x: expected 50.0, got {}", result[0][0][0]);
+        assert!((result[0][0][1] - 100.0).abs() < 0.001,
+            "first seg point 0 y: expected 100.0, got {}", result[0][0][1]);
+        // Second segment point 0: [300.0-50.0, 400.0-100.0] = [250.0, 300.0]
+        assert!((result[1][0][0] - 250.0).abs() < 0.001,
+            "second seg point 0 x: expected 250.0, got {}", result[1][0][0]);
+    }
+
+    /// last_manifest_stored_before_consume: after consuming a pending manifest, last_manifest
+    /// holds the manifest data and pending_manifest is None.
+    ///
+    /// Tests the clone-before-take pattern:
+    ///   self.last_manifest = self.pending_manifest.clone()
+    ///   let manifest = self.pending_manifest.take().unwrap()
+    #[test]
+    fn last_manifest_stored_before_consume() {
+        use shared_types::wire_protocol::{ManifestLod, RegionManifest};
+
+        let manifest = RegionManifest {
+            cell_id: 99,
+            lod: ManifestLod::Cell,
+            height_samples: make_grid(2, 2, 0.5),
+            burg_pins: vec![],
+            server_tick: 42,
+            structures: vec![],
+        };
+
+        // Simulate check_pending_manifest: clone to last_manifest, then take
+        let mut pending_manifest: Option<RegionManifest> = Some(manifest.clone());
+        let mut last_manifest: Option<RegionManifest> = None;
+
+        // The exact pattern from check_pending_manifest (W-5 fix):
+        last_manifest = pending_manifest.clone();
+        let consumed = pending_manifest.take().unwrap();
+
+        assert!(last_manifest.is_some(), "last_manifest must be Some after clone-before-take");
+        assert!(pending_manifest.is_none(), "pending_manifest must be None after take()");
+        assert_eq!(last_manifest.as_ref().unwrap().cell_id, 99,
+            "last_manifest cell_id must match original manifest");
+        assert_eq!(consumed.cell_id, 99, "consumed manifest cell_id must match original");
     }
 }

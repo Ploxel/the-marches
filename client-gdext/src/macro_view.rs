@@ -326,6 +326,17 @@ pub struct MacroView {
     /// Guards keyboard_pan() so WASD does NOT pan the macro camera while micro is active
     /// (Pitfall 4: both MacroView.keyboard_pan and MicroView.process poll Input::singleton).
     micro_active: bool,
+
+    // -------------------------------------------------------------------------
+    // Plan 03.2-04: stored river data for MicroView filtering (D-01)
+    // -------------------------------------------------------------------------
+
+    /// River polylines loaded from rivers.bin (plan 03.2-04, D-01).
+    ///
+    /// Stored after load_and_build_rivers() so filter_rivers_for_cell() can query
+    /// them without re-loading rivers.bin on each micro view entry.
+    /// Empty if rivers.bin was missing or malformed.
+    rivers: Vec<RiverExport>,
 }
 
 #[godot_api]
@@ -368,6 +379,8 @@ impl INode2D for MacroView {
             cell_polygon_lookup: HashMap::new(),
             // Plan 03.2-03: micro_active flag — false until enter_micro_view() is called.
             micro_active: false,
+            // Plan 03.2-04: stored rivers for MicroView filtering.
+            rivers: Vec::new(),
         }
     }
 
@@ -699,6 +712,51 @@ impl MacroView {
     /// Returns None if the cell was not in cells.bin (e.g., border cell or unknown id).
     pub fn get_cell_polygon(&self, cell_id: u32) -> Option<&Vec<[f32; 2]>> {
         self.cell_polygon_lookup.get(&cell_id)
+    }
+
+    /// Filter stored river polylines to those whose render-space AABB overlaps a cell AABB.
+    ///
+    /// Uses a conservative include-if-any-vertex-inside test: a river is included if ANY
+    /// of its render-pixel vertices falls within the cell's render AABB.
+    ///
+    /// # Arguments
+    /// - `cell_render_aabb`: [min_x, min_y, max_x, max_y] in render pixels (WORLD_SCALE space)
+    ///
+    /// Returns a `Vec<Vec<[f32;2]>>` of matching polylines (one per included river).
+    fn filter_rivers_for_cell(&self, cell_render_aabb: [f32; 4]) -> Vec<Vec<[f32; 2]>> {
+        let [min_x, min_y, max_x, max_y] = cell_render_aabb;
+        self.rivers.iter().filter(|river| {
+            river.vertices.iter().any(|&[x, y]| {
+                x >= min_x && x <= max_x && y >= min_y && y <= max_y
+            })
+        }).map(|river| river.vertices.clone()).collect()
+    }
+
+    /// Compute the render-space AABB for a cell given its polygon lookup entry.
+    ///
+    /// Converts raw GeoJSON vertices to render pixels using the stored bbox transform,
+    /// then returns [min_rx, min_ry, max_rx, max_ry].
+    ///
+    /// Returns None if the polygon is empty or the cell_id is not found.
+    fn cell_render_aabb_for(&self, cell_id: u32) -> Option<[f32; 4]> {
+        let raw_verts = self.cell_polygon_lookup.get(&cell_id)?;
+        if raw_verts.is_empty() {
+            return None;
+        }
+        let y_flip_base = self.bbox_min.y + self.bbox_span_max;
+        let mut min_rx = f32::MAX;
+        let mut max_rx = f32::MIN;
+        let mut min_ry = f32::MAX;
+        let mut max_ry = f32::MIN;
+        for &[x, y] in raw_verts {
+            let rx = (x - self.bbox_min.x) * self.scale_uniform;
+            let ry = (y_flip_base - y) * self.scale_uniform;
+            if rx < min_rx { min_rx = rx; }
+            if rx > max_rx { max_rx = rx; }
+            if ry < min_ry { min_ry = ry; }
+            if ry > max_ry { max_ry = ry; }
+        }
+        Some([min_rx, min_ry, max_rx, max_ry])
     }
 
     /// Keyboard panning (arrow keys + WASD). Robust even if a full-screen HUD Control
@@ -1211,6 +1269,16 @@ impl MacroView {
         // Add as child BEFORE calling #[func] methods (needs to be in tree for signals).
         self.base_mut().add_child(&micro_node);
 
+        // Plan 03.2-04: compute cell render AABB for river filtering (before borrow).
+        let cell_render_aabb = self.cell_render_aabb_for(cell_id);
+        // Filter river polylines to those that overlap the cell AABB.
+        // micro_river_segments: filtered Vec<Vec<[f32;2]>> passed to MicroView (D-01).
+        let micro_river_segments: Vec<Vec<[f32; 2]>> = if let Some(aabb) = cell_render_aabb {
+            self.filter_rivers_for_cell(aabb)
+        } else {
+            Vec::new()
+        };
+
         // Configure the MicroView with cell info (client-local, no server round-trip).
         if let Some(mut mv) = self.base().try_get_node_as::<MicroView>("MicroView") {
             mv.bind_mut().set_cell_info(cell_id, biome_id);
@@ -1231,6 +1299,11 @@ impl MacroView {
                     self.scale_uniform,
                 );
             }
+
+            // Plan 03.2-04: pass filtered river segments to MicroView for rendering (D-01).
+            // set_river_segments is a plain Rust method (not #[func]) — gdext doesn't support
+            // nested Array types in #[func] signatures.
+            mv.bind_mut().set_river_segments(micro_river_segments.clone());
 
             // Wire the micro_exit signal → our on_micro_exit handler so Escape / [ Map ]
             // returns to macro (D-04). The signal is defined on MicroView.
@@ -1427,13 +1500,17 @@ impl MacroView {
             }
         };
 
+        // Store rivers for MicroView filtering (plan 03.2-04).
+        let river_count = rivers.len();
+        self.rivers = rivers;
+
         // River color: #5B8DB8 (UI-SPEC §River/Route Polyline Colors).
         let river_color = Color::from_rgb(0.357, 0.553, 0.722);
 
         let mut group = Node2D::new_alloc();
         group.set_name("RiverLines");
 
-        for river in &rivers {
+        for river in &self.rivers {
             if river.vertices.len() < 2 {
                 continue;
             }
@@ -1453,7 +1530,7 @@ impl MacroView {
 
         self.base_mut().add_child(&group);
         self.rivers_built = true;
-        godot_print!("MacroView: rivers overlay built ({} polylines)", rivers.len());
+        godot_print!("MacroView: rivers overlay built ({} polylines)", river_count);
     }
 
     /// Load routes.bin and build Line2D polylines grouped under a "RouteLines" Node2D.
