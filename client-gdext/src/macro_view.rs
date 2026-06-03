@@ -305,6 +305,16 @@ pub struct MacroView {
     cell_info_panel_built: bool,
     /// True once the crosshair CanvasLayer has been built.
     crosshair_built: bool,
+
+    // -------------------------------------------------------------------------
+    // Plan 03.2-01: polygon lookup (D-02, D-03)
+    // -------------------------------------------------------------------------
+
+    /// Polygon lookup: cell_id → raw GeoJSON polygon_vertices.
+    ///
+    /// Populated in build_centroid_lookup() from cells.bin.  Used by enter_micro_view()
+    /// to pass the true Voronoi polygon to MicroView.set_cell_geometry() (D-02, D-03).
+    cell_polygon_lookup: HashMap<u32, Vec<[f32; 2]>>,
 }
 
 #[godot_api]
@@ -344,6 +354,7 @@ impl INode2D for MacroView {
             burg_name_lookup: HashMap::new(),
             cell_info_panel_built: false,
             crosshair_built: false,
+            cell_polygon_lookup: HashMap::new(),
         }
     }
 
@@ -647,6 +658,8 @@ impl MacroView {
             }
             // Record biome for client-local MicroView MVP (GAP-CLOSURE).
             self.biome_lookup[idx] = cell.biome_id;
+            // Plan 03.2-01 D-02: store raw GeoJSON polygon vertices for MicroView.set_cell_geometry().
+            self.cell_polygon_lookup.insert(cell.cell_id, cell.polygon_vertices.clone());
             // Derive the centroid from the mean of the cell's polygon vertices in the
             // SAME normalized space as the mesh, so tokens land on their cells.
             let verts = &cell.polygon_vertices;
@@ -663,6 +676,13 @@ impl MacroView {
             let n = verts.len() as f32;
             self.centroid_lookup[idx] = Vector2::new(sx / n, sy / n);
         }
+    }
+
+    /// Return the raw GeoJSON polygon vertices for a cell_id (plan 03.2-01 D-02).
+    ///
+    /// Returns None if the cell was not in cells.bin (e.g., border cell or unknown id).
+    pub fn get_cell_polygon(&self, cell_id: u32) -> Option<&Vec<[f32; 2]>> {
+        self.cell_polygon_lookup.get(&cell_id)
     }
 
     /// Keyboard panning (arrow keys + WASD). Robust even if a full-screen HUD Control
@@ -1170,6 +1190,23 @@ impl MacroView {
         // Configure the MicroView with cell info (client-local, no server round-trip).
         if let Some(mut mv) = self.base().try_get_node_as::<MicroView>("MicroView") {
             mv.bind_mut().set_cell_info(cell_id, biome_id);
+
+            // Plan 03.2-01 D-02, D-03: pass true Voronoi polygon geometry for 1:1 cell fidelity.
+            // Guards with `if let Some` so a missing polygon (e.g. border cell) degrades gracefully.
+            if let Some(raw_poly) = self.get_cell_polygon(cell_id) {
+                // Convert Vec<[f32;2]> → Array<Vector2> for the #[func] Godot interface.
+                let mut poly_arr = godot::builtin::Array::<Vector2>::new();
+                for &[x, y] in raw_poly {
+                    poly_arr.push(Vector2::new(x, y));
+                }
+                mv.bind_mut().set_cell_geometry(
+                    poly_arr,
+                    self.bbox_min.x,
+                    self.bbox_min.y,
+                    self.bbox_span_max,
+                    self.scale_uniform,
+                );
+            }
 
             // Wire the micro_exit signal → our on_micro_exit handler so Escape / [ Map ]
             // returns to macro (D-04). The signal is defined on MicroView.
