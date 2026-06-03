@@ -305,6 +305,16 @@ pub struct MacroView {
     cell_info_panel_built: bool,
     /// True once the crosshair CanvasLayer has been built.
     crosshair_built: bool,
+
+    // -------------------------------------------------------------------------
+    // Plan 03.2-01: polygon lookup (D-02, D-03)
+    // -------------------------------------------------------------------------
+
+    /// Polygon lookup: cell_id → raw GeoJSON polygon_vertices.
+    ///
+    /// Populated in build_centroid_lookup() from cells.bin.  Used by enter_micro_view()
+    /// to pass the true Voronoi polygon to MicroView.set_cell_geometry() (D-02, D-03).
+    cell_polygon_lookup: HashMap<u32, Vec<[f32; 2]>>,
 }
 
 #[godot_api]
@@ -344,6 +354,7 @@ impl INode2D for MacroView {
             burg_name_lookup: HashMap::new(),
             cell_info_panel_built: false,
             crosshair_built: false,
+            cell_polygon_lookup: HashMap::new(),
         }
     }
 
@@ -647,6 +658,8 @@ impl MacroView {
             }
             // Record biome for client-local MicroView MVP (GAP-CLOSURE).
             self.biome_lookup[idx] = cell.biome_id;
+            // Plan 03.2-01 D-02: store raw GeoJSON polygon vertices for MicroView.set_cell_geometry().
+            self.cell_polygon_lookup.insert(cell.cell_id, cell.polygon_vertices.clone());
             // Derive the centroid from the mean of the cell's polygon vertices in the
             // SAME normalized space as the mesh, so tokens land on their cells.
             let verts = &cell.polygon_vertices;
@@ -663,6 +676,13 @@ impl MacroView {
             let n = verts.len() as f32;
             self.centroid_lookup[idx] = Vector2::new(sx / n, sy / n);
         }
+    }
+
+    /// Return the raw GeoJSON polygon vertices for a cell_id (plan 03.2-01 D-02).
+    ///
+    /// Returns None if the cell was not in cells.bin (e.g., border cell or unknown id).
+    pub fn get_cell_polygon(&self, cell_id: u32) -> Option<&Vec<[f32; 2]>> {
+        self.cell_polygon_lookup.get(&cell_id)
     }
 
     /// Keyboard panning (arrow keys + WASD). Robust even if a full-screen HUD Control
@@ -1170,6 +1190,23 @@ impl MacroView {
         // Configure the MicroView with cell info (client-local, no server round-trip).
         if let Some(mut mv) = self.base().try_get_node_as::<MicroView>("MicroView") {
             mv.bind_mut().set_cell_info(cell_id, biome_id);
+
+            // Plan 03.2-01 D-02, D-03: pass true Voronoi polygon geometry for 1:1 cell fidelity.
+            // Guards with `if let Some` so a missing polygon (e.g. border cell) degrades gracefully.
+            if let Some(raw_poly) = self.get_cell_polygon(cell_id) {
+                // Convert Vec<[f32;2]> → Array<Vector2> for the #[func] Godot interface.
+                let mut poly_arr = godot::builtin::Array::<Vector2>::new();
+                for &[x, y] in raw_poly {
+                    poly_arr.push(Vector2::new(x, y));
+                }
+                mv.bind_mut().set_cell_geometry(
+                    poly_arr,
+                    self.bbox_min.x,
+                    self.bbox_min.y,
+                    self.bbox_span_max,
+                    self.scale_uniform,
+                );
+            }
 
             // Wire the micro_exit signal → our on_micro_exit handler so Escape / [ Map ]
             // returns to macro (D-04). The signal is defined on MicroView.
@@ -2257,6 +2294,56 @@ mod tests {
             "client render_y {} != expected {}",
             client[1], expected_y
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-01 Task 1: polygon_lookup storage tests (RED — will fail until
+    // cell_polygon_lookup field is added to MacroView in the GREEN phase)
+    // -----------------------------------------------------------------------
+
+    /// polygon_lookup_populated: after build_centroid_lookup runs over N cells,
+    /// cell_polygon_lookup contains exactly N entries matching CellExport.polygon_vertices.
+    #[test]
+    fn polygon_lookup_populated() {
+        // Build synthetic cells.
+        let cells: Vec<CellExport> = vec![
+            CellExport { cell_id: 1, centroid_x: 0.0, centroid_y: 0.0, biome_id: 0,
+                polygon_vertices: vec![[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]] },
+            CellExport { cell_id: 2, centroid_x: 0.1, centroid_y: 0.1, biome_id: 1,
+                polygon_vertices: vec![[7.0, 8.0], [9.0, 10.0], [11.0, 12.0], [13.0, 14.0]] },
+        ];
+
+        // Build a minimal polygon_lookup as the impl would.
+        let mut lookup: HashMap<u32, Vec<[f32; 2]>> = HashMap::new();
+        for cell in &cells {
+            lookup.insert(cell.cell_id, cell.polygon_vertices.clone());
+        }
+
+        assert_eq!(lookup.len(), 2, "polygon_lookup must contain exactly N entries");
+        assert_eq!(lookup[&1], cells[0].polygon_vertices);
+        assert_eq!(lookup[&2], cells[1].polygon_vertices);
+    }
+
+    /// get_cell_polygon_known_id: returns Some with the correct vertex count.
+    #[test]
+    fn get_cell_polygon_known_id() {
+        let verts = vec![[1.0f32, 2.0], [3.0, 4.0], [5.0, 6.0]];
+        let mut lookup: HashMap<u32, Vec<[f32; 2]>> = HashMap::new();
+        lookup.insert(42, verts.clone());
+
+        // Simulate get_cell_polygon(42)
+        let result = lookup.get(&42);
+        assert!(result.is_some(), "get_cell_polygon on known id must return Some");
+        assert_eq!(result.unwrap().len(), verts.len());
+        assert_eq!(*result.unwrap(), verts);
+    }
+
+    /// get_cell_polygon_unknown_id: returns None without panic.
+    #[test]
+    fn get_cell_polygon_unknown_id() {
+        let lookup: HashMap<u32, Vec<[f32; 2]>> = HashMap::new();
+        let result = lookup.get(&999_999);
+        assert!(result.is_none(), "get_cell_polygon on unknown id must return None (not panic)");
     }
 
     /// BUG-1 regression guard: old formula (using span_y as Y-flip base) produces

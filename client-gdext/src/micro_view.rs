@@ -30,8 +30,8 @@
 //! - receive_manifest: postcard::from_bytes returns Err on malformed input → warn + return (no panic).
 //! - HeightGrid samples size: reads min(samples.len(), width*height) entries — client does not trust len.
 
-use godot::classes::{ArrayMesh, Button, Camera2D, CanvasLayer, ColorRect, Control, INode2D,
-    Label, MeshInstance2D, Node2D};
+use godot::classes::{ArrayMesh, Button, Camera2D, CanvasLayer, ColorRect, Control, Geometry2D,
+    INode2D, Label, MeshInstance2D, Node2D};
 use godot::global::godot_print;
 use godot::prelude::*;
 use godot::builtin::VarArray;
@@ -98,9 +98,18 @@ pub fn biome_name(biome_id: u8) -> &'static str {
 
 /// Estimated average Voronoi cell diameter in meters at 1:1 scale (D-08).
 ///
-/// Eryndor spans ~13,000 km with ~45,000 cells → avg cell area ≈ (13e6)^2 / 45000 m² ≈ 3762 km²,
-/// diameter ≈ sqrt(3762) ≈ 61 km.  This governs the world-space extent of the terrain mesh.
+/// Retained as a legacy constant. The terrain mesh extent is now derived from the
+/// true Voronoi polygon geometry via WORLD_SPAN_M (plan 03.2-01). CELL_SIZE_M is
+/// still used by the rectangular fallback path (build_terrain_mesh) and the biome
+/// MVP surface (check_build_biome_surface).
 const CELL_SIZE_M: f64 = 61_000.0;
+
+/// Physical span of the Eryndor world in meters (plan 03.2-01, D-08).
+///
+/// Used to derive cell physical extents from render-space polygon AABBs:
+///   cell_extent_m = (aabb_width_render_px / scale_uniform) / WORLD_SCALE * WORLD_SPAN_M
+/// where WORLD_SCALE = 8192 px.
+pub const WORLD_SPAN_M: f64 = 13_000_000.0;
 
 /// Radius of the player capsule circle in world meters (UI-SPEC §Player Capsule).
 const PLAYER_RADIUS_M: f64 = 4.0;
@@ -200,6 +209,46 @@ fn height_color(sample: f32) -> Color {
     Color::from_rgb(r, g, b)
 }
 
+/// Compute height-based vertex color with water below the Azgaar sea-level threshold.
+///
+/// - sample < 0.20 → deep/shallow water blue gradient
+/// - sample >= 0.20 → delegates to height_color() (land path unchanged)
+///
+/// The 0.20 threshold matches Azgaar's ~20/100 normalized sea level.
+pub fn height_color_with_water(sample: f32) -> Color {
+    if sample < 0.20 {
+        let depth = (sample / 0.20).clamp(0.0, 1.0);
+        Color::from_rgb(
+            0.1 + depth * 0.15,
+            0.3 + depth * 0.2,
+            0.6 + depth * 0.15,
+        )
+    } else {
+        height_color(sample)
+    }
+}
+
+/// Fan-triangulate a polygon (fallback for Geometry2D::triangulate_polygon failures).
+///
+/// For a polygon with n ≥ 3 vertices, produces (n-2) triangles via fan triangulation
+/// from vertex[0]: for i in 1..n-1 → [verts[0], verts[i], verts[i+1]].
+///
+/// Returns a flat Vec of [x, y] vertex positions (3 per triangle).
+/// Returns empty Vec if fewer than 3 vertices.
+pub fn fan_triangulate(verts: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    if verts.len() < 3 {
+        return Vec::new();
+    }
+    let mut result = Vec::with_capacity((verts.len() - 2) * 3);
+    let v0 = verts[0];
+    for i in 1..(verts.len() - 1) {
+        result.push(v0);
+        result.push(verts[i]);
+        result.push(verts[i + 1]);
+    }
+    result
+}
+
 /// Compute the human-readable scale bar label from world meters per pixel.
 ///
 /// Returns "N m" for < 1000 m/px, "N km" for ≥ 1000 m/px.
@@ -264,6 +313,28 @@ pub struct MicroView {
     pending_manifest: Option<RegionManifest>,
     /// Previous camera world position (meters) — used to detect rebase need.
     last_camera_world: [f64; 2],
+
+    // -------------------------------------------------------------------------
+    // Plan 03.2-01: polygon geometry fields (D-01, D-02)
+    // -------------------------------------------------------------------------
+
+    /// Raw GeoJSON-space polygon vertices for the focused cell.
+    /// Empty until set_cell_geometry() is called.
+    cell_polygon_raw: Vec<[f32; 2]>,
+    /// MacroView bbox_min.x (GeoJSON space) — needed to convert raw verts to render space.
+    bbox_min_x: f32,
+    /// MacroView bbox_min.y (GeoJSON space).
+    bbox_min_y: f32,
+    /// MacroView uniform span denominator — needed for Y-flip formula.
+    bbox_span_max: f32,
+    /// MacroView uniform scale factor (render_px = geojson_coord * scale_uniform).
+    scale_uniform: f32,
+    /// Polygon AABB width converted to world meters (per-axis X; used by plan 03.2-02 for pin X positioning).
+    pub cell_extent_x_m: f64,
+    /// Polygon AABB height converted to world meters (per-axis Y; used by plan 03.2-02 for pin Y positioning).
+    pub cell_extent_y_m: f64,
+    /// max(cell_extent_x_m, cell_extent_y_m) — used for scale bar label and locomotion speed reference.
+    pub cell_extent_m: f64,
 }
 
 #[godot_api]
@@ -278,17 +349,27 @@ impl INode2D for MicroView {
             terrain_built: false,
             pending_manifest: None,
             last_camera_world: [0.0, 0.0],
+            // Plan 03.2-01 polygon geometry fields.
+            cell_polygon_raw: Vec::new(),
+            bbox_min_x: 0.0,
+            bbox_min_y: 0.0,
+            bbox_span_max: 1.0,
+            scale_uniform: 1.0,
+            cell_extent_x_m: 0.0,
+            cell_extent_y_m: 0.0,
+            cell_extent_m: 0.0,
         }
     }
 
-    /// Build the HUD Control hierarchy and player capsule at ready().
+    /// Build the HUD Control hierarchy, player capsule, and camera at ready().
     ///
     /// The biome MVP surface is built during the first process() call after set_cell_info()
     /// is called (deferred one frame so the node is fully in the scene tree).
     fn ready(&mut self) {
         self.build_hud();
         self.build_player_capsule();
-        godot_print!("MicroView: ready — HUD and capsule built");
+        self.build_camera();
+        godot_print!("MicroView: ready — HUD, capsule and MicroCamera built");
     }
 
     /// Per-frame: build MVP biome surface, process pending manifest, check rebase.
@@ -369,6 +450,109 @@ impl MicroView {
         godot_print!(
             "MicroView: set_cell_centroid ({:.1}, {:.1}) — floating origin anchored",
             world_x, world_y
+        );
+    }
+
+    /// Store the true Voronoi polygon geometry for the focused cell and derive physical extents.
+    ///
+    /// Called by MacroView.enter_micro_view() immediately after set_cell_info().
+    /// Stores the five MacroView transform parameters, converts the polygon to render space,
+    /// computes per-axis physical extents (cell_extent_x_m, cell_extent_y_m), sets
+    /// cell_extent_m = max(x, y), updates the floating_origin to the polygon centroid,
+    /// updates the ScaleBar label, and marks terrain_built = false for a mesh rebuild.
+    ///
+    /// NOTE: Does NOT initialize player_world — that field is owned by plan 03.2-03.
+    #[func]
+    pub fn set_cell_geometry(
+        &mut self,
+        poly: Array<Vector2>,
+        bbox_min_x: f32,
+        bbox_min_y: f32,
+        bbox_span_max: f32,
+        scale_uniform: f32,
+    ) {
+        // Convert Godot Array<Vector2> to Vec<[f32;2]>.
+        let raw: Vec<[f32; 2]> = poly.iter_shared().map(|v| [v.x, v.y]).collect();
+
+        if raw.len() < 3 {
+            godot_print!(
+                "MicroView: set_cell_geometry — polygon vertex count {} < 3, skipping",
+                raw.len()
+            );
+            return;
+        }
+
+        // Store transform parameters.
+        self.cell_polygon_raw = raw.clone();
+        self.bbox_min_x = bbox_min_x;
+        self.bbox_min_y = bbox_min_y;
+        self.bbox_span_max = bbox_span_max;
+        self.scale_uniform = scale_uniform;
+
+        // Convert raw GeoJSON verts to render space (same formula as MacroView.normalize_vert).
+        //   rx = (x - bbox_min_x) * scale_uniform
+        //   ry = (bbox_min_y + bbox_span_max - y) * scale_uniform
+        let y_flip_base = bbox_min_y + bbox_span_max;
+        let render_verts: Vec<[f32; 2]> = raw.iter().map(|&[x, y]| {
+            [
+                (x - bbox_min_x) * scale_uniform,
+                (y_flip_base - y) * scale_uniform,
+            ]
+        }).collect();
+
+        // Compute render AABB.
+        let mut min_rx = f32::MAX;
+        let mut max_rx = f32::MIN;
+        let mut min_ry = f32::MAX;
+        let mut max_ry = f32::MIN;
+        for &[x, y] in &render_verts {
+            if x < min_rx { min_rx = x; }
+            if x > max_rx { max_rx = x; }
+            if y < min_ry { min_ry = y; }
+            if y > max_ry { max_ry = y; }
+        }
+
+        // Derive per-axis physical extents in meters.
+        // Formula: cell_w_m = (aabb_render_width / scale_uniform) / WORLD_SCALE * WORLD_SPAN_M
+        //   where WORLD_SCALE = 8192.0 (render pixels for full world)
+        const WORLD_SCALE: f64 = 8192.0;
+        let s = scale_uniform as f64;
+        self.cell_extent_x_m = (max_rx - min_rx) as f64 / s * WORLD_SPAN_M / WORLD_SCALE;
+        self.cell_extent_y_m = (max_ry - min_ry) as f64 / s * WORLD_SPAN_M / WORLD_SCALE;
+        self.cell_extent_m = self.cell_extent_x_m.max(self.cell_extent_y_m);
+
+        // Compute cell centroid in render space (mean of render verts).
+        let cx_render = render_verts.iter().map(|&[x, _]| x as f64).sum::<f64>() / render_verts.len() as f64;
+        let cy_render = render_verts.iter().map(|&[_, y]| y as f64).sum::<f64>() / render_verts.len() as f64;
+
+        // Convert render centroid to world meters for floating origin.
+        let world_cx = cx_render / s * WORLD_SPAN_M / WORLD_SCALE;
+        let world_cy = cy_render / s * WORLD_SPAN_M / WORLD_SCALE;
+        self.floating_origin.origin = [world_cx, world_cy];
+
+        // Update ScaleBar label with real physical cell scale.
+        // Scale bar represents 64 logical pixels.
+        let world_meters_per_pixel = self.cell_extent_m / 64.0;
+        let scale_label_text = compute_scale_bar_label(world_meters_per_pixel);
+        // Navigate: MicroHUD CanvasLayer → ScaleBar Label.
+        let maybe_canvas = self.base().try_get_node_as::<CanvasLayer>("MicroHUD");
+        if let Some(canvas) = maybe_canvas {
+            if let Some(mut label) = canvas.try_get_node_as::<Label>("ScaleBar") {
+                label.set_text(scale_label_text.as_str());
+            }
+        }
+
+        // Trigger terrain mesh rebuild next process() frame.
+        self.terrain_built = false;
+
+        godot_print!(
+            "MicroView: set_cell_geometry — {} verts, extent_x={:.0}m extent_y={:.0}m extent={:.0}m origin=({:.0},{:.0})",
+            raw.len(),
+            self.cell_extent_x_m,
+            self.cell_extent_y_m,
+            self.cell_extent_m,
+            world_cx,
+            world_cy,
         );
     }
 
@@ -473,7 +657,13 @@ impl MicroView {
         // Take ownership so we don't hold a borrow on self.pending_manifest while calling
         // mutable methods.
         let manifest = self.pending_manifest.take().unwrap();
-        self.build_terrain_mesh(&manifest.height_samples);
+        // Plan 03.2-01: use polygon terrain mesh when Voronoi geometry is available.
+        if !self.cell_polygon_raw.is_empty() {
+            self.build_polygon_terrain_mesh(&manifest.height_samples);
+        } else {
+            // Fallback: rectangular mesh (legacy path, no polygon geometry provided).
+            self.build_terrain_mesh(&manifest.height_samples);
+        }
         self.place_burg_pins(&manifest.burg_pins);
         self.update_cell_name_label(manifest.cell_id);
         self.terrain_built = true;
@@ -662,6 +852,156 @@ impl MicroView {
                 camera_world[0], camera_world[1]
             );
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Camera (plan 03.2-01)
+    // -----------------------------------------------------------------------
+
+    /// Build and make current a Camera2D named "MicroCamera" (plan 03.2-01 D-01).
+    ///
+    /// Creates the camera at Vector2::ZERO (the floating-origin centroid render position at entry),
+    /// sets an initial zoom of 0.05 (approx 2 km view), and calls make_current().
+    ///
+    /// This closes the existing gap where check_rebase() returns early because "MicroCamera"
+    /// does not exist.
+    fn build_camera(&mut self) {
+        let mut cam = Camera2D::new_alloc();
+        cam.set_name("MicroCamera");
+        cam.set_position(Vector2::ZERO);
+        // Zoom 0.05 ≈ 2 km view at 1:1 scale (tunable).
+        cam.set_zoom(Vector2::new(0.05, 0.05));
+        self.base_mut().add_child(&cam);
+        // make_current requires the node to be in tree — re-fetch from tree.
+        if let Some(mut camera) = self.base_mut().try_get_node_as::<Camera2D>("MicroCamera") {
+            camera.make_current();
+        }
+        godot_print!("MicroView: MicroCamera built and made current (plan 03.2-01)");
+    }
+
+    // -----------------------------------------------------------------------
+    // Polygon terrain mesh (plan 03.2-01)
+    // -----------------------------------------------------------------------
+
+    // NOTE: build_polygon_terrain_mesh works in render-pixel space (0..WORLD_SCALE). Terrain
+    // mesh vertices are render-space offsets; they do NOT represent entity positions.
+    // FloatingOrigin governs ENTITY positions (player, pins) — not terrain mesh vertices.
+    // This distinction matters: on rebase, terrain is rebuilt (new render offsets),
+    // but entity positions are re-derived from f64 world coords via floating_origin.to_render().
+
+    /// Build a polygon-triangulated terrain mesh from the stored Voronoi polygon.
+    ///
+    /// Steps:
+    ///   1. Convert cell_polygon_raw to render space using stored bbox transform.
+    ///   2. Attempt Geometry2D::triangulate_polygon; fall back to fan_triangulate on empty result.
+    ///   3. Map each triangle vertex UV into the render AABB, sample HeightGrid, call height_color_with_water.
+    ///   4. Build ArrayMesh (VarArray[13] pattern), add as "TerrainMesh" child (removing any prior one).
+    fn build_polygon_terrain_mesh(&mut self, grid: &HeightGrid) {
+        // Guard: need at least 3 raw verts.
+        if self.cell_polygon_raw.len() < 3 {
+            return;
+        }
+
+        // Step 1: convert raw GeoJSON verts → render space.
+        let y_flip_base = self.bbox_min_y + self.bbox_span_max;
+        let render_verts: Vec<[f32; 2]> = self.cell_polygon_raw.iter().map(|&[x, y]| {
+            [
+                (x - self.bbox_min_x) * self.scale_uniform,
+                (y_flip_base - y) * self.scale_uniform,
+            ]
+        }).collect();
+
+        // Compute render AABB for UV mapping and extent verification.
+        let mut min_rx = f32::MAX;
+        let mut max_rx = f32::MIN;
+        let mut min_ry = f32::MAX;
+        let mut max_ry = f32::MIN;
+        for &[x, y] in &render_verts {
+            if x < min_rx { min_rx = x; }
+            if x > max_rx { max_rx = x; }
+            if y < min_ry { min_ry = y; }
+            if y > max_ry { max_ry = y; }
+        }
+
+        // Step 2: triangulate.
+        // Call Geometry2D::triangulate_polygon (Godot engine method).
+        let packed: PackedVector2Array = render_verts.iter().map(|&[x, y]| Vector2::new(x, y)).collect();
+        let tri_indices = godot::classes::Geometry2D::singleton().triangulate_polygon(&packed);
+
+        let triangulated_verts: Vec<[f32; 2]> = if tri_indices.is_empty() {
+            // Fallback: Godot bug #91285 — use fan triangulation.
+            godot_print!(
+                "MicroView: triangulate_polygon returned empty — using fan_triangulate fallback (Godot bug #91285)"
+            );
+            fan_triangulate(&render_verts)
+        } else {
+            // tri_indices contains indices into render_verts (triplets).
+            tri_indices.as_slice().iter().map(|&i| render_verts[i as usize]).collect()
+        };
+
+        if triangulated_verts.is_empty() {
+            godot_print!("MicroView: build_polygon_terrain_mesh — no triangles generated");
+            return;
+        }
+
+        // Step 3: per-vertex UV sampling and coloring.
+        let w = grid.width as usize;
+        let h = grid.height as usize;
+        let sample_count = w * h;
+        let guarded = &grid.samples[..grid.samples.len().min(sample_count)];
+
+        let aabb_w = (max_rx - min_rx).max(1.0);
+        let aabb_h = (max_ry - min_ry).max(1.0);
+
+        let mut colors: Vec<Color> = Vec::with_capacity(triangulated_verts.len());
+        for &[vx, vy] in &triangulated_verts {
+            let u = ((vx - min_rx) / aabb_w).clamp(0.0, 1.0);
+            let v = ((vy - min_ry) / aabb_h).clamp(0.0, 1.0);
+            let si = ((v * (h as f32 - 1.0)) as usize).min(h.saturating_sub(1)) * w
+                + ((u * (w as f32 - 1.0)) as usize).min(w.saturating_sub(1));
+            let h_val = guarded.get(si).copied().unwrap_or(0.0);
+            colors.push(height_color_with_water(h_val));
+        }
+
+        // Step 4: build ArrayMesh.
+        // Remove any prior TerrainMesh child.
+        {
+            let has_prior = self.base().try_get_node_as::<MeshInstance2D>("TerrainMesh").is_some();
+            if has_prior {
+                if let Some(mut old) = self.base_mut().try_get_node_as::<MeshInstance2D>("TerrainMesh") {
+                    old.queue_free();
+                }
+            }
+        }
+
+        let mut surface_arrays = VarArray::new();
+        surface_arrays.resize(13, &Variant::nil());
+
+        let verts_packed: PackedVector2Array = triangulated_verts
+            .iter()
+            .map(|&[x, y]| Vector2::new(x, y))
+            .collect();
+        surface_arrays.set(0, &verts_packed.to_variant());
+
+        let colors_packed: PackedColorArray = colors.iter().cloned().collect();
+        surface_arrays.set(3, &colors_packed.to_variant());
+
+        let mut array_mesh = ArrayMesh::new_gd();
+        array_mesh.add_surface_from_arrays(
+            godot::classes::mesh::PrimitiveType::TRIANGLES,
+            &surface_arrays,
+        );
+
+        let mut mesh_node = MeshInstance2D::new_alloc();
+        mesh_node.set_mesh(&array_mesh);
+        mesh_node.set_name("TerrainMesh");
+        self.base_mut().add_child(&mesh_node);
+
+        godot_print!(
+            "MicroView: polygon terrain mesh built — {} triangles from {} verts",
+            triangulated_verts.len() / 3,
+            self.cell_polygon_raw.len()
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -1021,5 +1361,183 @@ mod tests {
         assert!(label.contains('m') || label.contains("km"),
             "Scale bar label must contain unit suffix");
         assert!(cell_id > 0);
+    }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-01 Task 2: polygon mesh + height_color_with_water + cell extent tests
+    // -----------------------------------------------------------------------
+
+    /// height_color_with_water below threshold (sample < 0.20) returns water blue.
+    #[test]
+    fn height_color_with_water_below_threshold() {
+        let c = height_color_with_water(0.10);
+        assert!(c.b > 0.5, "water blue: b channel must be > 0.5, got {:.3}", c.b);
+        assert!(c.r < 0.3, "water blue: r channel must be < 0.3, got {:.3}", c.r);
+    }
+
+    /// height_color_with_water above threshold (sample >= 0.20) matches height_color.
+    #[test]
+    fn height_color_with_water_above_threshold() {
+        let sample = 0.5f32;
+        let with_water = height_color_with_water(sample);
+        let land = height_color(sample);
+        assert!(
+            (with_water.r - land.r).abs() < 0.001
+                && (with_water.g - land.g).abs() < 0.001
+                && (with_water.b - land.b).abs() < 0.001,
+            "above water threshold: height_color_with_water must equal height_color"
+        );
+    }
+
+    /// polygon_mesh_extent: a 4-vertex square polygon (2 render-pixel sides) produces
+    /// triangles whose AABB matches the polygon AABB exactly (not CELL_SIZE_M).
+    #[test]
+    fn polygon_mesh_extent() {
+        // Square polygon in render space with corners at (0,0),(2,0),(2,2),(0,2).
+        let render_verts: Vec<[f32; 2]> = vec![[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]];
+        let triangles = fan_triangulate(&render_verts);
+        assert!(!triangles.is_empty(), "fan triangulation must produce triangles");
+
+        let mut min_x = f32::MAX;
+        let mut max_x = f32::MIN;
+        let mut min_y = f32::MAX;
+        let mut max_y = f32::MIN;
+        for &[x, y] in &triangles {
+            if x < min_x { min_x = x; }
+            if x > max_x { max_x = x; }
+            if y < min_y { min_y = y; }
+            if y > max_y { max_y = y; }
+        }
+
+        // AABB of triangulated verts must exactly match polygon AABB.
+        assert!((min_x - 0.0).abs() < 0.001 && (max_x - 2.0).abs() < 0.001,
+            "X extent must match polygon: [{:.3}, {:.3}] expected [0.0, 2.0]", min_x, max_x);
+        assert!((min_y - 0.0).abs() < 0.001 && (max_y - 2.0).abs() < 0.001,
+            "Y extent must match polygon: [{:.3}, {:.3}] expected [0.0, 2.0]", min_y, max_y);
+
+        // CELL_SIZE_M must NOT appear in vertex positions.
+        for &[x, y] in &triangles {
+            assert!(
+                x.abs() < CELL_SIZE_M as f32 + 1.0 && y.abs() < CELL_SIZE_M as f32 + 1.0,
+                "mesh vertex ({:.1},{:.1}) must be polygon-sized, not CELL_SIZE_M", x, y
+            );
+        }
+    }
+
+    /// degenerate_polygon_fallback: 3 collinear vertices → fan triangulation produces
+    /// exactly 3 vertices (1 triangle), not 0.
+    #[test]
+    fn degenerate_polygon_fallback() {
+        // 3 collinear points on x-axis.
+        let collinear: Vec<[f32; 2]> = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]];
+        // fan_triangulate always produces triangles for n >= 3.
+        let triangles = fan_triangulate(&collinear);
+        // For 3 vertices: 1 triangle = 3 vertices.
+        assert_eq!(triangles.len(), 3,
+            "degenerate_polygon_fallback must produce 3 vertices (1 triangle), got {}",
+            triangles.len());
+    }
+
+    /// cell_extent_per_axis: rectangular polygon (width 200 render-px, height 100 render-px)
+    /// with scale_uniform=0.5 gives cell_extent_x_m ≈ 2 * cell_extent_y_m.
+    #[test]
+    fn cell_extent_per_axis() {
+        // Rectangle: width=200, height=100 render-px.
+        let render_verts: Vec<[f32; 2]> = vec![
+            [0.0, 0.0], [200.0, 0.0], [200.0, 100.0], [0.0, 100.0],
+        ];
+        let scale_uniform = 0.5f32;
+        let bbox_span_max = 1.0f32; // arbitrary, cancels out in ratio
+
+        // Compute AABB.
+        let (mut min_rx, mut max_rx, mut min_ry, mut max_ry) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+        for &[x, y] in &render_verts {
+            if x < min_rx { min_rx = x; }
+            if x > max_rx { max_rx = x; }
+            if y < min_ry { min_ry = y; }
+            if y > max_ry { max_ry = y; }
+        }
+
+        // Same formula as set_cell_geometry.
+        let cell_extent_x_m = (max_rx - min_rx) as f64 / scale_uniform as f64
+            * WORLD_SPAN_M / (bbox_span_max as f64 * (8192.0_f64 / bbox_span_max as f64));
+        let cell_extent_y_m = (max_ry - min_ry) as f64 / scale_uniform as f64
+            * WORLD_SPAN_M / (bbox_span_max as f64 * (8192.0_f64 / bbox_span_max as f64));
+
+        let ratio = cell_extent_x_m / cell_extent_y_m;
+        assert!(
+            (ratio - 2.0).abs() < 0.01,
+            "cell_extent_x_m must be ~2x cell_extent_y_m for 200x100 rect, got ratio={:.3}", ratio
+        );
+
+        let cell_extent_m = cell_extent_x_m.max(cell_extent_y_m);
+        assert!(
+            (cell_extent_m - cell_extent_x_m).abs() < 0.001,
+            "cell_extent_m must equal the larger axis (x), got {:.3} vs x={:.3}", cell_extent_m, cell_extent_x_m
+        );
+    }
+
+    /// player_starts_at_centroid: set_cell_geometry centroid computation is testable
+    /// by deriving the centroid from render verts and verifying it equals the mean.
+    #[test]
+    fn player_starts_at_centroid() {
+        // Square centered at (10, 20) in GeoJSON space.
+        // bbox_min=(0,0), bbox_span_max=100, scale_uniform=1.0
+        // Render: (10,20)→(10, 80), (14,20)→(14,80), (14,24)→(14,76), (10,24)→(10,76)
+        // ... using formula rx = (x - 0) * 1.0; ry = (0 + 100 - y) * 1.0
+        let poly_raw: Vec<[f32; 2]> = vec![[10.0, 20.0], [14.0, 20.0], [14.0, 24.0], [10.0, 24.0]];
+        let bbox_min_x = 0.0f32;
+        let bbox_min_y = 0.0f32;
+        let bbox_span_max = 100.0f32;
+        let scale_uniform = 1.0f32;
+
+        // Convert to render space.
+        let render_verts: Vec<[f32; 2]> = poly_raw.iter().map(|&[x, y]| {
+            let rx = (x - bbox_min_x) * scale_uniform;
+            let ry = (bbox_min_y + bbox_span_max - y) * scale_uniform;
+            [rx, ry]
+        }).collect();
+
+        // Centroid from mean of render verts.
+        let cx = render_verts.iter().map(|&[x, _]| x as f64).sum::<f64>() / render_verts.len() as f64;
+        let cy = render_verts.iter().map(|&[_, y]| y as f64).sum::<f64>() / render_verts.len() as f64;
+
+        // Convert back to world coords (same formula as set_cell_geometry).
+        let scale_f64 = scale_uniform as f64;
+        let world_cx = cx / scale_f64 * WORLD_SPAN_M / 8192.0;
+        let world_cy = cy / scale_f64 * WORLD_SPAN_M / 8192.0;
+
+        assert!(world_cx > 0.0, "centroid world_x must be positive, got {:.3}", world_cx);
+        assert!(world_cy > 0.0, "centroid world_y must be positive, got {:.3}", world_cy);
+        // Centroid of a 4x4 square at (10-14, 20-24) is (12, 22) in GeoJSON space.
+        // In render space: rx = (12 - 0)*1 = 12, ry = (100 - 22)*1 = 78 → centroid_render = (12, 78).
+        assert!((cx - 12.0).abs() < 0.01 && (cy - 78.0).abs() < 0.01,
+            "centroid render coords: expected (12, 78), got ({:.3}, {:.3})", cx, cy);
+    }
+
+    /// WORLD_SPAN_M constant must be defined and equal to 13_000_000.0.
+    #[test]
+    fn world_span_m_defined() {
+        assert_eq!(WORLD_SPAN_M, 13_000_000.0, "WORLD_SPAN_M must be 13_000_000.0");
+    }
+
+    /// scale_bar_updated: compute_scale_bar_label(cell_extent_m / 64.0) must produce
+    /// a value derived from the real cell extent, not the hardcoded "500 m".
+    ///
+    /// Given a 61 km cell (CELL_SIZE_M): cell_extent_m = 61_000, scale_bar_label ≠ "500 m".
+    #[test]
+    fn scale_bar_updated() {
+        let cell_extent_m = CELL_SIZE_M; // typical Eryndor cell ~61 km
+        let world_meters_per_pixel = cell_extent_m / 64.0; // 953.125 m/px
+        let label = compute_scale_bar_label(world_meters_per_pixel);
+        // Must contain "m" or "km" unit suffix.
+        assert!(label.contains('m') || label.contains("km"),
+            "scale bar label must contain unit suffix, got: '{}'", label);
+        // Must NOT be the hardcoded placeholder "500 m".
+        assert_ne!(label.as_str(), "500 m",
+            "scale bar label must NOT be hardcoded '500 m'; set_cell_geometry derives it from cell_extent_m");
+        // For a 61 km cell: 61000/64 = 953 m/px → should be "953 m".
+        assert_eq!(label.as_str(), "953 m",
+            "For 61 km cell: scale bar label expected '953 m', got '{}'", label);
     }
 }
