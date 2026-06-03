@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-05-31T13:00:14.988Z"
+last_updated: "2026-06-03T10:24:49.076Z"
 last_activity: 2026-05-31 -- Phase 03.1 execution started
 progress:
-  total_phases: 8
-  completed_phases: 2
-  total_plans: 20
-  completed_plans: 13
-  percent: 25
+  total_phases: 9
+  completed_phases: 3
+  total_plans: 22
+  completed_plans: 19
+  percent: 33
 ---
 
 # Project State
@@ -64,6 +64,11 @@ Progress: [████████░░] 75%
 | Phase 03 P02 | 90 | 4 tasks | 10 files |
 
 ## Accumulated Context
+
+### Roadmap Evolution
+
+- Phase 03.2 inserted after Phase 03.1: Micro-View Depth (1:1 Cell Fidelity) — giga-expansion of the micro layer
+- Phase 4 edited: Expanded scope: + advanced movement, inventory system, character health/wounds (was combat-only)
 
 ### Decisions
 

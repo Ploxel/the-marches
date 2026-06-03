@@ -3,7 +3,7 @@
 **Created:** 2026-05-27
 **Granularity:** coarse (research overrides toward 7 phases — see preamble)
 **Project mode:** mvp (Vertical MVP — each initial phase carries `**Mode:** mvp`)
-**Coverage:** 106/106 v1 requirements mapped ✓
+**Coverage:** 106/106 original v1 requirements mapped ✓ — NOTE (2026-06-03): scope expansions (Phase 03.2 micro-view 1:1 depth; Phase 4 inventory + health/wounds + advanced movement) introduce NEW requirements not in the original v1 set; to be formalized in REQUIREMENTS.md during spec/discuss of those phases.
 
 ## Overview
 
@@ -31,7 +31,7 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 - [x] **Phase 1: ECS Core + Determinism Discipline** - 1M inert entities tick deterministically with Azgaar map loaded, archetype hygiene + fixed-point + observability in place (completed 2026-05-28)
 - [x] **Phase 2: Network + Lockstep + Client Bootstrap** - QUIC lockstep protocol + Godot 4.5 client + byte-identical replay across x86 and ARM (completed 2026-05-29)
 - [x] **Phase 3: Open-World Streaming Infrastructure** - RegionManifest streaming + floating origin + camera-vector prefetch + hybrid R-Tree/flat-grid spatial layering benchmarked (completed 2026-05-30)
-- [ ] **Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)** - Macro Legion sprite desfrags into 500v500 tactical sub-map at fluid framerate; heraldry shader with reserved colorblind channel
+- [ ] **Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)** - Macro Legion sprite desfrags into 500v500 tactical sub-map at fluid framerate; heraldry shader with reserved colorblind channel; PLUS the character-systems layer combat needs — advanced movement, inventory, and health/wounds
 - [ ] **Phase 5: Territorial Sovereignty + Fief Economy** - Influence-map borders, fief construction grid, RimWorld priority matrix, streaming logistics with caravans
 - [ ] **Phase 6: Geopolitical Contracts + Async + Magic + DM** - Feudal contracts, Home Anchoring offline AI roles, ritual magic, DM Destiny Points, asymmetric mortality with CK heirs
 - [ ] **Phase 7: Massification + Launch Polish** - ECW two-phase handoff at multi-worker scale, autoscaling, TIDI fallback; explicitly conditional on team scaling
@@ -192,12 +192,35 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   - **GAP (2026-06-02):** Plan 03.1-03 hit `flecs::World: !Sync` and routed character-creation requests over an mpsc channel, but deferred the receiver-end draining to a `TODO P4` (`server-sim/src/main.rs` ~L496-504). The end-to-end slice (token appears on map after creation) does NOT yet function. Gap-closure plan 03.1-05 added to wire it; the 03.1-04 human-verify checkpoint runs only after 03.1-05 completes. Full context: `03.1-GAP-channel-wiring.md`.
   - **UAT GAP (2026-06-02):** 03.1-05 wired the end-to-end and tests pass, but the 03.1-04 human-verify checkpoint FAILED in Godot on three findings: (1) client culture list uses invented names + selection broken; (2) player dot is too big/hexagonal and is actually the connect-time token, not the created character; (3) main menu entries missing (deferred). User decision: "character creation IS your entity" — drop connect auto-spawn, creation emits EntitySpawned/EntityAssigned. Gap-closure plan 03.1-06 added. Full context: `03.1-GAP-uat-fixes.md`.
 
+### Phase 03.2: Micro-View Depth (1:1 Cell Fidelity) (INSERTED)
+
+**Goal**: Turn the Micro-view into a faithful **1:1 physical recreation of the specific Voronoi cell** the camera focuses on — not the generic placeholder terrain patch that Phase 3 (plan 03-04) stubbed. When the player zooms into a cell, the micro-view reproduces that cell's REAL dimensions and terrain, dresses it with biome detail and streamed structures, and the player's Dot is present and walkable (basic locomotion) inside the 1:1 space. Phase 3 delivered the streaming/transition/floating-origin INFRASTRUCTURE; this phase makes the micro layer actually real.
+**Mode:** mvp
+**Depends on**: Phase 3 (streaming infra: floating origin, RegionManifest bake, <100ms transition budget) + Phase 03.1 (player-dot entity must exist to be walkable)
+**Requirements**: TBD — derived during spec/discuss (micro rendering fidelity, RegionManifest terrain/structure detail, basic locomotion). Likely WORLD-14/15, CLIENT-06 + new micro-fidelity/locomotion requirements.
+**Success Criteria** (what must be TRUE):
+
+  1. Zooming into any cell renders that cell's TRUE Voronoi polygon extent at 1:1 scale with its real heightmap/elevation (not a generic patch), within Phase 3's <100 ms transition budget and with floating-origin precision intact.
+  2. The terrain reads as its actual biome: per-biome materials/textures, relief, and intra-cell rivers/coastlines are visible — not a flat grey plane.
+  3. Static structures/props (buildings, resources, lightweight 3D) stream into the cell on demand via RegionManifest, client-only lazy-load on camera-frustum intersect, with no pop-in inside the budget.
+  4. The player's created Dot appears in the micro-view at its cell position and can walk around with basic movement; zooming back out returns to the macro view cleanly with the dot still tracked.
+  5. A unit walking N meters in-cell moves visually exactly N meters (floating-origin honored), consistent with the Phase 3 precision gate.
+
+**Plans:** TBD (run `/gsd-spec-phase 03.2` then `/gsd-discuss-phase 03.2` → `/gsd-plan-phase 03.2`)
+**UI hint**: yes
+
+**Notes:**
+
+  - **Giga-expansion** of the micro layer that Phase 3's plan 03-04 only stubbed (generic terrain MicroView). Origin: 2026-06-03 UAT — user wants each cell to be a true 1:1 recreation in micro. Backlog context: `.planning/todos/pending/micro-view-1to1-and-player-control.md`.
+  - **SCOPE GUARD:** basic walkable presence + locomotion ONLY. Advanced movement, tactical combat, inventory, and the health system are **Phase 4**. Do not pull those forward into 03.2.
+  - Verify what 03-04's MicroView renders today before planning, to avoid redoing existing work.
+
 ### Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)
 
-**Goal**: Deliver the headline differentiator — a macro army-as-Legion-token that desfragments into per-soldier entities on a 500v500 tactical sub-map at fluid framerate, with tick-based initiative, blind tactical resource allocation, and competent auto-micro AI so the player commands at squad/army level.
+**Goal**: Deliver the headline differentiator — a macro army-as-Legion-token that desfragments into per-soldier entities on a 500v500 tactical sub-map at fluid framerate, with tick-based initiative, blind tactical resource allocation, and competent auto-micro AI so the player commands at squad/army level. **This phase also delivers the fuller character-systems layer that combat depends on: advanced character movement, the inventory system, and the character health system** — not combat alone.
 **Mode:** mvp
-**Depends on**: Phase 3
-**Requirements**: COMBAT-01, COMBAT-02, COMBAT-03, COMBAT-04, COMBAT-05, COMBAT-06, COMBAT-07, CLIENT-03, CLIENT-04, CLIENT-05, CLIENT-07, CLIENT-08, CHAR-04, CHAR-05
+**Depends on**: Phase 03.2 (micro 1:1 layer + walkable character entity)
+**Requirements**: COMBAT-01, COMBAT-02, COMBAT-03, COMBAT-04, COMBAT-05, COMBAT-06, COMBAT-07, CLIENT-03, CLIENT-04, CLIENT-05, CLIENT-07, CLIENT-08, CHAR-04, CHAR-05 — **PLUS new requirements to be formalized in REQUIREMENTS.md during spec/discuss for the expanded scope: advanced character movement, inventory system, and character health/wounds system (no existing v1 requirement covers inventory or a damage/heal health loop — CHAR-03 only defines the derived HP-max stat).**
 **Success Criteria** (what must be TRUE):
 
   1. A 500v500 tactical battle on a single tactical sub-map runs at fluid framerate (≥30 fps client-side, ≥60 Hz tactical tick server-side) on average hardware; a 50v50 baseline never drops a frame.
@@ -205,6 +228,9 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   3. Tick-based initiative timeline + blind tactical resource allocation (offensive/defensive postures committed simultaneously by both sides) reveal-then-resolve with a pre-battle deployment grid and a probabilistic forecast preview shown to both players.
   4. Heraldry shader (CLIENT-03) renders dynamic grayscale-mask + RGB-enamel heraldry on NPC tokens AND reserves a pattern channel (stripes/quarters/charges) for colorblind accessibility per SUMMARY.md §5.5 — the channel is wired even though the heraldry designer UI itself ships in P6.
   5. Auto-micro AI (archers retreat when assaulted, shieldwalls hold, forest ambushes trigger from chokepoint flags) executes flow-field + boids movement for hundreds of units under a hierarchical planner taking squad-level objectives, verified by a scripted scenario suite.
+  6. **Advanced character movement**: the player character moves in the micro/tactical space with full locomotion (pathing, terrain-aware speed, formation/tactical positioning) beyond 03.2's basic walk — driving and driven by the tactical layer.
+  7. **Inventory system**: characters have an inventory (equip/carry/drop, capacity gated by CHAR-03 carry capacity) persisted via PostgreSQL (INFRA-03); equipped items feed into combat resolution.
+  8. **Character health system**: a damage → wound → recovery loop (HP from CHAR-03, injury states, healing/first-aid) drives combat lethality and ties into FirstAid skill; death routes toward the asymmetric-mortality/CK-heir path (full version P6).
 
 **Plans**: TBD
 **UI hint**: yes
