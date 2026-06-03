@@ -1763,4 +1763,91 @@ mod tests {
         assert_eq!(label.as_str(), "953 m",
             "For 61 km cell: scale bar label expected '953 m', got '{}'", label);
     }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-03 Task 2: player locomotion tests (TDD)
+    // -----------------------------------------------------------------------
+
+    /// player_wasd_movement: given dir=[1.0,0.0], delta=1.0, speed=10.0 m/s,
+    /// player_world advances by exactly 10.0 on X.
+    #[test]
+    fn player_wasd_movement() {
+        let mut player_world = [0.0_f64, 0.0_f64];
+        let mut click_target: Option<[f64; 2]> = None;
+        let dir = [1.0_f64, 0.0_f64];
+        let delta = 1.0_f64;
+
+        apply_movement_step(&mut player_world, &mut click_target, dir, delta);
+
+        assert!(
+            (player_world[0] - 10.0).abs() < 0.001,
+            "player_world[0] must advance by 10.0 m (speed * delta), got {}",
+            player_world[0]
+        );
+        assert!(
+            player_world[1].abs() < 0.001,
+            "player_world[1] must remain 0.0 for X-only dir, got {}",
+            player_world[1]
+        );
+    }
+
+    /// click_to_move_arrival: when target is within 1.0 m (< ARRIVAL_THRESHOLD),
+    /// click_target is cleared.
+    ///
+    /// Target at [0.5, 0.0], player at [0.0, 0.0], dist=0.5 < 1.0 → click_target cleared.
+    #[test]
+    fn click_to_move_arrival() {
+        let mut player_world = [0.0_f64, 0.0_f64];
+        let mut click_target: Option<[f64; 2]> = Some([0.5, 0.0]);
+        let dir = [0.0_f64, 0.0_f64]; // no WASD
+        let delta = 1.0_f64;
+
+        apply_movement_step(&mut player_world, &mut click_target, dir, delta);
+
+        // dist = 0.5 < 1.0 → target cleared on arrival.
+        assert!(
+            click_target.is_none(),
+            "click_target must be cleared when dist < 1.0 m (arrived), got {:?}",
+            click_target
+        );
+    }
+
+    /// click_to_move_cancelled_by_wasd: any WASD input clears click_target.
+    #[test]
+    fn click_to_move_cancelled_by_wasd() {
+        let mut player_world = [0.0_f64, 0.0_f64];
+        let mut click_target: Option<[f64; 2]> = Some([100.0, 0.0]);
+        let dir = [1.0_f64, 0.0_f64]; // WASD right
+        let delta = 0.1_f64;
+
+        apply_movement_step(&mut player_world, &mut click_target, dir, delta);
+
+        assert!(
+            click_target.is_none(),
+            "click_target must be cleared when WASD input is applied, got {:?}",
+            click_target
+        );
+    }
+
+    /// camera_follows_player: when player_world equals floating_origin,
+    /// to_render(player_world) = [0.0, 0.0] (player at origin → no offset).
+    ///
+    /// This validates the camera-follow rendering invariant without a Godot runtime.
+    #[test]
+    fn camera_follows_player() {
+        use crate::floating_origin::FloatingOrigin;
+        let fo = FloatingOrigin::new([500.0, 300.0]);
+        let player_world = [500.0_f64, 300.0_f64];
+        let render_pos = fo.to_render(player_world);
+        assert!(
+            render_pos[0].abs() < 0.001,
+            "render_pos[0] must be 0.0 when player == origin, got {}",
+            render_pos[0]
+        );
+        assert!(
+            render_pos[1].abs() < 0.001,
+            "render_pos[1] must be 0.0 when player == origin, got {}",
+            render_pos[1]
+        );
+    }
 }
