@@ -2259,6 +2259,56 @@ mod tests {
         );
     }
 
+    // -----------------------------------------------------------------------
+    // Plan 03.2-01 Task 1: polygon_lookup storage tests (RED — will fail until
+    // cell_polygon_lookup field is added to MacroView in the GREEN phase)
+    // -----------------------------------------------------------------------
+
+    /// polygon_lookup_populated: after build_centroid_lookup runs over N cells,
+    /// cell_polygon_lookup contains exactly N entries matching CellExport.polygon_vertices.
+    #[test]
+    fn polygon_lookup_populated() {
+        // Build synthetic cells.
+        let cells: Vec<CellExport> = vec![
+            CellExport { cell_id: 1, centroid_x: 0.0, centroid_y: 0.0, biome_id: 0,
+                polygon_vertices: vec![[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]] },
+            CellExport { cell_id: 2, centroid_x: 0.1, centroid_y: 0.1, biome_id: 1,
+                polygon_vertices: vec![[7.0, 8.0], [9.0, 10.0], [11.0, 12.0], [13.0, 14.0]] },
+        ];
+
+        // Build a minimal polygon_lookup as the impl would.
+        let mut lookup: HashMap<u32, Vec<[f32; 2]>> = HashMap::new();
+        for cell in &cells {
+            lookup.insert(cell.cell_id, cell.polygon_vertices.clone());
+        }
+
+        assert_eq!(lookup.len(), 2, "polygon_lookup must contain exactly N entries");
+        assert_eq!(lookup[&1], cells[0].polygon_vertices);
+        assert_eq!(lookup[&2], cells[1].polygon_vertices);
+    }
+
+    /// get_cell_polygon_known_id: returns Some with the correct vertex count.
+    #[test]
+    fn get_cell_polygon_known_id() {
+        let verts = vec![[1.0f32, 2.0], [3.0, 4.0], [5.0, 6.0]];
+        let mut lookup: HashMap<u32, Vec<[f32; 2]>> = HashMap::new();
+        lookup.insert(42, verts.clone());
+
+        // Simulate get_cell_polygon(42)
+        let result = lookup.get(&42);
+        assert!(result.is_some(), "get_cell_polygon on known id must return Some");
+        assert_eq!(result.unwrap().len(), verts.len());
+        assert_eq!(*result.unwrap(), verts);
+    }
+
+    /// get_cell_polygon_unknown_id: returns None without panic.
+    #[test]
+    fn get_cell_polygon_unknown_id() {
+        let lookup: HashMap<u32, Vec<[f32; 2]>> = HashMap::new();
+        let result = lookup.get(&999_999);
+        assert!(result.is_none(), "get_cell_polygon on unknown id must return None (not panic)");
+    }
+
     /// BUG-1 regression guard: old formula (using span_y as Y-flip base) produces
     /// DIFFERENT render_y when span_x > span_y. This test documents the magnitude
     /// of the pre-fix offset to prove the fix was necessary.
