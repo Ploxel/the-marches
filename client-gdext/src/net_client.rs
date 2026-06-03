@@ -271,6 +271,29 @@ impl NetClient {
 
 /// Main network task: connect via QUIC, then run send/recv loops concurrently.
 ///
+/// # Stream visibility and ordering
+///
+/// QUIC unidirectional streams are not visible to the peer until bytes are written.
+/// The server's `accept_uni()` therefore blocks until the client writes its first
+/// ActionFrame.  Symmetrically, the client's `accept_uni()` blocks until the server
+/// writes its first TickFrame.
+///
+/// To break the circular wait, `send_loop` must start forwarding queued ActionFrames
+/// **before** `accept_uni` is called on the receive side.  We achieve this by placing
+/// both `accept_uni` and the resulting `recv_loop` inside the `tokio::select!` arms,
+/// letting `send_loop` run concurrently from the moment the send stream is open.
+///
+/// Flow with the fix:
+///   1. Client opens send stream.
+///   2. tokio::select! starts both arms concurrently:
+///      - Arm A: send_loop — immediately starts forwarding queued ActionFrames.
+///      - Arm B: accept_uni().await → recv_loop — waits for the server to write.
+///   3. User selects a culture → RequestNameSuggestions queued in action_rx.
+///   4. send_loop picks it up and writes to send_stream → server's accept_uni resolves.
+///   5. Server processes the request, writes NameSuggestions TickFrame to egress stream.
+///   6. Client's accept_uni resolves → recv_loop starts → NameSuggestions received.
+///   7. User proceeds to step 5, sends CharacterCreate → server processes → CharacterCreated.
+///
 /// # Security (T-02-11, T-02-13)
 ///
 /// - TLS cert verification is skipped via SkipServerVerification (P2 dev only).
@@ -299,14 +322,24 @@ async fn run_net_tasks(
     // Open the client→server unidirectional send stream (ActionFrames).
     let mut send_stream = conn.open_uni().await?;
 
-    // Accept the server→client unidirectional receive stream (TickFrames).
-    let mut recv_stream = conn.accept_uni().await?;
-
     // Run send and recv loops concurrently.
-    // If either exits, the other is cancelled (tokio::select!).
+    //
+    // IMPORTANT: accept_uni() is placed INSIDE the select arm (Arm B) rather than
+    // being called before the select.  This ensures send_loop (Arm A) starts
+    // immediately and can forward queued ActionFrames to the server, making the
+    // client→server stream visible.  Without this, accept_uni blocks the entire
+    // function, send_loop never starts, the server's accept_uni times out, and
+    // the connection is closed before any frames are exchanged.
+    //
+    // If either arm exits, the other is cancelled (tokio::select!).
     tokio::select! {
         r = send_loop(&mut send_stream, action_rx) => r,
-        r = recv_loop(&mut recv_stream, event_tx) => r,
+        r = async {
+            // Accept the server→client unidirectional receive stream (TickFrames).
+            // This resolves once the server writes its first byte (first TickFrame).
+            let mut recv_stream = conn.accept_uni().await?;
+            recv_loop(&mut recv_stream, event_tx).await
+        } => r,
     }
 }
 
