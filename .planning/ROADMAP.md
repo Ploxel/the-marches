@@ -206,11 +206,11 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   4. The player's created Dot appears in the micro-view at its cell position and can walk around with basic movement; zooming back out returns to the macro view cleanly with the dot still tracked.
   5. A unit walking N meters in-cell moves visually exactly N meters (floating-origin honored), consistent with the Phase 3 precision gate.
 
-**Plans:** 4 plans (serialized waves — 02/03/04 all edit micro_view.rs, so no parallel waves)
+**Plans:** 1/4 plans executed
 
 **Wave 1**
 
-- [ ] 03.2-01-PLAN.md — Polygon terrain mesh (Geometry2D::triangulate_polygon + fan fallback) + build_camera() gap fix + 2.5D relief height_color_with_water() + WORLD_SPAN_M + per-axis cell extent (cell_extent_x_m/y_m) + scale-bar wiring + MacroView polygon lookup
+- [x] 03.2-01-PLAN.md — Polygon terrain mesh (Geometry2D::triangulate_polygon + fan fallback) + build_camera() gap fix + 2.5D relief height_color_with_water() + WORLD_SPAN_M + per-axis cell extent (cell_extent_x_m/y_m) + scale-bar wiring + MacroView polygon lookup
 
 **Wave 2** *(blocked on Wave 1)*
 
@@ -338,7 +338,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 | 2. Network + Lockstep + Client Bootstrap | 4/4 | Complete    | 2026-05-29 |
 | 3. Open-World Streaming Infrastructure | 4/4 | Complete    | 2026-05-30 |
 | 3.1. Player-Dot Foundation | 6/6 | Complete   | 2026-06-02 |
-| 3.2. Micro-View Depth (1:1 Cell Fidelity) | 0/4 | Planned | - |
+| 3.2. Micro-View Depth (1:1 Cell Fidelity) | 1/4 | In Progress|  |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |
 | 6. Geopolitical Contracts + Async + Magic + DM | 0/TBD | Not started | - |
