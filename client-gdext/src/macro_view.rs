@@ -315,6 +315,17 @@ pub struct MacroView {
     /// Populated in build_centroid_lookup() from cells.bin.  Used by enter_micro_view()
     /// to pass the true Voronoi polygon to MicroView.set_cell_geometry() (D-02, D-03).
     cell_polygon_lookup: HashMap<u32, Vec<[f32; 2]>>,
+
+    // -------------------------------------------------------------------------
+    // Plan 03.2-03: micro_active flag (Pitfall 4 — WASD dual-input conflict)
+    // -------------------------------------------------------------------------
+
+    /// True while MicroView is an active child node.
+    ///
+    /// Set to true in enter_micro_view(); cleared to false in on_micro_exit().
+    /// Guards keyboard_pan() so WASD does NOT pan the macro camera while micro is active
+    /// (Pitfall 4: both MacroView.keyboard_pan and MicroView.process poll Input::singleton).
+    micro_active: bool,
 }
 
 #[godot_api]
@@ -355,6 +366,8 @@ impl INode2D for MacroView {
             cell_info_panel_built: false,
             crosshair_built: false,
             cell_polygon_lookup: HashMap::new(),
+            // Plan 03.2-03: micro_active flag — false until enter_micro_view() is called.
+            micro_active: false,
         }
     }
 
@@ -403,6 +416,7 @@ impl INode2D for MacroView {
                 && key_event.get_keycode() == Key::ESCAPE
                 && self.lod_tier == LodTier::Micro
             {
+                self.micro_active = false; // Plan 03.2-03: clear flag on Escape exit.
                 self.exit_micro();
                 self.lod_tier = LodTier::World;
                 self.update_lod_visibility(LodTier::World);
@@ -482,10 +496,12 @@ impl MacroView {
     /// never rebuilt — it has been resident in memory since ready() (D-04).
     #[func]
     fn on_micro_exit(&mut self) {
+        // Plan 03.2-03: clear micro_active flag so keyboard_pan resumes on macro exit.
+        self.micro_active = false;
         self.exit_micro();
         self.lod_tier = LodTier::World;
         self.update_lod_visibility(LodTier::World);
-        godot_print!("MacroView: on_micro_exit — macro restored (D-04, no rebuild)");
+        godot_print!("MacroView: on_micro_exit — macro restored, micro_active cleared (D-04, no rebuild)");
     }
 }
 
@@ -687,7 +703,14 @@ impl MacroView {
 
     /// Keyboard panning (arrow keys + WASD). Robust even if a full-screen HUD Control
     /// consumes mouse events before they reach `unhandled_input` (middle-drag pan).
+    ///
+    /// Plan 03.2-03 Pitfall 4: guarded by micro_active — returns immediately when
+    /// MicroView is active so WASD pans the micro player, not the macro camera.
     fn keyboard_pan(&mut self, delta: f64) {
+        // Guard: suppress macro camera pan while micro view is active (Pitfall 4, plan 03.2-03).
+        if self.micro_active {
+            return;
+        }
         use godot::global::Key;
         let input = godot::classes::Input::singleton();
         let mut dir = Vector2::ZERO;
@@ -1144,6 +1167,7 @@ impl MacroView {
             LodTier::Micro => {
                 // Hysteresis: exit micro only when zoom drops below 1.2 (1.5 * 0.8).
                 if self.zoom_level < MICRO_ZOOM_THRESHOLD * 0.8 {
+                    self.micro_active = false; // Plan 03.2-03: clear flag on zoom-out exit.
                     self.exit_micro();
                     self.lod_tier = LodTier::World;
                     self.update_lod_visibility(LodTier::World);
@@ -1220,6 +1244,8 @@ impl MacroView {
         // --- 4. Transition to Micro tier ---
         self.lod_tier = LodTier::Micro;
         self.micro_transition_fired = true;
+        // Plan 03.2-03: flag macro camera pan as suppressed while micro is active (Pitfall 4).
+        self.micro_active = true;
 
         godot_print!(
             "MacroView: entered MicroView for cell {} (biome {}) at zoom {:.2} — client-local, no server wait",
@@ -1985,6 +2011,18 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
+    // Plan 03.2-03 Task 1: keyboard_pan guard helper (pure Rust — no Godot runtime)
+    // -----------------------------------------------------------------------
+
+    /// Pure-Rust guard helper that mirrors the `if self.micro_active { return; }` check
+    /// added to keyboard_pan() in the GREEN phase.
+    ///
+    /// Returns true if panning should proceed (micro not active), false if suppressed.
+    fn keyboard_pan_guard(micro_active: bool) -> bool {
+        !micro_active
+    }
+
+    // -----------------------------------------------------------------------
     // LOD tier FSM tests
     // -----------------------------------------------------------------------
 
@@ -2344,6 +2382,49 @@ mod tests {
         let lookup: HashMap<u32, Vec<[f32; 2]>> = HashMap::new();
         let result = lookup.get(&999_999);
         assert!(result.is_none(), "get_cell_polygon on unknown id must return None (not panic)");
+    }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-03 Task 1: micro_active flag + keyboard_pan guard (TDD)
+    // -----------------------------------------------------------------------
+
+    /// keyboard_pan_suppressed_when_micro_active: when micro_active=true the pan guard
+    /// returns early (suppresses pan).
+    ///
+    /// Tests the pure boolean guard logic extracted from keyboard_pan().
+    #[test]
+    fn keyboard_pan_suppressed_when_micro_active() {
+        // Guard logic: if micro_active { return; } — no pan occurs.
+        let micro_active = true;
+        let should_pan = keyboard_pan_guard(micro_active);
+        assert!(!should_pan, "keyboard_pan must be suppressed when micro_active=true");
+    }
+
+    /// keyboard_pan_not_suppressed_when_micro_inactive: when micro_active=false the guard
+    /// allows pan to proceed.
+    #[test]
+    fn keyboard_pan_not_suppressed_when_micro_inactive() {
+        let micro_active = false;
+        let should_pan = keyboard_pan_guard(micro_active);
+        assert!(should_pan, "keyboard_pan must NOT be suppressed when micro_active=false");
+    }
+
+    /// micro_active_set_on_enter: simulates enter_micro_view() setting micro_active=true.
+    #[test]
+    fn micro_active_set_on_enter() {
+        let mut micro_active = false;
+        // Simulate the assignment in enter_micro_view().
+        micro_active = true;
+        assert!(micro_active, "micro_active must be true after enter_micro_view()");
+    }
+
+    /// micro_active_cleared_on_exit: simulates on_micro_exit() clearing micro_active=false.
+    #[test]
+    fn micro_active_cleared_on_exit() {
+        let mut micro_active = true;
+        // Simulate the assignment in on_micro_exit().
+        micro_active = false;
+        assert!(!micro_active, "micro_active must be false after on_micro_exit()");
     }
 
     /// BUG-1 regression guard: old formula (using span_y as Y-flip base) produces

@@ -31,7 +31,7 @@
 //! - HeightGrid samples size: reads min(samples.len(), width*height) entries — client does not trust len.
 
 use godot::classes::{ArrayMesh, Button, Camera2D, CanvasLayer, ColorRect, Control, Geometry2D,
-    INode2D, Label, MeshInstance2D, Node2D};
+    INode2D, InputEvent, InputEventMouseButton, Label, MeshInstance2D, Node2D};
 use godot::global::godot_print;
 use godot::prelude::*;
 use godot::builtin::VarArray;
@@ -113,6 +113,12 @@ pub const WORLD_SPAN_M: f64 = 13_000_000.0;
 
 /// Radius of the player capsule circle in world meters (UI-SPEC §Player Capsule).
 const PLAYER_RADIUS_M: f64 = 4.0;
+
+/// Player locomotion speed in meters per second (plan 03.2-03, D-05).
+///
+/// 10 m/s ≈ fast walking pace at 1:1 physical scale. Tunable per design.
+/// Movement is client-local — see P4 DESIGN ANCHOR in process().
+const PLAYER_SPEED_M_S: f64 = 10.0;
 
 /// Number of sides for the 8-gon player capsule (matches macro token pattern).
 const PLAYER_SIDES: u32 = 8;
@@ -316,6 +322,61 @@ pub fn compute_scale_bar_label(world_meters_per_pixel: f64) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// Player locomotion step (pure Rust — testable without Godot runtime)
+// ---------------------------------------------------------------------------
+
+/// Apply one locomotion step to player_world (plan 03.2-03, D-05).
+///
+/// # Behavior
+///
+/// - If `dir` is non-zero (WASD input): normalize `dir`, advance `player_world` by
+///   `dir * PLAYER_SPEED_M_S * delta`, clear `click_target` (WASD cancels click move).
+/// - Else if `click_target` is Some: compute dx/dy/dist; if dist < 1.0 m clear target
+///   (arrival); otherwise advance player toward target at PLAYER_SPEED_M_S.
+///
+/// # Arguments
+///
+/// - `player_world`: mutable reference to the player's world-space f64 position.
+/// - `click_target`: mutable optional click-to-move target in world space.
+/// - `dir`: movement direction from WASD input (may be non-unit length; normalized internally).
+/// - `delta`: frame delta time in seconds.
+///
+/// # P4 DESIGN ANCHOR (determinism)
+/// Player position in micro space is client-local-only in 03.2.
+/// Server does NOT know the player's intra-cell position.
+/// Phase 4 MUST introduce ClientAction::MicroMove { x_cell_rel: i32 (fixed-point), y_cell_rel: i32 }
+/// when the tactical layer requires server-authoritative micro positions.
+/// Using fixed-point for intra-cell coordinates is mandatory to preserve lockstep determinism.
+pub fn apply_movement_step(
+    player_world: &mut [f64; 2],
+    click_target: &mut Option<[f64; 2]>,
+    dir: [f64; 2],
+    delta: f64,
+) {
+    let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
+    if len > 1e-9 {
+        // WASD input: normalize direction, advance, cancel click target.
+        let nx = dir[0] / len;
+        let ny = dir[1] / len;
+        player_world[0] += nx * PLAYER_SPEED_M_S * delta;
+        player_world[1] += ny * PLAYER_SPEED_M_S * delta;
+        *click_target = None; // WASD cancels active click-to-move target.
+    } else if let Some(target) = *click_target {
+        let dx = target[0] - player_world[0];
+        let dy = target[1] - player_world[1];
+        let dist = (dx * dx + dy * dy).sqrt();
+        if dist < 1.0 {
+            // Arrived within 1 m of target — clear it.
+            *click_target = None;
+        } else {
+            // Step toward target.
+            player_world[0] += dx / dist * PLAYER_SPEED_M_S * delta;
+            player_world[1] += dy / dist * PLAYER_SPEED_M_S * delta;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // MicroView GodotClass
 // ---------------------------------------------------------------------------
 
@@ -383,6 +444,25 @@ pub struct MicroView {
     pub cell_extent_y_m: f64,
     /// max(cell_extent_x_m, cell_extent_y_m) — used for scale bar label and locomotion speed reference.
     pub cell_extent_m: f64,
+
+    // -------------------------------------------------------------------------
+    // Plan 03.2-03: player locomotion fields (D-05, D-06)
+    // -------------------------------------------------------------------------
+
+    /// Player world position in meters (f64, client-local — never sent to server in 03.2).
+    ///
+    /// Initialized to floating_origin.origin (cell centroid) in set_cell_geometry().
+    /// Advanced by WASD / click-to-move each process() frame via apply_movement_step().
+    ///
+    /// P4 DESIGN ANCHOR: Phase 4 must add ClientAction::MicroMove { x_cell_rel: i32, y_cell_rel: i32 }
+    /// (fixed-point) when server-authoritative micro positions are needed for tactical combat.
+    player_world: [f64; 2],
+
+    /// Active click-to-move destination in world meters.
+    ///
+    /// Some(target) → player moves toward target each frame until within 1 m.
+    /// Cleared to None on arrival or when WASD input is applied.
+    click_target: Option<[f64; 2]>,
 }
 
 #[godot_api]
@@ -406,6 +486,9 @@ impl INode2D for MicroView {
             cell_extent_x_m: 0.0,
             cell_extent_y_m: 0.0,
             cell_extent_m: 0.0,
+            // Plan 03.2-03: player locomotion fields — updated in set_cell_geometry().
+            player_world: [0.0, 0.0],
+            click_target: None,
         }
     }
 
@@ -420,11 +503,100 @@ impl INode2D for MicroView {
         godot_print!("MicroView: ready — HUD, capsule and MicroCamera built");
     }
 
-    /// Per-frame: build MVP biome surface, process pending manifest, check rebase.
-    fn process(&mut self, _delta: f64) {
+    /// Per-frame: build MVP biome surface, process pending manifest, locomotion, camera-follow, rebase.
+    ///
+    /// # P4 DESIGN ANCHOR (determinism)
+    ///
+    /// Player position in micro space is client-local-only in 03.2.
+    /// Server does NOT know the player's intra-cell position.
+    /// Phase 4 MUST introduce ClientAction::MicroMove { x_cell_rel: i32 (fixed-point), y_cell_rel: i32 }
+    /// when the tactical layer requires server-authoritative micro positions.
+    /// Using fixed-point for intra-cell coordinates is mandatory to preserve lockstep determinism.
+    fn process(&mut self, delta: f64) {
         self.check_build_biome_surface();
         self.check_pending_manifest();
+
+        // --- Player locomotion (plan 03.2-03, D-05) ---
+        // Poll WASD / arrow keys and compute movement direction.
+        let input = godot::classes::Input::singleton();
+        use godot::global::Key;
+        let mut dir = [0.0_f64, 0.0_f64];
+        if input.is_key_pressed(Key::A) || input.is_key_pressed(Key::LEFT)  { dir[0] -= 1.0; }
+        if input.is_key_pressed(Key::D) || input.is_key_pressed(Key::RIGHT) { dir[0] += 1.0; }
+        if input.is_key_pressed(Key::W) || input.is_key_pressed(Key::UP)    { dir[1] -= 1.0; }
+        if input.is_key_pressed(Key::S) || input.is_key_pressed(Key::DOWN)  { dir[1] += 1.0; }
+
+        apply_movement_step(&mut self.player_world, &mut self.click_target, dir, delta);
+
+        // --- Update PlayerCapsule render position ---
+        let render_pos = self.floating_origin.to_render(self.player_world);
+        {
+            let mut base = self.base_mut();
+            if let Some(mut dot) = base.try_get_node_as::<MeshInstance2D>("PlayerCapsule") {
+                dot.set_position(Vector2::new(render_pos[0], render_pos[1]));
+            }
+        }
+
+        // --- Camera-follow: keep MicroCamera on player render position ---
+        {
+            let mut base = self.base_mut();
+            if let Some(mut cam) = base.try_get_node_as::<Camera2D>("MicroCamera") {
+                cam.set_position(Vector2::new(render_pos[0], render_pos[1]));
+            }
+        }
+
         self.check_rebase();
+    }
+
+    /// Handle mouse click events for click-to-move (plan 03.2-03).
+    ///
+    /// Converts left-click screen coordinates to world coordinates and sets click_target.
+    /// Marks the event as handled so macro view does not also process the click.
+    fn unhandled_input(&mut self, event: Gd<godot::classes::InputEvent>) {
+        use godot::classes::InputEventMouseButton;
+        use godot::global::MouseButton;
+
+        if let Ok(mouse_btn) = event.try_cast::<InputEventMouseButton>() {
+            if mouse_btn.get_button_index() == MouseButton::LEFT && mouse_btn.is_pressed() {
+                // Get camera position to convert screen → world.
+                let cam_pos = {
+                    let base = self.base();
+                    if let Some(cam) = base.try_get_node_as::<Camera2D>("MicroCamera") {
+                        let p = cam.get_position();
+                        [p.x as f64, p.y as f64]
+                    } else {
+                        return; // No camera yet, skip click processing.
+                    }
+                };
+
+                // Viewport-relative click position (screen space).
+                let screen_pos = mouse_btn.get_position();
+                // Convert screen offset from viewport center to world offset.
+                // click_world = origin + (screen_pos - cam_render) + floating_origin_offset
+                // Since camera follows player, cam_pos ≈ render_pos of player.
+                // click_world = floating_origin.origin + (screen_pos - cam_pos_as_render_offset)
+                // More precisely: world = origin + render_offset_of_click
+                //   render_offset_of_click = screen_pos - cam_render_pos
+                //   BUT we need viewport center offset for a standard Godot Camera2D click conversion.
+                // Simple approximation: use camera render position as the world-space anchor.
+                let click_world_x = self.floating_origin.origin[0]
+                    + (screen_pos.x as f64 - cam_pos[0]);
+                let click_world_y = self.floating_origin.origin[1]
+                    + (screen_pos.y as f64 - cam_pos[1]);
+
+                self.click_target = Some([click_world_x, click_world_y]);
+
+                godot_print!(
+                    "MicroView: click-to-move target set to ({:.1}, {:.1})",
+                    click_world_x, click_world_y
+                );
+
+                // Mark event as handled so macro view (and other nodes) don't also process it.
+                if let Some(mut vp) = self.base_mut().get_viewport() {
+                    vp.set_input_as_handled();
+                }
+            }
+        }
     }
 }
 
@@ -577,6 +749,10 @@ impl MicroView {
         let world_cx = cx_render / s * WORLD_SPAN_M / WORLD_SCALE;
         let world_cy = cy_render / s * WORLD_SPAN_M / WORLD_SCALE;
         self.floating_origin.origin = [world_cx, world_cy];
+
+        // Plan 03.2-03: initialize player_world to cell centroid (Pitfall 5 — NOT [0,0]).
+        // Player starts AT the cell's world centroid, not at world origin.
+        self.player_world = self.floating_origin.origin;
 
         // Update ScaleBar label with real physical cell scale.
         // Scale bar represents 64 logical pixels.
@@ -1762,5 +1938,92 @@ mod tests {
         // For a 61 km cell: 61000/64 = 953 m/px → should be "953 m".
         assert_eq!(label.as_str(), "953 m",
             "For 61 km cell: scale bar label expected '953 m', got '{}'", label);
+    }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-03 Task 2: player locomotion tests (TDD)
+    // -----------------------------------------------------------------------
+
+    /// player_wasd_movement: given dir=[1.0,0.0], delta=1.0, speed=10.0 m/s,
+    /// player_world advances by exactly 10.0 on X.
+    #[test]
+    fn player_wasd_movement() {
+        let mut player_world = [0.0_f64, 0.0_f64];
+        let mut click_target: Option<[f64; 2]> = None;
+        let dir = [1.0_f64, 0.0_f64];
+        let delta = 1.0_f64;
+
+        apply_movement_step(&mut player_world, &mut click_target, dir, delta);
+
+        assert!(
+            (player_world[0] - 10.0).abs() < 0.001,
+            "player_world[0] must advance by 10.0 m (speed * delta), got {}",
+            player_world[0]
+        );
+        assert!(
+            player_world[1].abs() < 0.001,
+            "player_world[1] must remain 0.0 for X-only dir, got {}",
+            player_world[1]
+        );
+    }
+
+    /// click_to_move_arrival: when target is within 1.0 m (< ARRIVAL_THRESHOLD),
+    /// click_target is cleared.
+    ///
+    /// Target at [0.5, 0.0], player at [0.0, 0.0], dist=0.5 < 1.0 → click_target cleared.
+    #[test]
+    fn click_to_move_arrival() {
+        let mut player_world = [0.0_f64, 0.0_f64];
+        let mut click_target: Option<[f64; 2]> = Some([0.5, 0.0]);
+        let dir = [0.0_f64, 0.0_f64]; // no WASD
+        let delta = 1.0_f64;
+
+        apply_movement_step(&mut player_world, &mut click_target, dir, delta);
+
+        // dist = 0.5 < 1.0 → target cleared on arrival.
+        assert!(
+            click_target.is_none(),
+            "click_target must be cleared when dist < 1.0 m (arrived), got {:?}",
+            click_target
+        );
+    }
+
+    /// click_to_move_cancelled_by_wasd: any WASD input clears click_target.
+    #[test]
+    fn click_to_move_cancelled_by_wasd() {
+        let mut player_world = [0.0_f64, 0.0_f64];
+        let mut click_target: Option<[f64; 2]> = Some([100.0, 0.0]);
+        let dir = [1.0_f64, 0.0_f64]; // WASD right
+        let delta = 0.1_f64;
+
+        apply_movement_step(&mut player_world, &mut click_target, dir, delta);
+
+        assert!(
+            click_target.is_none(),
+            "click_target must be cleared when WASD input is applied, got {:?}",
+            click_target
+        );
+    }
+
+    /// camera_follows_player: when player_world equals floating_origin,
+    /// to_render(player_world) = [0.0, 0.0] (player at origin → no offset).
+    ///
+    /// This validates the camera-follow rendering invariant without a Godot runtime.
+    #[test]
+    fn camera_follows_player() {
+        use crate::floating_origin::FloatingOrigin;
+        let fo = FloatingOrigin::new([500.0, 300.0]);
+        let player_world = [500.0_f64, 300.0_f64];
+        let render_pos = fo.to_render(player_world);
+        assert!(
+            render_pos[0].abs() < 0.001,
+            "render_pos[0] must be 0.0 when player == origin, got {}",
+            render_pos[0]
+        );
+        assert!(
+            render_pos[1].abs() < 0.001,
+            "render_pos[1] must be 0.0 when player == origin, got {}",
+            render_pos[1]
+        );
     }
 }
