@@ -27,7 +27,7 @@ use crate::import::heightmap::HeightmapGrid;
 use crate::spatial::rtree::WorldRTree;
 use crate::streaming::manifest::build_manifest;
 use crate::streaming::terrain_bake;
-use shared_types::wire_protocol::{HeightGrid, ManifestLod, RegionManifest, RegionManifestRequest};
+use shared_types::wire_protocol::{BurgPin, HeightGrid, ManifestLod, RegionManifest, RegionManifestRequest, StructurePin};
 
 /// Capacity of the streaming coordinator request channel.
 ///
@@ -39,6 +39,9 @@ pub const MANIFEST_CHANNEL_CAPACITY: usize = 64;
 ///
 /// T-03-06: cap prefetch_neighbors to prevent DoS via large neighbor lists.
 pub const MAX_PREFETCH_NEIGHBORS: usize = 8;
+
+/// Maximum structure pins per cell sent to the client (T-03.2-04 DoS mitigation).
+pub const MAX_STRUCTURES_PER_CELL: usize = 256;
 
 /// Advisory lock TTL in milliseconds (Redis NX PX fallback).
 ///
@@ -154,8 +157,11 @@ pub async fn run_streaming_coordinator(
         };
 
         // Build the manifest. Burg pins are empty in P3 (added in Wave 2 with full
-        // Azgaar burg pin export).
-        let manifest = build_manifest(cell_id, tick, height_grid, vec![]);
+        // Azgaar burg pin export). Convert burg_pins to structure_pins for MVP pipeline.
+        let manifest_burg_pins: Vec<BurgPin> = vec![];
+        let mut structure_pins = burg_pins_to_structure_pins(&manifest_burg_pins);
+        structure_pins.truncate(MAX_STRUCTURES_PER_CELL);
+        let manifest = build_manifest(cell_id, tick, height_grid, manifest_burg_pins, structure_pins);
 
         // For ManifestLod::Region, we override the lod field since build_manifest
         // defaults to Cell. In P3 both LODs return the same data; future waves differ.
@@ -176,6 +182,24 @@ pub async fn run_streaming_coordinator(
     }
 
     tracing::info!("StreamingCoordinator shut down");
+}
+
+/// Convert a BurgPin slice to StructurePin list (struct_type=0 = building box).
+///
+/// Used to supply structure pins from existing burg data. Each burg is represented
+/// as a building-box structure pin in the same coordinate space.
+/// Since burg_pins is currently always vec![] in P3, this is a no-op for MVP.
+/// Future waves populate real burg_pins and structures automatically.
+fn burg_pins_to_structure_pins(burg_pins: &[BurgPin]) -> Vec<StructurePin> {
+    burg_pins
+        .iter()
+        .map(|pin| StructurePin {
+            struct_id: pin.burg_id,
+            x_cell_rel: pin.x_cell_rel,
+            y_cell_rel: pin.y_cell_rel,
+            struct_type: 0,
+        })
+        .collect()
 }
 
 /// Extract the AABB for a cell from the R-Tree as [min_x, min_y, max_x, max_y].
@@ -218,6 +242,7 @@ fn get_cell_aabb(tree: &WorldRTree, cell_id: u32) -> Option<[f64; 4]> {
 mod tests {
     use super::*;
     use crate::spatial::rtree::{NormalizedCellSpatial, WorldRTree};
+    use shared_types::wire_protocol::{BurgPin, StructurePin};
     use shared_types::wire_protocol::ManifestLod;
     use std::time::Duration;
     use tokio::sync::mpsc;
@@ -317,6 +342,37 @@ mod tests {
         // The coordinator should still respond (request processed normally).
         let result = tokio::time::timeout(Duration::from_millis(200), resp_rx.recv()).await;
         assert!(result.is_ok(), "coordinator should respond even with truncated prefetch list");
+    }
+
+    /// Test max_structures_cap: truncating a Vec<StructurePin> to MAX_STRUCTURES_PER_CELL
+    /// leaves at most 256 items.
+    #[test]
+    fn max_structures_cap() {
+        let pins: Vec<StructurePin> = (0..300u32)
+            .map(|i| StructurePin { struct_id: i, x_cell_rel: 0.0, y_cell_rel: 0.0, struct_type: 0 })
+            .collect();
+        let mut capped = pins.clone();
+        capped.truncate(MAX_STRUCTURES_PER_CELL);
+        assert_eq!(capped.len(), MAX_STRUCTURES_PER_CELL);
+        assert_eq!(MAX_STRUCTURES_PER_CELL, 256);
+    }
+
+    /// Test coordinator_structure_pins_from_burgs: BurgPin list converts to StructurePin
+    /// with struct_type=0 preserving x_cell_rel/y_cell_rel.
+    #[test]
+    fn coordinator_structure_pins_from_burgs() {
+        let burgs = vec![
+            BurgPin { burg_id: 7, x_cell_rel: 0.2, y_cell_rel: 0.8, name_idx: 0 },
+            BurgPin { burg_id: 13, x_cell_rel: 0.5, y_cell_rel: 0.5, name_idx: 1 },
+        ];
+        let result = burg_pins_to_structure_pins(&burgs);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0].struct_id, 7);
+        assert!((result[0].x_cell_rel - 0.2).abs() < 1e-5);
+        assert!((result[0].y_cell_rel - 0.8).abs() < 1e-5);
+        assert_eq!(result[0].struct_type, 0);
+        assert_eq!(result[1].struct_id, 13);
+        assert_eq!(result[1].struct_type, 0);
     }
 
     /// Test: two concurrent requests for the same cell_id — the second is held until
