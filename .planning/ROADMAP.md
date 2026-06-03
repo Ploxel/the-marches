@@ -1,4 +1,4 @@
-﻿# Roadmap: The Marches
+# Roadmap: The Marches
 
 **Created:** 2026-05-27
 **Granularity:** coarse (research overrides toward 7 phases — see preamble)
@@ -206,14 +206,32 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   4. The player's created Dot appears in the micro-view at its cell position and can walk around with basic movement; zooming back out returns to the macro view cleanly with the dot still tracked.
   5. A unit walking N meters in-cell moves visually exactly N meters (floating-origin honored), consistent with the Phase 3 precision gate.
 
-**Plans:** TBD (run `/gsd-spec-phase 03.2` then `/gsd-discuss-phase 03.2` → `/gsd-plan-phase 03.2`)
+**Plans:** 4 plans (serialized waves — 02/03/04 all edit micro_view.rs, so no parallel waves)
+
+**Wave 1**
+
+- [ ] 03.2-01-PLAN.md — Polygon terrain mesh (Geometry2D::triangulate_polygon + fan fallback) + build_camera() gap fix + 2.5D relief height_color_with_water() + WORLD_SPAN_M + per-axis cell extent (cell_extent_x_m/y_m) + scale-bar wiring + MacroView polygon lookup
+
+**Wave 2** *(blocked on Wave 1)*
+
+- [ ] 03.2-02-PLAN.md — StructurePin wire extension (append-only) + server coordinator supply + MicroView placeholder shape rendering + per-axis pin placement (structure + burg pins)
+
+**Wave 3** *(blocked on Wave 2 — serialized: 02 & 03 both edit micro_view.rs)*
+
+- [ ] 03.2-03-PLAN.md — Player locomotion WASD + click-to-move + camera-follow + player_world field + MacroView keyboard_pan guard + P4 design anchor
+
+**Wave 4** *(blocked on Wave 3)*
+
+- [ ] 03.2-04-PLAN.md — River rendering within cell + last_manifest re-render on rebase + floating-origin rebase full invalidation + human-verify checkpoint
+
 **UI hint**: yes
 
 **Notes:**
 
   - **Giga-expansion** of the micro layer that Phase 3's plan 03-04 only stubbed (generic terrain MicroView). Origin: 2026-06-03 UAT — user wants each cell to be a true 1:1 recreation in micro. Backlog context: `.planning/todos/pending/micro-view-1to1-and-player-control.md`.
   - **SCOPE GUARD:** basic walkable presence + locomotion ONLY. Advanced movement, tactical combat, inventory, and the health system are **Phase 4**. Do not pull those forward into 03.2.
-  - Verify what 03-04's MicroView renders today before planning, to avoid redoing existing work.
+  - **P4 design anchor (determinism):** Player micro position is client-local-only in 03.2. Phase 4 MUST introduce `ClientAction::MicroMove { x_cell_rel: i32, y_cell_rel: i32 }` (fixed-point) when server-authoritative micro positions are required for tactical combat.
+  - **Key finding:** No server simulation changes required. The single server change is appending `structures: Vec<StructurePin>` to RegionManifest (append-only, safe). All geometry is client-side.
 
 ### Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)
 
@@ -320,6 +338,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 | 2. Network + Lockstep + Client Bootstrap | 4/4 | Complete    | 2026-05-29 |
 | 3. Open-World Streaming Infrastructure | 4/4 | Complete    | 2026-05-30 |
 | 3.1. Player-Dot Foundation | 6/6 | Complete   | 2026-06-02 |
+| 3.2. Micro-View Depth (1:1 Cell Fidelity) | 0/4 | Planned | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |
 | 6. Geopolitical Contracts + Async + Magic + DM | 0/TBD | Not started | - |
@@ -327,5 +346,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 
 ---
 *Created: 2026-05-27*
-*Updated: 2026-05-31 - Phase 3.1 planned (4 plans, 2 waves)*
+*Updated: 2026-06-03 - Phase 03.2 planned (4 plans, 3 waves)*
 *Coverage: 106/106 v1 requirements mapped to exactly one phase each.*
