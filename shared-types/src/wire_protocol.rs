@@ -181,6 +181,20 @@ pub struct HeightGrid {
     pub samples: Vec<f32>,
 }
 
+/// A structure/prop placeholder in a cell for micro view rendering (D-07, Phase 03.2).
+///
+/// Positions are relative to the cell polygon AABB ([0,1] space, same as BurgPin).
+/// struct_type dispatch: 0 = building box, 1 = resource diamond, 2 = well/circle.
+///
+/// APPEND-ONLY: never insert fields before existing ones.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StructurePin {
+    pub struct_id: u32,
+    pub x_cell_rel: f32,
+    pub y_cell_rel: f32,
+    pub struct_type: u8,
+}
+
 /// A burg (town/city) location pinned within a cell, for micro view spatial reference.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct BurgPin {
@@ -207,6 +221,10 @@ pub struct RegionManifest {
     pub burg_pins: Vec<BurgPin>,
     /// Server tick when this manifest was generated.
     pub server_tick: u32,
+    /// Structure/prop placeholder pins for micro view rendering (D-07, Phase 03.2).
+    ///
+    /// APPEND-ONLY: this field must remain the LAST field in RegionManifest.
+    pub structures: Vec<StructurePin>,
 }
 
 #[cfg(test)]
@@ -396,6 +414,7 @@ mod tests {
                 name_idx: 2,
             }],
             server_tick: 1234,
+            structures: vec![],
         };
         let bytes = postcard::to_allocvec(&manifest).expect("serialize RegionManifest");
         let decoded: RegionManifest =
@@ -514,6 +533,69 @@ mod tests {
                 assert_eq!(reason, "Name contains forbidden characters");
             }
             _ => panic!("expected CharacterCreationFailed"),
+        }
+    }
+
+    /// Test region_manifest_structures_roundtrip: RegionManifest with one StructurePin round-trips.
+    #[test]
+    fn region_manifest_structures_roundtrip() {
+        let samples: Vec<f32> = (0..4096).map(|i| (i % 100) as f32).collect();
+        let manifest = RegionManifest {
+            cell_id: 1,
+            lod: ManifestLod::Cell,
+            height_samples: HeightGrid { width: 64, height: 64, samples },
+            burg_pins: vec![],
+            server_tick: 1,
+            structures: vec![StructurePin {
+                struct_id: 1,
+                x_cell_rel: 0.5,
+                y_cell_rel: 0.3,
+                struct_type: 0,
+            }],
+        };
+        let bytes = postcard::to_allocvec(&manifest).expect("serialize");
+        let decoded: RegionManifest = postcard::from_bytes(&bytes).expect("deserialize");
+        assert_eq!(decoded.structures.len(), 1);
+        assert_eq!(decoded.structures[0].struct_id, 1);
+        assert!((decoded.structures[0].x_cell_rel - 0.5).abs() < 1e-5);
+        assert!((decoded.structures[0].y_cell_rel - 0.3).abs() < 1e-5);
+        assert_eq!(decoded.structures[0].struct_type, 0);
+    }
+
+    /// Test region_manifest_empty_structures_roundtrip: empty structures; burg_pins unaffected.
+    #[test]
+    fn region_manifest_empty_structures_roundtrip() {
+        let manifest = RegionManifest {
+            cell_id: 2,
+            lod: ManifestLod::Cell,
+            height_samples: HeightGrid { width: 1, height: 1, samples: vec![0.0] },
+            burg_pins: vec![BurgPin { burg_id: 3, x_cell_rel: 0.1, y_cell_rel: 0.2, name_idx: 0 }],
+            server_tick: 2,
+            structures: vec![],
+        };
+        let bytes = postcard::to_allocvec(&manifest).expect("serialize");
+        let decoded: RegionManifest = postcard::from_bytes(&bytes).expect("deserialize");
+        assert!(decoded.structures.is_empty());
+        assert_eq!(decoded.burg_pins.len(), 1);
+        assert_eq!(decoded.burg_pins[0].burg_id, 3);
+    }
+
+    /// Test struct_type_values: struct_type 0, 1, 2 each compile and round-trip.
+    #[test]
+    fn struct_type_values() {
+        for t in [0u8, 1u8, 2u8] {
+            let pin = StructurePin { struct_id: t as u32, x_cell_rel: 0.0, y_cell_rel: 0.0, struct_type: t };
+            let manifest = RegionManifest {
+                cell_id: 0,
+                lod: ManifestLod::Cell,
+                height_samples: HeightGrid { width: 1, height: 1, samples: vec![0.0] },
+                burg_pins: vec![],
+                server_tick: 0,
+                structures: vec![pin],
+            };
+            let bytes = postcard::to_allocvec(&manifest).expect("serialize");
+            let decoded: RegionManifest = postcard::from_bytes(&bytes).expect("deserialize");
+            assert_eq!(decoded.structures[0].struct_type, t);
         }
     }
 
