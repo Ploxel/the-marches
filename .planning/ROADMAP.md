@@ -237,6 +237,22 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
   - **P4 design anchor (determinism):** Player micro position is client-local-only in 03.2. Phase 4 MUST introduce `ClientAction::MicroMove { x_cell_rel: i32, y_cell_rel: i32 }` (fixed-point) when server-authoritative micro positions are required for tactical combat.
   - **Key finding:** No server simulation changes required. The single server change is appending `structures: Vec<StructurePin>` to RegionManifest (append-only, safe). All geometry is client-side.
 
+### Phase 03.3: Micro-View Art Direction — Pure 2D + Shadows (Carthage-inspired) (INSERTED)
+
+**Goal**: Redesign the micro-view RENDERING as a faithful **pure-2D** depiction of the focused cell with **shadow-based depth** — inspired by *Carthage: Bellum Punicum*. ABANDONS the 2.5D height-relief direction (supersedes 03.2 D-01): the cell is detailed flat-2D biome terrain art (reads as its real biome, not a flat fill) with drop shadows for depth, a chit / military-symbol aesthetic consistent with the macro pillar, and fog-of-war style shading. Does NOT touch character creation (03.1) or the 03.2 geometry/locomotion foundation — purely the visual render layer of the micro-view.
+**Mode:** mvp
+**Depends on**: Phase 03.2 (exact-cell geometry, camera, locomotion, RegionManifest path all stay)
+**Requirements**: TBD — derived during discuss/spec (micro 2D art, shadows, fog-of-war, biome terrain art).
+**Canonical refs**: `.planning/phases/03.2-.../03.2-NOTE-server-blocker-and-2d-pivot.md` (pivot rationale + Carthage cues), `03.2-GAP-uat.md`.
+
+**Plans:** TBD (run `/gsd-discuss-phase 03.3` → plan)
+**UI hint**: yes
+
+**Notes:**
+
+  - Visual pivot decided 2026-06-04: pure 2D + shadows, Carthage: Bellum Punicum-inspired. Replaces 03.2-05's procedural 2.5D relief approach. Character creation now works (release server); the micro-view currently shows no usable terrain — this phase defines + builds the real visual.
+  - SCOPE GUARD: render/art layer only. No physics/combat/inventory/health (P4). Keep 03.2 geometry + locomotion intact.
+
 ### Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)
 
 **Goal**: Deliver the headline differentiator — a macro army-as-Legion-token that desfragments into per-soldier entities on a 500v500 tactical sub-map at fluid framerate, with tick-based initiative, blind tactical resource allocation, and competent auto-micro AI so the player commands at squad/army level. **This phase also delivers the fuller character-systems layer that combat depends on: advanced character movement, the inventory system, and the character health system** — not combat alone.
