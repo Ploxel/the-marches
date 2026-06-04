@@ -222,7 +222,11 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 **Wave 4** *(blocked on Wave 3)*
 
-- [ ] 03.2-04-PLAN.md — River rendering within cell + last_manifest re-render on rebase + floating-origin rebase full invalidation + human-verify checkpoint
+- [~] 03.2-04-PLAN.md — River rendering within cell + last_manifest re-render on rebase + floating-origin rebase full invalidation + human-verify checkpoint *(code complete + merged; human-verify FAILED — micro reads empty, see 03.2-GAP-uat.md)*
+
+**Wave 5** *(gap closure — UAT: micro reads empty)*
+
+- [ ] 03.2-05-PLAN.md — Visual richness: client-local relief (no server dependency) + per-biome ground texture + deterministic vegetation/prop scatter placeholders (closes "relief not showing / no texture to scroll / no props"; see `03.2-GAP-uat.md`)
 
 **UI hint**: yes
 
