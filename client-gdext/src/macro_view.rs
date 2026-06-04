@@ -1305,6 +1305,13 @@ impl MacroView {
             // nested Array types in #[func] signatures.
             mv.bind_mut().set_river_segments(micro_river_segments.clone());
 
+            // Plan 03.2-05 (R3-A): wire the real CellInfoExport.height into MicroView so the
+            // procedural HeightGrid is seeded from the actual cell elevation, not the default 50.
+            // Must fire BEFORE the first process() frame so check_build_biome_surface sees it.
+            if let Some(info) = self.cellinfo_lookup.get(&cell_id) {
+                mv.bind_mut().set_macro_height(info.height);
+            }
+
             // Wire the micro_exit signal → our on_micro_exit handler so Escape / [ Map ]
             // returns to macro (D-04). The signal is defined on MicroView.
             let callable = self.base().callable("on_micro_exit");

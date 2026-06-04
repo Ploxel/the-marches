@@ -282,6 +282,132 @@ pub fn compute_structure_shape(struct_type: u8, cx: f32, cy: f32) -> Vec<[f32; 2
     }
 }
 
+// ---------------------------------------------------------------------------
+// Deterministic procedural generation (plan 03.2-05, R3-A, R3-B, R3-C)
+// ---------------------------------------------------------------------------
+
+/// Wang hash — deterministic integer hash with no external dependencies.
+///
+/// Used exclusively for all procedural seeding: relief grid, prop scatter.
+/// MUST NOT be replaced with rand::thread_rng() or any non-deterministic source.
+#[inline]
+pub fn wang_hash(mut x: u32) -> u32 {
+    x = (x ^ 61) ^ (x >> 16);
+    x = x.wrapping_add(x << 3);
+    x ^= x >> 4;
+    x = x.wrapping_mul(0x27d4eb2d);
+    x ^= x >> 15;
+    x
+}
+
+/// Generate a deterministic procedural HeightGrid seeded by cell_id.
+///
+/// Uses a hand-rolled value-noise (wang_hash) seeded exclusively from cell_id.
+/// The macro height value (0..100) biases the output range.
+/// Biome modulates the noise amplitude and base level:
+///   - Ocean/Marine (biome 0): base=0.05, amplitude=0.10 → samples in ~[0,15]*scale
+///   - Glacier (biome 11):     base=0.80, amplitude=0.15 → samples in ~[65,95]*scale
+///   - Other biomes:           base = (macro_height/100.0).clamp(0.2, 0.85), amplitude=0.25
+///
+/// Output: HeightGrid with width=grid_size, height=grid_size, samples in [0.0, 100.0]
+/// (Azgaar scale — same as server samples; height_color_with_water handles this range).
+///
+/// DETERMINISM: seeded only from cell_id. No rand::thread_rng(). No system time.
+pub fn generate_procedural_height_grid(
+    cell_id: u32,
+    macro_height: u8,
+    biome_id: u8,
+    grid_size: u16,
+) -> HeightGrid {
+    let (base, amplitude) = match biome_id {
+        0  => (0.05_f32, 0.10_f32),  // Ocean/Marine: water range
+        11 => (0.80_f32, 0.15_f32),  // Glacier: high elevation
+        _  => {
+            let b = (macro_height as f32 / 100.0).clamp(0.2, 0.85);
+            (b, 0.25_f32)
+        }
+    };
+
+    let n = grid_size as usize;
+    let mut samples = Vec::with_capacity(n * n);
+    for row in 0..n {
+        for col in 0..n {
+            let seed = cell_id
+                ^ (row as u32).wrapping_mul(2654435761)
+                ^ (col as u32).wrapping_mul(1013904223);
+            let hashed = wang_hash(seed);
+            let noise01 = (hashed & 0xFFFF) as f32 / 65535.0;
+            let raw = base + (noise01 - 0.5) * amplitude;
+            let sample_azgaar = raw.clamp(0.0, 1.0) * 100.0;
+            samples.push(sample_azgaar);
+        }
+    }
+
+    HeightGrid { width: grid_size, height: grid_size, samples }
+}
+
+/// Compute scatter positions and sizes for vegetation/prop placeholders (pure Rust).
+///
+/// Returns a Vec of (x_rel, y_rel, prop_type, scale) where x_rel/y_rel are in [0,1]
+/// relative to the cell polygon AABB, prop_type is 0=tree, 1=rock, 2=shrub,
+/// and scale is in [0.5, 1.5].
+///
+/// Ocean biome (biome_id=0) always returns empty (no props on water).
+/// Density and prop_type distribution are modulated by biome_id.
+/// All positions seeded deterministically from cell_id + index. No thread_rng.
+pub fn compute_prop_scatter(
+    cell_id: u32,
+    biome_id: u8,
+    count: usize,
+) -> Vec<(f32, f32, u8, f32)> {
+    // Ocean: no props on water.
+    if biome_id == 0 {
+        return Vec::new();
+    }
+
+    let mut result = Vec::with_capacity(count);
+    for i in 0..count {
+        let pos_seed   = wang_hash(cell_id ^ (i as u32).wrapping_mul(0x9E3779B9));
+        let type_seed  = wang_hash(pos_seed ^ 0xCAFEBABE);
+        let scale_seed = wang_hash(type_seed ^ 0xF00DCAFE);
+
+        let x_rel = (pos_seed & 0xFFFF) as f32 / 65535.0;
+        let y_rel = ((pos_seed >> 16) & 0xFFFF) as f32 / 65535.0;
+        let type_raw = (type_seed & 0xFF) as u8;
+        let scale = 0.5 + (scale_seed & 0xFF) as f32 / 255.0;
+
+        // Biome dispatch for prop_type.
+        let prop_type: u8 = match biome_id {
+            0  => unreachable!(), // handled above
+            1  => if type_raw < 179 { 1 } else { 2 }, // Hot Desert: 70% rock, 30% shrub
+            2  => if type_raw < 205 { 1 } else { 2 }, // Cold Desert: 80% rock, 20% shrub
+            3  => if type_raw < 102 { 0 } else if type_raw < 179 { 1 } else { 2 }, // Savanna: 40/30/30
+            4  => if type_raw < 77  { 0 } else if type_raw < 128 { 1 } else { 2 }, // Grassland: 30/20/50
+            5  => if type_raw < 179 { 0 } else if type_raw < 205 { 1 } else { 2 }, // Trop. Seasonal: 70/10/20
+            6  => if type_raw < 179 { 0 } else if type_raw < 205 { 1 } else { 2 }, // Temp. Deciduous: 70/10/20
+            7  => if type_raw < 191 { 0 } else if type_raw < 204 { 1 } else { 2 }, // Trop. Rainforest: 75/5/20
+            8  => if type_raw < 179 { 0 } else if type_raw < 205 { 1 } else { 2 }, // Temp. Rainforest: 70/10/20
+            9  => if type_raw < 166 { 0 } else if type_raw < 230 { 1 } else { 2 }, // Taiga: 65/25/10
+            10 => if type_raw < 51  { 0 } else if type_raw < 179 { 1 } else { 2 }, // Tundra: 20/50/30
+            11 => if type_raw < 13  { 0 } else if type_raw < 243 { 1 } else { 2 }, // Glacier: 5/90/5
+            12 => if type_raw < 128 { 0 } else if type_raw < 141 { 1 } else { 2 }, // Wetland: 50/5/45
+            _  => (type_raw % 3),  // unknown: evenly distributed
+        };
+
+        result.push((x_rel, y_rel, prop_type, scale));
+    }
+    result
+}
+
+/// Parameters of the last procedural HeightGrid build — stored for debug and manifest upgrade logging.
+#[derive(Debug, Clone)]
+pub struct ProceduralReliefParams {
+    pub cell_id: u32,
+    pub macro_height: u8,
+    pub biome_id: u8,
+    pub grid_size: u16,
+}
+
 /// Fan-triangulate a polygon (fallback for Geometry2D::triangulate_polygon failures).
 ///
 /// For a polygon with n ≥ 3 vertices, produces (n-2) triangles via fan triangulation
@@ -525,6 +651,22 @@ pub struct MicroView {
     /// Set by set_river_segments() called from MacroView.enter_micro_view().
     /// Rebuilt on floating-origin rebase via build_river_lines().
     river_segments: Vec<Vec<[f32; 2]>>,
+
+    // -------------------------------------------------------------------------
+    // Plan 03.2-05: procedural relief + ground texture + prop scatter (R3-A/B/C)
+    // -------------------------------------------------------------------------
+
+    /// Single macro height value for the cell [0..100] from CellInfoExport.height.
+    ///
+    /// Set by set_macro_height() called from MacroView.enter_micro_view() via bind_mut().
+    /// Defaults to 50 (mid-range fallback) if not set before first frame.
+    cellinfo_macro_height: u8,
+
+    /// Parameters of the last procedural HeightGrid build.
+    ///
+    /// None until check_build_biome_surface() builds the procedural terrain.
+    /// When Some, check_pending_manifest() logs "replacing procedural relief with server manifest".
+    procedural_relief: Option<ProceduralReliefParams>,
 }
 
 #[godot_api]
@@ -554,6 +696,9 @@ impl INode2D for MicroView {
             // Plan 03.2-04: river rendering + last_manifest (W-5).
             last_manifest: None,
             river_segments: Vec::new(),
+            // Plan 03.2-05: procedural relief fields.
+            cellinfo_macro_height: 50,
+            procedural_relief: None,
         }
     }
 
@@ -873,6 +1018,17 @@ impl MicroView {
             self.river_segments.len()
         );
     }
+
+    /// Set the macro-level cell height from CellInfoExport.height (plan 03.2-05, R3-A).
+    ///
+    /// Called by MacroView.enter_micro_view() via bind_mut() BEFORE the first process() frame.
+    /// This ensures check_build_biome_surface() seeds the procedural HeightGrid from the
+    /// real cell elevation rather than the default fallback of 50.
+    ///
+    /// Plain Rust method (not #[func]) — avoids gdext export complexity for u8 setters.
+    pub fn set_macro_height(&mut self, height: u8) {
+        self.cellinfo_macro_height = height;
+    }
 }
 
 impl MicroView {
@@ -880,11 +1036,16 @@ impl MicroView {
     // GAP-CLOSURE: biome MVP surface (client-local, no server round-trip)
     // -----------------------------------------------------------------------
 
-    /// Build the biome-colored MVP surface on the first frame after set_cell_info() is called.
+    /// Build the biome MVP surface on the first frame after set_cell_info() is called.
     ///
-    /// Uses a full-viewport ColorRect tinted with the macro biome palette color so the
-    /// view is visually consistent with the macro cell mesh (UI-SPEC §Design Decisions:
-    /// "use the SAME biome color palette as the macro cell mesh for consistency").
+    /// When polygon geometry is available (cell_polygon_raw non-empty):
+    ///   1. Generate a deterministic procedural HeightGrid (R3-A).
+    ///   2. Build the polygon terrain mesh via the existing build_polygon_terrain_mesh path.
+    ///   3. Add a ground texture overlay (GroundTexture MeshInstance2D) over the cell polygon (R3-B).
+    ///   4. Scatter props inside the cell (R3-C).
+    ///   5. Keep a biome ColorRect at z=-1 as fallback background.
+    ///
+    /// When polygon geometry is NOT available yet: fall back to the flat ColorRect path.
     ///
     /// This is called every frame from process() but exits early once built.
     fn check_build_biome_surface(&mut self) {
@@ -904,23 +1065,65 @@ impl MicroView {
 
         let biome_col = biome_color_for_id(self.biome_id);
 
-        // A large ColorRect centered on the floating origin covers the cell area.
-        // At 1:1 scale CELL_SIZE_M is ~61 km; the rect is double that so it fills
-        // the view even when the camera is near an edge.
+        // Always build the biome ColorRect at z=-1 as the background fill.
         let half = CELL_SIZE_M as f32;
         let mut rect = ColorRect::new_alloc();
         rect.set_name("BiomeSurface");
         rect.set_color(biome_col);
-        // Position at (-half, -half) relative to MicroView origin so it fills the view.
         rect.set_position(Vector2::new(-half, -half));
         rect.set_size(Vector2::new(half * 2.0, half * 2.0));
-        // Insert below other children so terrain mesh / burg pins render on top.
         self.base_mut().add_child(&rect);
-        // Move to back so TerrainMesh / BurgPins appear in front.
         if let Some(mut r) = self.base_mut().try_get_node_as::<ColorRect>("BiomeSurface") {
-            r.move_to_front(); // call order: first add, then push back via z_index
-            // Use a lower z-index so terrain mesh layers above.
             r.set_z_index(-1);
+        }
+
+        // Procedural terrain path: only when polygon geometry is available and no manifest yet.
+        if !self.cell_polygon_raw.is_empty() && self.pending_manifest.is_none() && self.procedural_relief.is_none() {
+            let cell_id_u32 = self.cell_id.unwrap_or(0);
+            let macro_height = self.cellinfo_macro_height;
+            let biome_id = self.biome_id;
+
+            // R3-A: Generate deterministic procedural HeightGrid and build terrain mesh.
+            let grid_size: u16 = 16;
+            let procedural_grid = generate_procedural_height_grid(cell_id_u32, macro_height, biome_id, grid_size);
+
+            // Count distinct heights for log probe.
+            let distinct_count = {
+                use std::collections::BTreeSet;
+                let set: BTreeSet<u32> = procedural_grid.samples.iter()
+                    .map(|&s| (s * 100.0) as u32)
+                    .collect();
+                set.len()
+            };
+
+            // Compute base and amplitude for log output (matches generate_procedural_height_grid logic).
+            let (base, amplitude) = match biome_id {
+                0  => (0.05_f32, 0.10_f32),
+                11 => (0.80_f32, 0.15_f32),
+                _  => ((macro_height as f32 / 100.0).clamp(0.2, 0.85), 0.25_f32),
+            };
+
+            // Build the polygon terrain mesh via the existing code path.
+            self.build_polygon_terrain_mesh(&procedural_grid);
+
+            // Store params for manifest upgrade log.
+            self.procedural_relief = Some(ProceduralReliefParams {
+                cell_id: cell_id_u32,
+                macro_height,
+                biome_id,
+                grid_size,
+            });
+
+            godot_print!(
+                "MicroView: procedural relief built — {} distinct heights, base={:.2}, amp={:.2}",
+                distinct_count, base, amplitude
+            );
+
+            // R3-B: Ground texture overlay — noise-stipple mesh over the cell polygon.
+            self.build_ground_texture(biome_col, cell_id_u32, biome_id);
+
+            // R3-C: Scatter vegetation/prop placeholders.
+            self.build_procedural_props();
         }
 
         self.biome_surface_built = true;
@@ -928,6 +1131,225 @@ impl MicroView {
             "MicroView: biome MVP surface built — cell={:?} biome={} ({}) color=({:.2},{:.2},{:.2})",
             self.cell_id, self.biome_id, biome_name(self.biome_id),
             biome_col.r, biome_col.g, biome_col.b
+        );
+    }
+
+    /// Build the ground texture overlay (R3-B): a noise-stipple MeshInstance2D over the cell polygon.
+    ///
+    /// Triangulates the cell polygon and modulates each triangle's vertex color with a small
+    /// ±0.05 variation seeded from cell_id (second wang_hash pass, salt=0xDEADBEEF).
+    /// The texture layer uses the biome base color and renders above the terrain mesh.
+    fn build_ground_texture(&mut self, biome_col: Color, cell_id: u32, biome_id: u8) {
+        if self.cell_polygon_raw.len() < 3 {
+            return;
+        }
+
+        // Remove stale GroundTexture.
+        {
+            let has_old = self.base().try_get_node_as::<MeshInstance2D>("GroundTexture").is_some();
+            if has_old {
+                if let Some(mut old) = self.base_mut().try_get_node_as::<MeshInstance2D>("GroundTexture") {
+                    old.queue_free();
+                }
+            }
+        }
+
+        // Convert raw polygon to render space.
+        let y_flip_base = self.bbox_min_y + self.bbox_span_max;
+        let render_verts: Vec<[f32; 2]> = self.cell_polygon_raw.iter().map(|&[x, y]| {
+            [
+                (x - self.bbox_min_x) * self.scale_uniform,
+                (y_flip_base - y) * self.scale_uniform,
+            ]
+        }).collect();
+
+        // Triangulate the polygon (same approach as build_polygon_terrain_mesh).
+        let packed: PackedVector2Array = render_verts.iter().map(|&[x, y]| Vector2::new(x, y)).collect();
+        let tri_indices = godot::classes::Geometry2D::singleton().triangulate_polygon(&packed);
+
+        let triangulated_verts: Vec<[f32; 2]> = if tri_indices.is_empty() {
+            fan_triangulate(&render_verts)
+        } else {
+            tri_indices.as_slice().iter().map(|&i| render_verts[i as usize]).collect()
+        };
+
+        if triangulated_verts.is_empty() {
+            return;
+        }
+
+        // Build per-vertex colors: biome base + small wang_hash stipple variation per triangle.
+        let mut colors: Vec<Color> = Vec::with_capacity(triangulated_verts.len());
+        let num_tris = triangulated_verts.len() / 3;
+        for tri_idx in 0..num_tris {
+            // One wang_hash per triangle for the stipple variation.
+            let tri_seed = wang_hash(cell_id ^ (tri_idx as u32).wrapping_mul(0xDEADBEEF));
+            // Map to [-0.05, +0.05] variation.
+            let variation = ((tri_seed & 0xFF) as f32 / 255.0 - 0.5) * 0.10;
+            let r = (biome_col.r + variation).clamp(0.0, 1.0);
+            let g = (biome_col.g + variation).clamp(0.0, 1.0);
+            let b = (biome_col.b + variation).clamp(0.0, 1.0);
+            let tri_col = Color::from_rgba(r, g, b, 0.6); // semi-transparent to show terrain below
+            // All 3 vertices of this triangle get the same color.
+            colors.push(tri_col);
+            colors.push(tri_col);
+            colors.push(tri_col);
+        }
+
+        let mut surface_arrays = VarArray::new();
+        surface_arrays.resize(13, &Variant::nil());
+
+        let verts_packed: PackedVector2Array = triangulated_verts.iter()
+            .map(|&[x, y]| Vector2::new(x, y))
+            .collect();
+        surface_arrays.set(0, &verts_packed.to_variant());
+
+        let colors_packed: PackedColorArray = colors.iter().cloned().collect();
+        surface_arrays.set(3, &colors_packed.to_variant());
+
+        let mut array_mesh = ArrayMesh::new_gd();
+        array_mesh.add_surface_from_arrays(
+            godot::classes::mesh::PrimitiveType::TRIANGLES,
+            &surface_arrays,
+        );
+
+        let mut mesh_node = MeshInstance2D::new_alloc();
+        mesh_node.set_mesh(&array_mesh);
+        mesh_node.set_name("GroundTexture");
+        mesh_node.set_z_index(0); // above terrain (z=-1 default), below props (z=1)
+        self.base_mut().add_child(&mesh_node);
+
+        godot_print!(
+            "MicroView: ground texture applied — biome={} ({}) stipple variant",
+            biome_id, biome_name(biome_id)
+        );
+    }
+
+    /// Scatter vegetation/prop placeholder shapes inside the cell (R3-C).
+    ///
+    /// Uses compute_prop_scatter() with biome density table, renders each prop as a
+    /// colored MeshInstance2D shape. Positions are deterministic from cell_id.
+    fn build_procedural_props(&mut self) {
+        // Remove any existing props group (two-pass pattern).
+        {
+            let to_free: Vec<Gd<godot::classes::Node>> = {
+                let base = self.base();
+                let count = base.get_child_count();
+                (0..count).filter_map(|i| {
+                    let child = base.get_child(i)?;
+                    let name: String = child.get_name().to_string();
+                    if name == "MicroPropsGroup" { Some(child) } else { None }
+                }).collect()
+            };
+            for mut node in to_free {
+                node.queue_free();
+            }
+        }
+
+        let cell_id = match self.cell_id {
+            Some(id) => id,
+            None => return,
+        };
+        let biome_id = self.biome_id;
+
+        // Biome density table (prop count per cell).
+        let density_count: usize = match biome_id {
+            0              => 0,   // Ocean
+            1 | 2          => 8,   // Desert biomes
+            3 | 4          => 15,  // Grassland/Savanna
+            5 | 6 | 7 | 8 | 9 => 25, // Forest biomes
+            10 | 11        => 10,  // Tundra/Glacier
+            12             => 20,  // Wetland
+            _              => 12,  // unknown
+        };
+
+        if density_count == 0 {
+            return;
+        }
+
+        let scatter = compute_prop_scatter(cell_id, biome_id, density_count);
+        let [ox, oy] = self.floating_origin.origin;
+        let biome_col = biome_color_for_id(biome_id);
+
+        let mut group = Node2D::new_alloc();
+        group.set_name("MicroPropsGroup");
+
+        let mut count_rendered: usize = 0;
+        for (x_rel, y_rel, prop_type, scale) in &scatter {
+            let world_x = *x_rel as f64 * self.cell_extent_x_m;
+            let world_y = *y_rel as f64 * self.cell_extent_y_m;
+            let rx = (world_x - ox) as f32;
+            let ry = (world_y - oy) as f32;
+
+            let (shape_verts, color): (Vec<[f32; 2]>, Color) = match prop_type {
+                0 => {
+                    // Tree: 8-gon fan with scaled radius.
+                    let r = (BURG_PIN_HALF_M * *scale as f64 * 2.0) as f32;
+                    let mut verts = Vec::with_capacity(PLAYER_SIDES as usize * 3);
+                    for i in 0..PLAYER_SIDES {
+                        let a0 = i as f32 * std::f32::consts::TAU / PLAYER_SIDES as f32;
+                        let a1 = (i + 1) as f32 * std::f32::consts::TAU / PLAYER_SIDES as f32;
+                        verts.push([rx, ry]);
+                        verts.push([rx + a0.cos() * r, ry + a0.sin() * r]);
+                        verts.push([rx + a1.cos() * r, ry + a1.sin() * r]);
+                    }
+                    // Biome-tinted green.
+                    let tree_col = Color::from_rgb(
+                        biome_col.r * 0.5,
+                        (biome_col.g * 0.5 + 0.4).min(1.0),
+                        biome_col.b * 0.3,
+                    );
+                    (verts, tree_col)
+                }
+                1 => {
+                    // Rock: box shape via compute_structure_shape(0).
+                    let verts = compute_structure_shape(0, rx, ry);
+                    (verts, Color::from_rgb(0.55, 0.52, 0.48))
+                }
+                2 => {
+                    // Shrub: diamond shape via compute_structure_shape(1).
+                    let verts = compute_structure_shape(1, rx, ry);
+                    let shrub_col = Color::from_rgb(
+                        biome_col.r * 0.4,
+                        (biome_col.g * 0.6 + 0.2).min(1.0),
+                        biome_col.b * 0.3,
+                    );
+                    (verts, shrub_col)
+                }
+                _ => continue, // unknown prop type: skip
+            };
+
+            if shape_verts.is_empty() {
+                continue;
+            }
+
+            let vert_count = shape_verts.len();
+            let colors: Vec<Color> = vec![color; vert_count];
+
+            let mut surface = VarArray::new();
+            surface.resize(13, &Variant::nil());
+            let vp: PackedVector2Array = shape_verts.iter().map(|&[x, y]| Vector2::new(x, y)).collect();
+            surface.set(0, &vp.to_variant());
+            let cp: PackedColorArray = colors.iter().cloned().collect();
+            surface.set(3, &cp.to_variant());
+
+            let mut mesh = ArrayMesh::new_gd();
+            mesh.add_surface_from_arrays(
+                godot::classes::mesh::PrimitiveType::TRIANGLES,
+                &surface,
+            );
+
+            let mut mi = MeshInstance2D::new_alloc();
+            mi.set_mesh(&mesh);
+            group.add_child(&mi);
+            count_rendered += 1;
+        }
+
+        group.set_z_index(1); // above terrain and ground texture
+        self.base_mut().add_child(&group);
+
+        godot_print!(
+            "MicroView: props scattered — {} props for biome {} ({})",
+            count_rendered, biome_id, biome_name(biome_id)
         );
     }
 
@@ -948,11 +1370,23 @@ impl MicroView {
     /// Consume a pending manifest and build the terrain mesh + burg pins.
     ///
     /// Called each frame from process().  Only acts when pending_manifest is Some.
-    /// When this runs, it replaces the biome MVP ColorRect with a heightmap-based mesh.
+    /// When this runs, it replaces the procedural terrain (if any) with authoritative
+    /// server heightmap data. The GroundTexture overlay is also removed (server terrain
+    /// supersedes both the procedural mesh and the stipple texture).
     fn check_pending_manifest(&mut self) {
         if self.pending_manifest.is_none() {
             return;
         }
+
+        // Log if replacing procedural relief (R3-A upgrade path).
+        if self.procedural_relief.is_some() {
+            let cell_id = self.cell_id.unwrap_or(0);
+            godot_print!(
+                "MicroView: server manifest received — replacing procedural relief with heightmap data (cell={})",
+                cell_id
+            );
+        }
+
         // Remove the biome MVP ColorRect — the heightmap mesh supersedes it.
         {
             let base = self.base();
@@ -963,6 +1397,17 @@ impl MicroView {
                 }
             }
         }
+
+        // Remove the GroundTexture overlay — server terrain supersedes procedural stipple.
+        {
+            let has_gt = self.base().try_get_node_as::<MeshInstance2D>("GroundTexture").is_some();
+            if has_gt {
+                if let Some(mut old) = self.base_mut().try_get_node_as::<MeshInstance2D>("GroundTexture") {
+                    old.queue_free();
+                }
+            }
+        }
+
         // W-5 fix: store a clone in last_manifest BEFORE consuming pending_manifest.
         // This ensures last_manifest is Some after check_pending_manifest returns,
         // so check_rebase can re-call place_structure_pins / place_burg_pins on rebase.
@@ -1242,6 +1687,35 @@ impl MicroView {
             // Trigger terrain rebuild with the new origin on next frame.
             self.terrain_built = false;
 
+            // Plan 03.2-05: when no server manifest has been applied yet, reset the
+            // procedural terrain so check_build_biome_surface re-builds it with the new
+            // floating origin on the next frame (R3-A rebase fix).
+            if !self.terrain_built {
+                // terrain_built was already set false above; this guards the procedural path.
+                // If a server manifest had been applied, terrain_built would remain true
+                // after manifest build — but we just set it false, so check is redundant here.
+                // The real guard: only reset biome_surface_built when last_manifest is None
+                // (no authoritative terrain has been applied).
+                if self.last_manifest.is_none() {
+                    self.biome_surface_built = false;
+                    self.procedural_relief = None; // allow re-build on next frame
+
+                    // Remove GroundTexture so it is rebuilt with the new render offsets.
+                    let to_free: Vec<Gd<godot::classes::Node>> = {
+                        let base = self.base();
+                        let count = base.get_child_count();
+                        (0..count).filter_map(|i| {
+                            let child = base.get_child(i)?;
+                            let name: String = child.get_name().to_string();
+                            if name == "GroundTexture" { Some(child) } else { None }
+                        }).collect()
+                    };
+                    for mut node in to_free {
+                        node.queue_free();
+                    }
+                }
+            }
+
             // Rebuild river lines with new render offsets.
             self.remove_river_lines();
             self.build_river_lines();
@@ -1260,6 +1734,12 @@ impl MicroView {
             if let Some(manifest) = self.last_manifest.clone() {
                 self.place_structure_pins(&manifest.structures);
                 self.place_burg_pins(&manifest.burg_pins);
+            }
+
+            // Plan 03.2-05: rebuild props on rebase (props are render-space geometry).
+            // Only rebuild if procedural path is active (no server manifest).
+            if self.last_manifest.is_none() && !self.cell_polygon_raw.is_empty() {
+                self.build_procedural_props();
             }
 
             godot_print!(
