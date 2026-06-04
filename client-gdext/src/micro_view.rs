@@ -2305,4 +2305,168 @@ mod tests {
             "last_manifest cell_id must match original manifest");
         assert_eq!(consumed.cell_id, 99, "consumed manifest cell_id must match original");
     }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-05 Task 1: generate_procedural_height_grid tests (TDD RED)
+    // -----------------------------------------------------------------------
+
+    /// Basic shape: generate_procedural_height_grid returns correct dimensions.
+    #[test]
+    fn procedural_height_grid_dimensions() {
+        let grid = generate_procedural_height_grid(42, 60, 9, 4);
+        assert_eq!(grid.width, 4, "width must equal grid_size=4");
+        assert_eq!(grid.height, 4, "height must equal grid_size=4");
+        assert_eq!(grid.samples.len(), 16, "samples.len() must be width*height=16");
+    }
+
+    /// All samples must be in [0.0, 100.0] Azgaar scale.
+    #[test]
+    fn procedural_height_grid_range() {
+        let grid = generate_procedural_height_grid(42, 60, 9, 4);
+        for &s in &grid.samples {
+            assert!(s >= 0.0 && s <= 100.0,
+                "sample {} out of [0.0, 100.0] Azgaar range", s);
+        }
+    }
+
+    /// Samples must NOT all be identical (relief must exist).
+    #[test]
+    fn procedural_height_grid_has_variation() {
+        let grid = generate_procedural_height_grid(42, 60, 9, 4);
+        let first = grid.samples[0];
+        let has_variation = grid.samples.iter().any(|&s| (s - first).abs() > 0.01);
+        assert!(has_variation, "procedural grid must have at least 2 distinct values, not all {:.2}", first);
+    }
+
+    /// Same inputs always produce the same grid (determinism).
+    #[test]
+    fn procedural_height_grid_deterministic() {
+        let grid_a = generate_procedural_height_grid(42, 60, 9, 4);
+        let grid_b = generate_procedural_height_grid(42, 60, 9, 4);
+        assert_eq!(grid_a.samples, grid_b.samples,
+            "same inputs must produce identical samples (determinism)");
+    }
+
+    /// Different cell_ids must produce different grids.
+    #[test]
+    fn procedural_height_grid_cell_seed_variation() {
+        let grid_a = generate_procedural_height_grid(1, 60, 9, 4);
+        let grid_b = generate_procedural_height_grid(2, 60, 9, 4);
+        assert_ne!(grid_a.samples, grid_b.samples,
+            "different cell_ids must produce different samples");
+    }
+
+    /// Ocean biome (biome_id=0) → all samples ≤ 20.0 (water threshold * 100).
+    #[test]
+    fn procedural_height_grid_ocean_biome() {
+        let grid = generate_procedural_height_grid(42, 60, 0, 8);
+        for &s in &grid.samples {
+            assert!(s <= 20.0,
+                "Ocean biome sample {} must be <= 20.0", s);
+        }
+    }
+
+    /// Glacier biome (biome_id=11) → all samples ≥ 70.0.
+    #[test]
+    fn procedural_height_grid_glacier_biome() {
+        let grid = generate_procedural_height_grid(42, 60, 11, 8);
+        for &s in &grid.samples {
+            assert!(s >= 70.0,
+                "Glacier biome sample {} must be >= 70.0", s);
+        }
+    }
+
+    /// macro_height=10 produces lower mean than macro_height=80 (same cell_id, same biome).
+    #[test]
+    fn procedural_height_grid_macro_height_modulates_mean() {
+        let grid_low = generate_procedural_height_grid(42, 10, 5, 8);
+        let grid_high = generate_procedural_height_grid(42, 80, 5, 8);
+        let mean_low: f32 = grid_low.samples.iter().sum::<f32>() / grid_low.samples.len() as f32;
+        let mean_high: f32 = grid_high.samples.iter().sum::<f32>() / grid_high.samples.len() as f32;
+        assert!(mean_low < mean_high,
+            "macro_height=10 mean={:.2} must be lower than macro_height=80 mean={:.2}",
+            mean_low, mean_high);
+    }
+
+    // -----------------------------------------------------------------------
+    // Plan 03.2-05 Task 2: compute_prop_scatter tests (TDD RED)
+    // -----------------------------------------------------------------------
+
+    /// Basic count: compute_prop_scatter(cell_id=1, biome_id=9, count=5) returns 5 entries.
+    #[test]
+    fn prop_scatter_count() {
+        let props = compute_prop_scatter(1, 9, 5);
+        assert_eq!(props.len(), 5,
+            "compute_prop_scatter(count=5) must return exactly 5 entries, got {}", props.len());
+    }
+
+    /// x_rel and y_rel must be in [0.0, 1.0].
+    #[test]
+    fn prop_scatter_xy_range() {
+        let props = compute_prop_scatter(42, 6, 20);
+        for (i, &(x_rel, y_rel, _, _)) in props.iter().enumerate() {
+            assert!(x_rel >= 0.0 && x_rel <= 1.0,
+                "prop[{}].x_rel={} out of [0,1]", i, x_rel);
+            assert!(y_rel >= 0.0 && y_rel <= 1.0,
+                "prop[{}].y_rel={} out of [0,1]", i, y_rel);
+        }
+    }
+
+    /// Same (cell_id, biome_id, count) always returns identical results (determinism).
+    #[test]
+    fn prop_scatter_deterministic() {
+        let props_a = compute_prop_scatter(42, 9, 10);
+        let props_b = compute_prop_scatter(42, 9, 10);
+        assert_eq!(props_a, props_b,
+            "same inputs must produce identical scatter (determinism)");
+    }
+
+    /// Different cell_ids return different positions.
+    #[test]
+    fn prop_scatter_cell_seed_variation() {
+        let props_a = compute_prop_scatter(1, 9, 5);
+        let props_b = compute_prop_scatter(2, 9, 5);
+        assert_ne!(props_a, props_b,
+            "different cell_ids must produce different positions");
+    }
+
+    /// Ocean biome (biome_id=0) returns 0 props.
+    #[test]
+    fn prop_scatter_ocean_empty() {
+        let props = compute_prop_scatter(42, 0, 10);
+        assert!(props.is_empty(),
+            "Ocean biome must return 0 props, got {}", props.len());
+    }
+
+    /// Taiga biome (biome_id=9): prop_type 0 (tree) appears most often.
+    #[test]
+    fn prop_scatter_taiga_tree_dominant() {
+        let props = compute_prop_scatter(42, 9, 100);
+        let tree_count = props.iter().filter(|&&(_, _, t, _)| t == 0).count();
+        let rock_count = props.iter().filter(|&&(_, _, t, _)| t == 1).count();
+        let shrub_count = props.iter().filter(|&&(_, _, t, _)| t == 2).count();
+        assert!(tree_count > rock_count && tree_count > shrub_count,
+            "Taiga must have more trees than rocks or shrubs: trees={} rocks={} shrubs={}",
+            tree_count, rock_count, shrub_count);
+    }
+
+    /// Glacier biome (biome_id=11): prop_type 1 (rock) appears most often.
+    #[test]
+    fn prop_scatter_glacier_rock_dominant() {
+        let props = compute_prop_scatter(42, 11, 100);
+        let tree_count = props.iter().filter(|&&(_, _, t, _)| t == 0).count();
+        let rock_count = props.iter().filter(|&&(_, _, t, _)| t == 1).count();
+        assert!(rock_count > tree_count,
+            "Glacier must have more rocks than trees: rocks={} trees={}", rock_count, tree_count);
+    }
+
+    /// scale values must be in [0.5, 1.5].
+    #[test]
+    fn prop_scatter_scale_range() {
+        let props = compute_prop_scatter(42, 6, 50);
+        for (i, &(_, _, _, scale)) in props.iter().enumerate() {
+            assert!(scale >= 0.5 && scale <= 1.5,
+                "prop[{}].scale={} out of [0.5, 1.5]", i, scale);
+        }
+    }
 }
