@@ -239,19 +239,32 @@ The Marches is built as a hierarchical Macro↔Micro simulator on a 13,000 km Vo
 
 ### Phase 03.3: Micro-View Art Direction — Pure 2D + Shadows (Carthage-inspired) (INSERTED)
 
-**Goal**: Redesign the micro-view RENDERING as a faithful **pure-2D** depiction of the focused cell with **shadow-based depth** — inspired by *Carthage: Bellum Punicum*. ABANDONS the 2.5D height-relief direction (supersedes 03.2 D-01): the cell is detailed flat-2D biome terrain art (reads as its real biome, not a flat fill) with drop shadows for depth, a chit / military-symbol aesthetic consistent with the macro pillar, and fog-of-war style shading. Does NOT touch character creation (03.1) or the 03.2 geometry/locomotion foundation — purely the visual render layer of the micro-view.
+**Goal**: Redesign the micro-view RENDERING as a faithful **pure-2D** depiction of the focused cell with **shadow-based depth** — inspired by *Carthage: Bellum Punicum*. ABANDONS the 2.5D height-relief direction (supersedes 03.2 D-01): the cell is detailed flat-2D biome terrain art (reads as its real biome, not a flat fill) with drop shadows for depth, a chit / military-symbol aesthetic consistent with the macro pillar. Does NOT touch character creation (03.1) or the 03.2 geometry/locomotion foundation — purely the visual render layer of the micro-view.
 **Mode:** mvp
 **Depends on**: Phase 03.2 (exact-cell geometry, camera, locomotion, RegionManifest path all stay)
-**Requirements**: TBD — derived during discuss/spec (micro 2D art, shadows, fog-of-war, biome terrain art).
+**Requirements**: TBD — derived during discuss/spec (micro 2D art, shadows, biome terrain art).
 **Canonical refs**: `.planning/phases/03.2-.../03.2-NOTE-server-blocker-and-2d-pivot.md` (pivot rationale + Carthage cues), `03.2-GAP-uat.md`.
 
-**Plans:** TBD (run `/gsd-discuss-phase 03.3` → plan)
+**Plans:** 3 plans
 **UI hint**: yes
+
+**Wave 1**
+
+- [ ] 03.3-01-PLAN.md — Flat biome fill (no height tinting) + per-triangle wang_hash stipple + PolygonEdge Line2D hull outline
+
+**Wave 2** *(blocked on Wave 1)*
+
+- [ ] 03.3-02-PLAN.md — Baked drop-shadow layer (ShadowGroup z=1) for props/structures/player + restyle all as flat 2D chits; player capsule warm parchment color; shadow rebuilds on rebase
+
+**Wave 3** *(blocked on Wave 2)*
+
+- [ ] 03.3-03-PLAN.md — cargo build --release verification + human-verify visual checkpoint (flat 2D + shadows + edge + chit props + WASD motion)
 
 **Notes:**
 
-  - Visual pivot decided 2026-06-04: pure 2D + shadows, Carthage: Bellum Punicum-inspired. Replaces 03.2-05's procedural 2.5D relief approach. Character creation now works (release server); the micro-view currently shows no usable terrain — this phase defines + builds the real visual.
+  - Visual pivot decided 2026-06-04: pure 2D + shadows, Carthage: Bellum Punicum-inspired. Replaces 03.2-05's procedural 2.5D relief approach.
   - SCOPE GUARD: render/art layer only. No physics/combat/inventory/health (P4). Keep 03.2 geometry + locomotion intact.
+  - All plans modify only client-gdext/src/micro_view.rs. No server changes, no shared-types changes.
 
 ### Phase 4: Tactical Scale (Macro↔Micro Combat Wedge)
 
@@ -359,6 +372,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 | 3. Open-World Streaming Infrastructure | 4/4 | Complete    | 2026-05-30 |
 | 3.1. Player-Dot Foundation | 6/6 | Complete   | 2026-06-02 |
 | 3.2. Micro-View Depth (1:1 Cell Fidelity) | 3/4 | In Progress|  |
+| 3.3. Micro-View Art Direction — Pure 2D + Shadows | 0/3 | Planned | - |
 | 4. Tactical Scale (Macro↔Micro Combat Wedge) | 0/TBD | Not started | - |
 | 5. Territorial Sovereignty + Fief Economy | 0/TBD | Not started | - |
 | 6. Geopolitical Contracts + Async + Magic + DM | 0/TBD | Not started | - |
@@ -366,5 +380,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7. Decimal 
 
 ---
 *Created: 2026-05-27*
-*Updated: 2026-06-03 - Phase 03.2 planned (4 plans, 3 waves)*
+*Updated: 2026-06-05 - Phase 03.3 planned (3 plans, 3 waves)*
 *Coverage: 106/106 v1 requirements mapped to exactly one phase each.*
