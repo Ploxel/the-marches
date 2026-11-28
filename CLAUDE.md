@@ -1,5 +1,4 @@
 <!-- GSD:project-start source:PROJECT.md -->
-
 ## Project
 
 **The Marches**
@@ -11,6 +10,8 @@ The Marches is a massively-multiplayer interactive world simulator — a low-fan
 If everything else fails, this must work: the simulation must scale, persistence must hold, and a player who logs off must find their world still meaningful when they return.
 
 ### Constraints
+
+> **v2.0 Browser Sandbox override:** the constraints below describe the paused v1.0 production architecture. For the current milestone, they are superseded as follows: tech stack is browser-only TS/JS (PixiJS/Canvas, no Rust server, no Godot client), world topology is a square/hex tile grid (not Voronoi), and the millions-of-entities scale target is deferred. These overrides apply to v2.0 only; they do not retroactively invalidate the v1.0 decisions, which remain the plan for the production rebuild if this milestone validates the design.
 
 - **Tech stack — server**: Rust with reactive microservices, thread-isolated network + physics simulation — chosen for memory safety without GC, borrow-checker-enforced parallelism, zero runtime sync overhead.
 - **Tech stack — client**: Godot 4.5 or Unity URP — native shader support and GPU instancing, SVG parser (Godot native curves / Unity Vector Graphics package).
@@ -26,345 +27,115 @@ If everything else fails, this must work: the simulation must scale, persistence
 - **Performance**: Minimum 50v50 micro-tactical sub-map at fluid framerate on average hardware; 500v500 stress-test target; zero perceptible cache miss penalty at macro scale.
 - **Determinism**: Network simulation must be deterministic — lockstep, no float drift in critical paths.
 - **Anti-griefing**: Home Anchoring invulnerability is a hard constraint. Adult-audience retention depends on it.
-
 <!-- GSD:project-end -->
 
 <!-- GSD:stack-start source:research/STACK.md -->
-
 ## Technology Stack
 
-## TL;DR — Prescriptive Recommendations
-
-| Concern | Choice | One-line rationale |
-|---|---|---|
-| Server ECS | **flecs_ecs** (Rust binding to Flecs v4) | Battle-tested archetype ECS proven at millions-of-entities scale, with relationships native (vassalage, ownership), unlike bevy_ecs which couples to a renderer/scheduler optimized for game-loop, not headless cluster sim |
-| Async runtime | **tokio 1.x** (latest) | De facto Rust async standard; integrates with sqlx/fred/quinn |
-| Cluster topology | **Custom ECW on tokio + ractor (actor wrappers)** | No off-the-shelf framework matches ECW + Voronoi balancing; Bastion is stagnant, Lunatic is WASM-sandbox-first, Actix is single-node |
-| Cold persistence | **PostgreSQL 17 + sqlx 0.8** | sqlx wins async-first ergonomics; raw SQL macros give compile-time checks without ORM dynamic-query pain |
-| Hot persistence | **Redis 7.x via fred 10.x** | Native cluster + rebalancing built-in; deadpool wraps a non-cluster client and adds latency for cluster ops |
-| Spatial index (mobile) | **flecs queries + custom flat-grid hash** (per-region) | Archetype ECS already partitions; layer a uniform grid for AoI; reach for kiddo only when k-NN is the bottleneck |
-| Spatial index (static) | **kiddo 5.x** (ImmutableKdTree) | Castles/resources don't move; immutable k-d tree is fastest k-NN in the ecosystem |
-| Voronoi partitioning | **voronoice 0.3+** (or custom Fortune sweep) | voro_rs is FFI to C++ voro++ with build friction; voronoice is pure Rust, deterministic |
-| Collision (tactical sub-map) | **parry2d 0.17+** | The only mature 2D collision lib in pure Rust; ports through Rapier ecosystem |
-| Determinism | **Manual fixed-point math + `ordered-float`; explicit tick scheduler** | Bevy's scheduler is non-deterministic by default; you will roll your own anyway |
-| Networking transport | **quinn 0.11+ (QUIC) + custom lockstep framing** | Lightyear is Bevy-coupled — reject. Naia is over-engineered for what is essentially "transmit input frames per tick" |
-| Concurrency primitives | **crossbeam-queue + crossbeam-channel** (or **crossfire** for SPSC hot paths) | crossbeam-channel is the standard; crossfire benches 6-7x faster on bounded SPSC/MPSC if needed |
-| Client engine | **Godot 4.5 with gdext (Rust)** for the client | Native 2D pipeline, native normal-map support, native SVG rasterization, gdext v0.5 stable on Godot 4.2+; Unity's 2D is 3D-faked and Vector Graphics is still a "preview" package |
-| Map ingestion | **geojson 0.24 + image 0.25 + usvg 0.47** | All three are the de facto crates; usvg gives clean parsed SVG trees independent of rendering |
-| Determinism math | **fixed 1.x + `ordered-float`** for hot paths | f32/f64 drift across CPUs will destroy lockstep — fixed-point or strict ordering is non-negotiable |
-
-## 1. Server Stack (Rust)
-
-### 1.1 ECS Framework — `flecs_ecs` (Rust binding to Flecs v4)
-
-- bevy_ecs 0.17 is excellent but its ergonomic model assumes a game-loop schedule, asset pipeline, and renderer plugin context. The Marches server is **headless** and must run on cluster nodes; pulling in Bevy's scheduler glue is a tax with no payoff. (Confidence: HIGH — confirmed by Bevy 0.17 release notes and community discussions.)
-- bevy_ecs had a measurable performance regression from 0.15 → 0.16 in `get` / insertion paths. Not catastrophic, but a signal that the ECS internals are still in motion. ([Issue #19504](https://github.com/bevyengine/bevy/issues/19504))
-- **Relationships** in Flecs v4 are first-class. Vassalage (`(VassalOf, $liege)`), ownership (`(OwnsLand, $fief)`), and Voronoi cell membership map naturally onto Flecs relationships — in bevy_ecs you'd build a parallel index. ([Flecs v4 announcement](https://ajmmertens.medium.com/flecs-v4-0-is-out-58e99e331888))
-- Flecs is **explicitly designed for millions-of-entities scale**; it has been the reference archetype ECS implementation since 2018 and the Rust binding (Indra-db/Flecs-Rust) is the actively-maintained one on the Flecs 4 C core. (Confidence: HIGH)
-
-# Cargo.toml
-
-# Alternative if alpha is too unstable for Phase 1:
-
-# bevy_ecs = "0.17"  # use only the ECS crate, not the full Bevy
-
-### 1.2 Async Runtime — `tokio` 1.x
-
-### 1.3 Actor / Worker Framework — Custom on tokio + optional `ractor`
-
-| Framework | Verdict | Reason |
-|---|---|---|
-| **Lunatic** | NO | WebAssembly-sandboxed actors. Sandboxing cost is unacceptable for hot simulation loops. Designed for serverless workloads, not real-time sim. |
-| **Bastion** | NO | Project has been stagnant; last meaningful activity 2022. The "fault-tolerant Erlang-like" promise was never finished. |
-| **Actix** | NO | Single-node actor framework. The actor model itself is fine but Actix-as-a-cluster-framework is not what it does — Actix Web is the popular product. No native cluster topology. |
-| **ractor** | OPTIONAL | Lightweight tokio-native actor wrapper. Fine for supervision; no built-in cluster discovery. |
-
-- A tokio runtime
-- A flecs world for its assigned spatial slice
-- A handful of long-lived tasks: tick loop, network ingress, network egress, persistence flush
-
-### 1.4 Persistence — PostgreSQL + Redis
-
-#### Cold state: PostgreSQL 17 via `sqlx` 0.8
-
-- Diesel is synchronous at its core; `diesel-async` is a bolt-on. For an async server, native async wins.
-- Diesel's type-system errors are notoriously brutal ("40 lines of generic type vomit") and the project's strength — *static* query shapes — fights you when you need dynamic queries (e.g., variable WHERE clauses on inventory search).
-- sqlx's compile-time SQL verification gives you most of the safety Diesel claims, without the type-system pain.
-- ([Rust ORMs 2026 comparison](https://byteiota.com/rust-orms-2026-sqlx-vs-diesel-vs-seaorm-comparison/))
-- tokio-postgres is faster (it supports pipelining; sqlx does not) but you lose compile-time query checking and have to hand-roll row-to-struct mapping.
-- For Phase 1-3 the ergonomic win of sqlx outweighs the ~10-20% raw throughput edge of tokio-postgres. **If profiling shows persistence is the bottleneck, drop sqlx for tokio-postgres on the hottest paths** — the SQL stays the same.
-- ([sqlx slower than tokio-postgres issue](https://github.com/launchbadge/sqlx/issues/2436))
-- Player inventories, vassalage relationships, and battle logs have read patterns that benefit from **hand-written queries with JOINs and CTEs**.
-- ORMs hide the SQL plan. For a million-entity world, you must read EXPLAIN plans.
-- Raw SQL + sqlx macros = compile-time safety + zero ORM overhead. The right tradeoff.
-
-#### Hot state: Redis 7.x via `fred` 10.x
-
-- **Native cluster support including live rebalancing.** Critical because the ECW worker topology will provoke Redis cluster reshapes.
-- Built-in connection pool (round-robin) — no extra wrapper crate.
-- Async-first, tokio-native, future-friendly.
-- ([fred.rs README](https://github.com/azuqua/fred.rs); [Lib.rs page](https://lib.rs/crates/fred))
-
-#### Blob storage with distributed locks
-
-- MinIO for the durable blob layer (player avatar customs, heraldry texture cache, world snapshots).
-- The `rslock` crate (or fred's native Redlock helpers) for transactional cross-worker locks during entity transition between ECW nodes.
-- **NOT etcd/Consul/Zookeeper:** Overkill. You don't need consensus for everything — just leases. Redlock is sufficient for entity-handoff locks and well-understood.
-
-### 1.5 Spatial Partitioning
-
-| Layer | Recommendation | Why |
-|---|---|---|
-| Wide-area AoI (millions of mobile entities) | **Uniform flat grid hash** (custom; ~200 LOC) | O(1) update on entity move; trivially parallelizable; mismatches density but that's what Voronoi above it handles. Confirmed best practice in design doc Section 1. |
-| Mid-range dense queries (battle sub-map, city) | **flecs queries with spatial relationship** | Already in the ECS — no extra data structure to keep coherent. |
-| Static infrastructure k-NN | **kiddo 5.x ImmutableKdTree** | Castles, mines, shrines don't move. ImmutableKdTree is faster than the dynamic version and faster than rstar. Benchmarked at 1M+ nodes. ([kiddo docs](https://docs.rs/kiddo/latest/kiddo/)) |
-| Variable-density 2D regions (per-realm) | **Quadtree** — recommend `nalgebra` + custom (or `quadtree-rs`) | rstar overkill (R*-tree is for rectangles, not points). Quadtree gives adaptive density per Azgaar cell. |
-| Collision in tactical sub-map | **parry2d 0.17+** | The only mature 2D collision crate in Rust; same author as Rapier physics. |
-
-- `voro_rs` is an FFI wrapper around C++ `voro++` — adds a C++ build dependency and cross-platform friction. Reject for production.
-- voronoice is pure Rust, MIT-licensed, deterministic given the same input points. ([voronoice on crates.io](https://crates.io/crates/voronoice))
-- The Voronoi diagram for load balancing recomputes only when worker load skews past threshold (every ~30s+), so performance is not the constraint — determinism and build simplicity are.
-
-### 1.6 Networking — QUIC + custom lockstep protocol
-
-| Framework | Verdict |
-|---|---|
-| **Lightyear 0.26+** | Excellent library, but **Bevy-coupled**. ([Lightyear github](https://github.com/cBournhonesque/lightyear)) Our server is not Bevy. Could be evaluated for the *client* side, but coupling client networking to Bevy when the engine choice is Godot is a red flag. |
-| **Naia** | Cross-engine but its replication model is property-diff oriented, not lockstep-input oriented. The design doc forbids continuous position replication — Naia's whole architecture is around it. |
-| **GGRS** | Rollback netcode for fighting games, P2P-mesh. Not server-authoritative MMO. |
-| **bevy_replicon** | Bevy-only and full-state replication. Wrong shape. |
-
-- quinn for QUIC (built-in multiplexed streams + reliability options + low overhead vs TCP).
-- Frame format: `bincode 2` for serialization (zero-copy where possible).
-- Tick budget: 100-250ms per tick at strategic scale, 50ms in tactical sub-map.
-- **crossbeam-channel** for the standard case (battle-tested, the de facto choice).
-- **crossfire** if SPSC benchmarks show crossbeam as a bottleneck — crossfire is 6-7x faster on bounded SPSC at the cost of a smaller community. ([crossfire benchmark Jan 2026](https://github.com/frostyplanet/crossfire-rs/wiki/benchmark-v3.0.0-beta-2026%E2%80%9001%E2%80%9014))
-- `crossbeam-queue::ArrayQueue` for the bounded MPMC case (e.g., per-worker ingress queue).
-
-# Optional, if profiling shows SPSC hot path:
-
-### 1.7 Determinism Primitives
-
-- **`fixed` crate 1.x** for fixed-point numerics in simulation core (combat math, influence map decay, terrain modifiers).
-- **`ordered-float`** for any float that must enter a `BTreeMap` or hash.
-- **`rand_chacha`** as the seeded RNG (ChaCha8 is deterministic across platforms; `rand::thread_rng` is not).
-- **Avoid f32/f64 in lockstep-critical paths.** Float drift across CPUs (Intel vs AMD vs ARM) is real and will break deterministic replay.
-
-## 2. Client Stack — Godot 4.5 + gdext (Rust)
-
-### 2.1 Engine Decision: **Godot 4.5, not Unity URP**
-
-| Criterion | Godot 4.5 | Unity URP | Winner |
-|---|---|---|---|
-| Native 2D pipeline | Dedicated 2D renderer | "Fake 2D" in 3D space | **Godot** ([Sunstrike comparison](https://sunstrikestudios.com/en/blog/godot_vs_unity_in_2025/)) |
-| 2D normal-map shaders | Built into `CanvasItem` (`NORMAL_MAP` slot) | Possible but bolted-on | **Godot** ([Godot canvas_item shader docs](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/canvas_item_shader.html)) |
-| Native SVG support | SVG rasterized to texture at import (NanoSVG backend) | Vector Graphics package (still "experimental" as of 2026) | **Godot** |
-| Rust integration | **gdext v0.5+** stable on Godot 4.2+ ([godot-rust](https://godot-rust.github.io/)) | Unity has no first-class Rust path; you'd FFI through C# native plugins | **Godot** |
-| GPU instancing for 2D | `MultiMeshInstance2D` | Sprite Atlas + batching | Tie |
-| Determinism alignment | Engine-side simulation easily replaced with server lockstep state | Unity's update loop fights you on this | **Godot** |
-| Licensing | MIT, no royalty | Per-user/per-seat licensing in 2024+ | **Godot** |
-| 4.5 release maturity | Released Sept 2025, 4.5.2 maintenance shipped 2026 | Stable | Tie |
-
-### 2.2 Client-Side Rust via gdext
-
-- Network protocol parsing (share types with server)
-- Deterministic client-side prediction
-- Heightmap/Azgaar import (already done server-side but useful for editor tools)
-- UI logic and signal wiring
-- Scene composition
-- Animation/timing glue
-- Heraldry stamping (grayscale mask + RGB enamels)
-- Postprocess weather (Perlin noise displacement)
-- 2D normal-map dynamic lighting
-
-# Client Rust extension Cargo.toml
-
-### 2.3 SVG / Heraldry Parsing (Client OR Server-Side Tooling)
-
-- usvg gives you a strongly-typed resolved SVG tree without the rendering dependency. ([usvg](https://crates.io/crates/usvg))
-- resvg released 0.46 (Jan 2026) and 0.47 (Feb 2026) — actively maintained. ([resvg releases](https://docs.rs/crate/resvg/latest))
-- Use case: parse Azgaar border SVGs server-side to extract polygon outlines for the influence-map subsystem; let Godot rasterize directly for client display.
-
-## 3. Map Pipeline (Azgaar Import)
-
-| Input | Crate | Why |
-|---|---|---|
-| `Eryndor Full *.json` (entities/factions) | `serde_json 1` | Standard; Azgaar's schema is plain JSON. |
-| `Eryndor Cells *.geojson` (cells) | `geojson 0.24` + `geo-types 0.7` | The georust ecosystem standard. `quick_collection` converts directly to `GeometryCollection`. ([geojson crate](https://crates.io/crates/geojson)) |
-| `Eryndor Rivers *.geojson` (rivers) | Same as above | Same crate handles linestrings. |
-| `Eryndor *.png` (heightmap) | `image 0.25` (with `png` feature) | Pure Rust PNG decode; performance on par with libpng. ([image-png](https://github.com/image-rs/image-png)) |
-| `Eryndor *.svg` (borders) | `usvg 0.47` | Resolved SVG tree; trivial to walk for polygon extraction. |
-
-## 4. Complete Cargo.toml Skeleton (Server)
-
-# --- ECS ---
-
-# --- Async runtime ---
-
-# --- Persistence ---
-
-# --- Networking ---
-
-# --- Concurrency ---
-
-# --- Determinism ---
-
-# --- Spatial ---
-
-# --- Map ingestion ---
-
-# --- Logging / observability ---
-
-# --- Errors ---
-
-## 5. What NOT to Use
-
-| Avoid | Reason | Use Instead |
-|---|---|---|
-| **Lightyear** (server-side) | Bevy-coupled; our server is not Bevy | Custom lockstep on quinn |
-| **Bastion** | Project stagnant since ~2022 | tokio + ractor |
-| **Lunatic** | WASM sandbox cost on hot sim paths | Direct tokio worker processes |
-| **Actix (as cluster framework)** | Single-node actor model only | Direct tokio worker processes |
-| **Diesel** | Sync core; type-vomit errors; static-query bias | sqlx with raw SQL macros |
-| **SeaORM** | Adds abstraction layer; hides plans | sqlx with raw SQL |
-| **redis-rs + deadpool-redis** | Cluster support is bolted-on | fred (native cluster) |
-| **voro_rs** | FFI to C++ voro++; build-pain on cross-platform | voronoice (pure Rust) |
-| **rstar (R-tree)** | Better for rectangles; overkill for our point queries | kiddo (k-d tree) |
-| **specs / Legion** | Both effectively abandoned | flecs_ecs or bevy_ecs |
-| **f32/f64 in lockstep paths** | Float drift across CPUs breaks determinism | fixed-point via `fixed` crate |
-| **`rand::thread_rng()`** | Non-deterministic seed | `rand_chacha::ChaCha8Rng` with explicit seed |
-| **Unity URP** (engine choice) | "Fake 2D"; no first-class Rust; licensing risk | Godot 4.5 + gdext |
-| **Unity Vector Graphics package** | Still preview-tier in 2026 | Godot native SVG / usvg server-side |
-| **C# in Godot** | No shared types with Rust server; another runtime | gdext (Rust) + GDScript for UI |
-| **Continuous position replication** | Forbidden by design doc | Lockstep input frames over quinn |
-| **An ORM** (any) | Hides SQL plans at the scale we need to read them | sqlx with hand-written queries |
-
-## 6. Stack Patterns by Variant
-
-### If Phase 1 reveals flecs_ecs alpha is too unstable
-
-- Swap to **bevy_ecs 0.17** (crate-only, not full Bevy engine).
-- Lose: native relationships, less ergonomic queries.
-- Gain: stability, better Rust ergonomics.
-- Migration cost: ~moderate; the system fn signatures change but archetype semantics are identical.
-
-### If 50v50 tactical sub-map needs full physics (not just position resolution)
-
-- Add **Rapier2D 0.22+** (built on parry2d).
-- Use only inside the tactical sub-map scope, never in macro sim.
-- Determinism: Rapier supports `enhanced-determinism` feature flag — enable it.
-
-### If load balancer Voronoi recomputation becomes a bottleneck
-
-- voronoice gives a clean diagram; **persist** the previous frame's cell ownership and only recompute when load skew exceeds threshold.
-- For incremental rebalancing, look at **CGAL bindings** (`cgal-rs`) only as a last resort — it's a C++ build.
-
-### If client needs to reuse server's Rust types
-
-- gdext lets you `#[derive(GodotClass)]` on Rust structs — share `Tick`, `EntityId`, `ActionFrame` etc. across both binaries.
-- This is the single biggest reason to prefer gdext over GDScript for protocol code.
-
-## 7. Version Compatibility Matrix (as of 2026-05-27)
-
-| Package | Pinned | Tested With | Notes |
-|---|---|---|---|
-| `flecs_ecs` | 0.1.x (alpha) | Rust 1.78+ | API churn expected; pin exact patch version |
-| `bevy_ecs` | 0.17.x | Rust 1.82+ | Fallback option |
-| `tokio` | 1.46+ | Rust 1.78+ | Stable |
-| `sqlx` | 0.8.x | PostgreSQL 14, 15, 16, 17 | Requires `cargo sqlx prepare` for offline builds |
-| `fred` | 10.x | Redis 6.x, 7.x | Cluster mode tested on Redis 7.2+ |
-| `quinn` | 0.11.x | rustls 0.23.x | Pin rustls version explicitly |
-| `kiddo` | 5.x | Rust stable | `ImmutableKdTree` is in 4.x+ |
-| `parry2d` | 0.17.x | nalgebra 0.33 | Pin nalgebra alongside |
-| `image` | 0.25.x | Rust 1.75+ | Default features off; enable only what you need |
-| `usvg` / `resvg` | 0.47.x | Rust 1.75+ | Released Feb 2026 |
-| `geojson` | 0.24.x | `geo-types` 0.7.x | georust ecosystem versions move together |
-| `gdext` (`godot`) | 0.5.x | Godot 4.2-4.5 | v0.5 announced 2026; check book compatibility matrix |
-| Godot | 4.5.2 | — | Maintenance release shipped 2026 |
-
-## 8. Confidence Summary
-
-| Area | Confidence | Why |
-|---|---|---|
-| Server async + persistence (tokio, sqlx, fred) | **HIGH** | Industry standard, multiple independent confirmations |
-| ECS choice (flecs vs bevy_ecs) | **MEDIUM-HIGH** | Both are credible; flecs_ecs alpha status is the risk |
-| Networking transport (quinn + custom lockstep) | **HIGH** | quinn is mature; custom lockstep is well-understood pattern (RTS netcode) |
-| Spatial crates (kiddo, parry2d, voronoice) | **HIGH** | All actively maintained, current versions verified |
-| Client engine (Godot 4.5 + gdext) | **MEDIUM** | gdext v0.5 is recent; Godot's scale ceiling for 10K+ animated 2D tokens is unproven for this project — Phase 1 stress test required |
-| Map ingestion crates | **HIGH** | georust ecosystem, image-rs, usvg all standard |
-| ECW topology pattern | **MEDIUM** | The pattern is sound but it's custom-built on tokio; no battle-tested off-the-shelf alternative |
-| Determinism approach | **MEDIUM-HIGH** | Fixed-point math + seeded RNG is the right answer but discipline-dependent |
-
+## Recommended Stack
+### Core Technologies
+| Technology | Version | Purpose | Why Recommended |
+|------------|---------|---------|-----------------|
+| **PixiJS** | `8.23.0` | 2D rendering (tile grid, ownership-color overlays, realm/unit tokens) | A rendering library, not a game framework — gives you exactly the primitive this prototype needs (`Container`/`Sprite`/`Graphics` scene graph, built-in pointer `EventSystem` for tile/token picking, optional per-container culling) without physics, audio, or a scene/state manager you'd have to work around. v8 auto-detects WebGL2 vs WebGPU (`autoDetectRenderer`) and **defaults to WebGL** unless you explicitly set `preference: 'webgpu'` — stay on that default; one documented report (a 2026 JP blog, unverified against official sources, LOW confidence) found WebGPU producing blank canvases on Windows+Chrome with integrated GPUs, which matters directly since dev is on Windows 11. ([PixiJS v8 launch](https://pixijs.com/blog/pixi-v8-launches), [Application.d.ts preference option](https://app.unpkg.com/pixi.js@8.15.0/files/lib/app/Application.d.ts)) |
+| **TypeScript** | `7.0.x` (npm latest `7.0.2`) | Static typing for sim state (tile/realm/economy records), Pixi API surface | TypeScript 7.0 shipped stable around July 2026 as the first release of the Go-native-compiler rewrite ("Corsa"), reporting roughly 8-12x faster type-checking than the old JS-based TS 6.x compiler (Microsoft's own benchmark claim — MEDIUM confidence, not independently re-measured here). That compounds the "not a tax on iteration speed" argument for TS in a solo rapid-iteration prototype: Vite/Oxc already strips types for free at dev-reload time, and now even the editor's live type-checking (and any `tsc --noEmit` CI step) is dramatically faster too. TS7 keeps language/API compatibility with prior TS but drops the old Strada compiler-internals API, so very old TS-aware tooling/plugins may need updates — unlikely to matter for this project's minimal toolchain. Plain JS would still feel marginally faster for a 2-day jam throwaway; this project is explicitly building "an architecture skeleton that can take on later layers" (PROJECT.md), where refactor safety compounds every time vassalage/logistics/recruitment get layered in. ([TypeScript 7.0 RC announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0-rc/)) |
+| **Vite** | `8.4.0` | Dev server + build tool | As of March 2026, Vite 8 is stable and ships **Rolldown** (Rust bundler) + **Oxc** (Rust compiler/transform) as the default toolchain, replacing the old esbuild(dev)/Rollup(prod) split with one pipeline — faster cold start and faster production builds than Vite 7, and categorically faster than configuring esbuild's dev server by hand (esbuild's serve mode has no HMR, no HTML entry handling, no CSS pipeline — you'd rebuild Vite's plumbing yourself). Use the official `vanilla-ts` template; it produces a zero-backend static bundle deployable to any static host, matching the "100%-browser, no server" constraint exactly. ([Vite 8 announcement](https://vite.dev/blog/announcing-vite8.html), [Vite 7 "why" docs on esbuild/Rollup split](https://v7.vite.dev/guide/why)) |
+### Supporting Libraries
+| Library | Version | Purpose | When to Use |
+|---------|---------|---------|-------------|
+| **honeycomb-grid** | `4.1.5` | Hex coordinate math (axial/cube coords, neighbors, distance, range, pixel↔hex conversion) | Only if the hex-grid variant is chosen over square. Don't hand-roll axial-coordinate math — it's a well-known source of off-by-one bugs (wraparound neighbors, odd/even row offset) that cost solo-dev time for no design-learning payoff. If square grid is chosen instead, skip this entirely — a flat `Tile[]` array indexed by `y * width + x` needs no library. |
+| **pathfinding** | `0.4.18` | Grid pathfinding (A*, Dijkstra, Jump Point Search) over a 2D grid | Defer until a feature actually needs multi-tile movement/pathing (e.g., territory-expansion routing, unit movement). Not needed for the first slice (population/economy/territory are per-tile, not path-based). Works for square grids; for hex, you'd feed it an adjacency-list form or use honeycomb-grid's own neighbor queries with a hand-rolled A*. |
+| **idb-keyval** | `6.3.0` | Simple key-value persistence (save/load prototype state) in IndexedDB | Only if save/load across sessions becomes worth testing. For most of this milestone, `localStorage` with `JSON.stringify`/`JSON.parse` on the whole sim-state object is simpler and sufficient (prototype save sizes are tiny); reach for idb-keyval only if save payloads grow large enough that synchronous `localStorage` blocking becomes noticeable. |
+| **Vitest** | `5.1.2` | Unit tests for pure sim logic (economy tick, territory-expansion rules, growth curves) | Use from day one for the `sim/` module (see Project Structure below), *not* for rendering. Vitest shares Vite's config/transform pipeline — zero extra build setup, and it's the natural way to pin down "is this growth curve actually doing what the design doc says" without booting the browser every time you tweak a formula. Skip Playwright/Cypress-style e2e entirely at this stage — not worth the ceremony for a one-tab prototype whose iteration loop is "look at the screen." |
+### Development Tools
+| Tool | Purpose | Notes |
+|------|---------|-------|
+| **Vite dev server** (`vite`) | Hot-reload dev loop | `npm create vite@latest -- --template vanilla-ts` gives the minimal scaffold; HMR for TS/CSS/HTML out of the box, no config needed to start. |
+| **TypeScript (7.0.x) via editor + `tsc --noEmit`** | Type checking | Do NOT wire `tsc` into the Vite dev pipeline as a blocking step — let the editor (VS Code) surface errors live, and run `tsc --noEmit` only in CI/pre-commit if you add one. Keeps the dev-reload loop limited to Oxc's type-stripping (near-instant), and the editor's own checking is now Go-native-fast too. |
+| **Vitest** | Test runner | `vitest run` for CI/pre-commit, `vitest watch` optionally during sim-logic-heavy sessions. |
+## Installation
+# Scaffold (TypeScript + Vite, no framework)
+# Core
+# Supporting (add only when needed — see "When to Use" above)
+# Dev dependencies
+## Alternatives Considered
+| Recommended | Alternative | When to Use Alternative |
+|-------------|-------------|--------------------------|
+| PixiJS v8 | **Phaser 4** (stable `4.0.0` "Caladan", April 2026; current npm `4.2.1`) | Phaser bundles a Tiled-JSON tilemap loader, scene manager, input, and (optionally) physics/audio out of the box. That's a win if you're *authoring* hand-placed levels in the Tiled editor. This prototype's grid is **procedurally owned by the simulation** (tile ownership/resources are sim state, not level-design data), so Tiled's authoring workflow buys nothing — and Phaser's scene/physics/audio managers are ceremony you'd configure around rather than use. Reconsider Phaser only if the project pivots toward hand-authored maps or needs Phaser's input/camera/scene conveniences badly enough to outweigh the extra framework surface. |
+| PixiJS v8 | **Raw Canvas2D (no library)** | Legitimate zero-dependency option for a *mostly-static* tile grid (redraw only the tiles that changed color, not every frame). The blocker is picking/interactivity: PixiJS's scene graph + `EventSystem` gives you per-tile and per-token hit-testing for free; raw Canvas2D means hand-rolling hit-testing (point-in-tile, point-in-sprite-bounds, z-order-aware pick) yourself. For a strategy game built around clicking tiles/realms/tokens, that hand-rolled layer is exactly the kind of incidental-complexity tax this milestone is trying to avoid. Drop to Canvas2D only for a truly input-free spike (e.g., a pure visualization/replay tool with no clicking). |
+| Vite 8 | **esbuild alone** | esbuild is excellent as a transform/bundle *library* but its `serve()` mode is a bare static server — no HMR, no HTML-as-entry handling, no CSS import graph. Vite already uses Oxc (an esbuild-class Rust transform) under the hood for dev, so going "raw esbuild" buys no speed and costs you Vite's dev-server ergonomics. Only relevant if you later extract a pure CLI build step decoupled from the dev server (unlikely to matter here). |
+| honeycomb-grid (if hex) | **Hand-rolled hex math** | Reasonable if you want zero dependencies and are comfortable with axial-coordinate arithmetic; honeycomb-grid mainly buys you tested neighbor/range/distance functions and offset↔axial conversion helpers, saving debugging time, not unlocking anything impossible by hand. |
+| Plain TS classes/modules for state | **nanostores** (`1.5.5`) | Pull this in only if/when the HUD (resource counters, selected-tile info panel, end-turn button) outgrows "update a few `textContent` calls after each sim tick." nanostores is tiny and framework-agnostic (works with plain DOM, or later with Preact/Svelte/Solid if a UI framework gets added), but for the first slice's UI complexity it's unneeded ceremony — see "What NOT to Use." |
+## What NOT to Use
+| Avoid | Why | Use Instead |
+|-------|-----|--------------|
+| **Any ECS framework in TS** (bitecs, miniplex, etc.) | The paused Rust `flecs_ecs` skeleton already covers the "ECS at scale" need for the eventual production rebuild. At this milestone's scale (one browser tab, a handful of realms, hundreds of tiles — not millions of entities), plain TS classes/arrays of plain objects are simpler to write, debug, and reason about than wiring up and learning an ECS framework's archetype/query API for no performance payoff. Revisit only if profiling in this prototype genuinely shows plain-object iteration is the bottleneck (very unlikely at this scale). |
+| **Multiplayer/networking libraries** (socket.io, Colyseus, geckos.io, PeerJS) | PROJECT.md explicitly scopes this milestone to "single browser tab, one human player vs AI" — no multiplayer requirement exists yet. Adding a networking layer now is pure premature architecture with nothing to validate it against. |
+| **A full game engine** (Phaser's full framework if unused beyond rendering, Babylon.js, Three.js, Construct) | Pulls in physics/audio/3D-scene-graph machinery this 2D top-down tile-grid prototype has no use for; every unused subsystem is surface area that can break, needs version-pinning, and slows the "edit → reload" loop with larger bundles. PixiJS is the sized-right rendering primitive. |
+| **State-management frameworks** (Redux, Zustand, MobX, Pinia, Recoil) | These solve "many components need to read/derive/react to shared state," which matters in component-tree UI frameworks (React/Vue). This prototype has no component tree — sim state is a single authoritative object owned by the game loop, read by the renderer once per frame. Adding a state library here is solving a problem you don't have yet. |
+| **A UI framework for HUD chrome** (React, Vue, Svelte, Solid) | At "a resource bar, a selected-tile panel, an end-turn button" scale of UI, plain DOM (`document.querySelector` + direct updates) is faster to write and has zero build/dependency overhead. Revisit only if the HUD grows into many interdependent panels (e.g., a full vassalage/contract UI layer later) — at that point nanostores + a thin component layer is the proportionate next step, not a full SPA framework. |
+| **Monorepo tooling** (Nx, Turborepo, Lerna, npm/pnpm workspaces) | Single deployable package, solo dev, one `src/` tree. Monorepo tooling solves multi-package coordination problems this project doesn't have. |
+| **A backend/server of any kind** (Node/Express API, database) | The milestone constraint is "100%-browser, client-side... no server." If persistence beyond a session is needed, it's `localStorage`/IndexedDB in the browser, not a server round-trip. |
+| **WebGPU-forced rendering** (`preference: 'webgpu'`) | No proven perf need at this entity/tile count to justify the newer, less broadly battle-tested backend, and one unverified-but-plausible report ties it to blank-canvas failures on Windows+Chrome with integrated GPUs — exactly this dev's platform. Let PixiJS's `autoDetectRenderer` default (WebGL) handle it. |
+| **Audio libraries** (Howler.js, etc.) | No audio requirement stated for this milestone's target features. Add only when/if sound becomes part of what's being validated. |
+## Stack Patterns by Variant
+- Use a flat `Tile[]` array (`y * width + x` indexing), no grid library.
+- Because square-grid neighbor/distance math is trivial (`±1` row/col, Chebyshev or Manhattan distance) and doesn't justify a dependency.
+- Use `honeycomb-grid` for coordinate conversion, neighbor lookup, and range queries.
+- Because hex coordinate math (axial/offset/cube systems, "every other row shifts" rendering offset) is a well-documented footgun — Amit Patel's "Hexagonal Grids" reference (redblobgames.com) is the canonical explanation of why, and honeycomb-grid implements the vetted version of that math rather than you re-deriving it under time pressure.
+- Expose `neighbors(coord)`, `distance(a, b)`, `tilesInRange(coord, radius)` from a single `grid/` module, and never let raw offset/axial coordinate values leak into `sim/` or `render/` code directly.
+- Because this is the one piece of plumbing likely to get revisited if square vs hex turns out wrong after play-testing — keeping it behind an interface makes that swap a one-module change, not a project-wide refactor.
+- Keep all `sim/` logic as pure TS functions/classes operating on plain serializable data (no `Pixi.Container`, no DOM references, no `window` globals inside `sim/`).
+- Because that boundary is exactly what would get lifted into a thin Node/Deno authoritative server if a "add a server without rewriting everything" step is ever wanted — and it's also the boundary that makes porting *validated rules* (not code) to the paused Rust/Godot stack straightforward, since the sim module is already a clean, engine-agnostic statement of the rules.
+## Recommended Project Structure
+## Version Compatibility
+| Package A | Compatible With | Notes |
+|-----------|------------------|-------|
+| `vite@8.4.0` | Node.js 20.19+/22.12+ (check current Vite 8 Node requirement before install — Vite has historically bumped minimum Node on major versions) | Confirm with `node -v` before scaffolding; Rolldown/Oxc-based Vite 8 is new enough (stable March 2026) that very old Node LTS lines may not be supported. |
+| `pixi.js@8.23.0` | Modern evergreen browsers (Chrome/Edge/Firefox/Safari current) with WebGL2 | WebGPU path available but not the default; no special polyfills needed for the WebGL2 path targeted here. |
+| `vitest@5.1.2` | `vite@8.x` | Vitest tracks Vite major versions closely; both installed fresh together avoids any transitive-version mismatch. |
+| `typescript@7.0.x` | `vite@8.x` (via Oxc type-stripping, not `tsc`) | Oxc strips types for the dev/build pipeline independent of the installed `tsc` version; TS7 drops the old Strada compiler-internals API, so any TS-API-dependent tooling (rare for a project this size) should be checked for TS7 support before upgrading. |
+| `honeycomb-grid@4.1.5` | ESM-only package | Vite/TS ESM projects consume it natively; no CommonJS interop concerns under the `vanilla-ts` template. |
 ## Sources
-
-### Verified high-confidence
-
-- [Flecs v4.0 announcement](https://ajmmertens.medium.com/flecs-v4-0-is-out-58e99e331888) — relationships, archetype model
-- [Flecs-Rust on GitHub (Indra-db)](https://github.com/Indra-db/Flecs-Rust) — active Rust binding
-- [Bevy 0.17 release notes](https://bevy.org/news/bevy-0-17/) — current ECS state
-- [Bevy ECS 0.17.3 on docs.rs](https://docs.rs/crate/bevy_ecs/latest) — version verification
-- [Lightyear on GitHub](https://github.com/cBournhonesque/lightyear) — Bevy-coupling confirmed
-- [SQLx vs Diesel 2026 (byteiota)](https://byteiota.com/rust-orms-2026-sqlx-vs-diesel-vs-seaorm-comparison/) — async/perf comparison
-- [SQLx pipelining issue #2436](https://github.com/launchbadge/sqlx/issues/2436) — known perf gap vs tokio-postgres
-- [fred.rs](https://github.com/azuqua/fred.rs) — native Redis cluster support
-- [kiddo k-d tree docs](https://docs.rs/kiddo/latest/kiddo/) — 1M+ entity benchmarks
-- [rstar on GitHub](https://github.com/georust/rstar) — R*-tree implementation context
-- [resvg/usvg on GitHub](https://github.com/linebender/resvg) — current SVG parsing
-- [Godot 4.5 release coverage (Jettelly)](https://jettelly.com/blog/godot-4-5-new-update-new-features) — feature confirmation
-- [Godot 4.5.2 maintenance](https://godotengine.org/article/maintenance-release-godot-4-5-2/) — release date verified
-- [Godot canvas_item shaders](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/canvas_item_shader.html) — NORMAL_MAP support
-- [gdext on GitHub](https://github.com/godot-rust/gdext) — maturity confirmation
-- [godot-rust March 2026 update](https://godot-rust.github.io/dev/march-2026-update/) — v0.5 features
-- [Godot vs Unity comparison 2026 (Sunstrike)](https://sunstrikestudios.com/en/blog/godot_vs_unity_in_2025/) — 2D pipeline architecture difference
-- [geojson crate](https://crates.io/crates/geojson) — georust ecosystem
-- [image-png on GitHub](https://github.com/image-rs/image-png) — performance characteristics
-- [Crossfire benchmark 2026-01-14](https://github.com/frostyplanet/crossfire-rs/wiki/benchmark-v3.0.0-beta-2026%E2%80%9001%E2%80%9014) — SPSC/MPSC numbers
-- [SpacetimeDB](https://spacetimedb.com/) — alternative architecture reference (rejected — see Anti-Pattern note below)
-
-### Lower-confidence / inferred
-
-- voronoice as preferred Voronoi crate — confirmed pure-Rust on crates.io but no formal benchmark vs voro_rs available
-- ractor as supervision wrapper — credible but not stress-tested at MMO scale
-- The specific decision to reject Lightyear hinges on the design doc's lockstep-only rule plus Lightyear's Bevy integration depth
-
-### Notable rejection: SpacetimeDB
-
-- The design doc mandates a custom ECW topology with Voronoi load balancing; SpacetimeDB is opinionated about its own actor model and would fight that.
-- Vendor lock-in to a relatively new product (released ~2024).
-- The persistence design (PostgreSQL cold + Redis hot + blob locks) is already specified and well-understood. SpacetimeDB would replace all three with its own opaque storage.
-- For a solo/small team, vendor lock-in to a Rust framework you don't control is a much bigger risk than building on tokio + Postgres + Redis directly.
-
+- [PixiJS v8 launch blog](https://pixijs.com/blog/pixi-v8-launches) — v8 performance/architecture claims (HIGH — official)
+- [PixiJS 8.x Application.d.ts (unpkg)](https://app.unpkg.com/pixi.js@8.15.0/files/lib/app/Application.d.ts) — `preference`/`autoDetectRenderer` API shape (HIGH — primary source)
+- [PixiJS 8.x Events/Interaction guide](https://pixijs.com/8.x/guides/components/events) — EventSystem pointer-over-object behavior change in v8 (HIGH — official docs)
+- [PixiJS 8.x Culler Plugin guide](https://pixijs.com/8.x/guides/components/application/culler-plugin) — culling is opt-in, not default (HIGH — official docs)
+- [PixiJS 8.x Performance Tips](https://pixijs.com/8.x/guides/concepts/performance-tips) — culling helps GPU-bound, hurts CPU-bound cases (HIGH — official docs)
+- npm registry version checks (`npm view <pkg> version`, run 2026-11-29) for `pixi.js` (8.23.0), `phaser` (4.2.1), `vite` (8.4.0), `typescript` (7.0.2), `vitest` (5.1.2), `honeycomb-grid` (4.1.5), `pixi-viewport` (7.0.3), `@pixi/tilemap` (5.0.2), `pathfinding` (0.4.18), `idb-keyval` (6.3.0), `nanostores` (1.5.5), `immer` (11.2.13) (HIGH for the registry numbers themselves)
+- [TypeScript 7.0 RC announcement — Microsoft DevBlogs](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0-rc/) — Go-native compiler, stable TS7 release path, Strada API deprecation (HIGH — official)
+- [Vite 8 announcement — vite.dev](https://vite.dev/blog/announcing-vite8.html) — Rolldown/Oxc stable, March 2026 (HIGH — official)
+- [Vite 7 "Why Vite" docs (v7.vite.dev)](https://v7.vite.dev/guide/why) — esbuild (dev pre-bundle) vs Rollup (prod) split prior to v8 (HIGH — official, version-pinned doc)
+- [Phaser v4.0.0 "Caladan" changelog](https://raw.githubusercontent.com/phaserjs/phaser/HEAD/changelog/v4/4.0/CHANGELOG-v4.0.0.md) — stable release dated April 2026, built on new WebGL renderer (HIGH — official changelog)
+- [Phaser v4 Release Candidate 7 announcement](https://phaser.io/news/2026/03/phaser-v4-release-candidate-7) — Phaser team's own "more powerful/reliable than Phaser 3" framing (MEDIUM — vendor claim, not independently verified)
+- WebSearch: PixiJS vs Phaser tile-grid performance (MEDIUM-LOW — no rigorous tile-grid-specific benchmark found; general WebGL benchmarks show Pixi/Phaser roughly comparable raw FPS, with PixiJS's advantage framed mostly around bundle size and being renderer-only, not a measured tile-grid win)
+- WebSearch: Vite 7/8 vs esbuild dev-loop comparisons (MEDIUM — multiple blog sources agree directionally that Vite's dev server is a complete solution vs. esbuild's bare serve mode, though specific benchmark numbers cited are single-anecdote and not independently verified)
+- Training-data knowledge of hex-grid coordinate systems (Amit Patel / redblobgames reference) — not independently re-verified this session (MEDIUM — well-established, widely-cited reference in game-dev community, consistent with honeycomb-grid's own documented approach)
 <!-- GSD:stack-end -->
 
 <!-- GSD:conventions-start source:CONVENTIONS.md -->
-
 ## Conventions
 
 Conventions not yet established. Will populate as patterns emerge during development.
 <!-- GSD:conventions-end -->
 
 <!-- GSD:architecture-start source:ARCHITECTURE.md -->
-
 ## Architecture
 
 Architecture not yet mapped. Follow existing patterns found in the codebase.
 <!-- GSD:architecture-end -->
 
 <!-- GSD:skills-start source:skills/ -->
-
 ## Project Skills
 
 No project skills found. Add skills to any of: `.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`, or `.codex/skills/` with a `SKILL.md` index file.
 <!-- GSD:skills-end -->
 
 <!-- GSD:workflow-start source:GSD defaults -->
-
 ## GSD Workflow Enforcement
 
 Before using Edit, Write, or other file-changing tools, start work through a GSD command so planning artifacts and execution context stay in sync.
 
 Use these entry points:
-
 - `/gsd-quick` for small fixes, doc updates, and ad-hoc tasks
 - `/gsd-debug` for investigation and bug fixing
 - `/gsd-execute-phase` for planned phase work
