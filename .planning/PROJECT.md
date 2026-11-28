@@ -10,6 +10,20 @@ The Marches is a massively-multiplayer interactive world simulator — a low-fan
 
 If everything else fails, this must work: the simulation must scale, persistence must hold, and a player who logs off must find their world still meaningful when they return.
 
+## Current Milestone: v2.0 Browser Sandbox (Grid Pivot)
+
+**Goal:** Validate The Marches' gameplay pillars fast and cheaply in a 100%-browser, client-side TS/JS prototype on a square/hex tile grid, before committing further to the heavyweight Rust/ECW/Godot production architecture.
+
+**Why:** Studying Crownage (crownage.io) — a browser strategy game on real-geography tile maps — showed that a lightweight single-page prototype makes rapid design iteration possible in a way the current Rust+Godot+Voronoi stack does not (months per vertical slice, per STATE.md velocity). The v1.0 architecture (Phases 1–3.3, Rust `server-sim` + Godot/gdext client + Voronoi topology) is **paused, not discarded** — it stays on disk and may be resumed if/when the design validated here warrants the production rebuild.
+
+**Target features (first slice):**
+- Grid-based world (square/hex tiles) replacing Voronoi for this milestone only
+- One playable realm + AI realms: population growth, basic gold economy, territory expansion
+- Aggregate front-based combat (no unit micro) — Crownage-equivalent baseline
+- Architecture skeleton that can take on later layers: vassalage/contracts, Foxhole-style logistics, M&B recruitment/veterancy, RimWorld priority matrix, asymmetric roles, Home Anchoring, heraldry, PK/CK mortality, low-fantasy magic, influence-map borders — added incrementally, each validated by play-testing before the next layer lands.
+
+**Scope note:** millions-of-entities scale, ECW clustering, and lockstep determinism are explicitly deferred — this milestone is about design validation at small scale (single browser tab, one human player vs AI), not production scale.
+
 ## Requirements
 
 ### Validated
@@ -28,7 +42,13 @@ If everything else fails, this must work: the simulation must scale, persistence
 
 ### Active
 
-<!-- Current scope. Building toward these. -->
+<!-- Current scope (v2.0 Browser Sandbox). Building toward these. Detailed REQ-IDs live in REQUIREMENTS.md. -->
+
+See "Current Milestone: v2.0 Browser Sandbox (Grid Pivot)" above for the target-features summary; `.planning/REQUIREMENTS.md` holds the scoped, REQ-ID-tagged breakdown for this milestone.
+
+### Paused (v1.0 architecture — Rust/Godot/Voronoi)
+
+<!-- Not invalidated, not currently being built. Resume candidate if v2.0 prototype validates the design and warrants the production rebuild. -->
 
 **Foundational technical capability:**
 
@@ -129,6 +149,8 @@ If everything else fails, this must work: the simulation must scale, persistence
 
 ## Constraints
 
+> **v2.0 Browser Sandbox override:** the constraints below describe the paused v1.0 production architecture. For the current milestone, they are superseded as follows: tech stack is browser-only TS/JS (PixiJS/Canvas, no Rust server, no Godot client), world topology is a square/hex tile grid (not Voronoi), and the millions-of-entities scale target is deferred. These overrides apply to v2.0 only; they do not retroactively invalidate the v1.0 decisions, which remain the plan for the production rebuild if this milestone validates the design.
+
 - **Tech stack — server**: Rust with reactive microservices, thread-isolated network + physics simulation — chosen for memory safety without GC, borrow-checker-enforced parallelism, zero runtime sync overhead.
 - **Tech stack — client**: Godot 4.5 or Unity URP — native shader support and GPU instancing, SVG parser (Godot native curves / Unity Vector Graphics package).
 - **Tech stack — persistence**: PostgreSQL (cold accounts/inventories) + Redis (hot live simulation state) + distributed blob storage with locks (transactional world consistency).
@@ -174,6 +196,7 @@ If everything else fails, this must work: the simulation must scale, persistence
 | BTreeMap over HashMap in determinism-critical code | DefaultHasher has random seed per process; BTreeMap guarantees stable iteration order across runs | ✓ Enforced Phase 1 — `world_hash()` reproducible; HashMap absent from determinism.rs |
 | Azgaar heightmap is 15360×7656 (4× upscaled) | Export resolution differs from base resolution; dimension assertion must use actual PNG dimensions | ✓ Corrected Phase 1 — import pipeline asserts correct dimensions |
 | flecs_ecs `=0.2.2` exact pin | Alpha crate; exact pin prevents silent API breakage on patch upgrade | ✓ Active Phase 1 — fallback criteria documented in README.md |
+| v2.0 pivot: browser TS/JS prototype on tile grid, Rust/Godot/Voronoi paused | Crownage study showed a lightweight client-side SPA validates design orders of magnitude faster than the full Rust+ECW+Godot stack; de-risk game design before paying the production-architecture cost again | — Pending |
 
 ## Evolution
 
@@ -193,4 +216,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-05-28 after Phase 1 (ECS Core + Determinism Discipline)*
+*Last updated: 2026-11-29 — milestone v2.0 Browser Sandbox (Grid Pivot) started*
