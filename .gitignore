@@ -3,6 +3,12 @@
 **/target/
 *.pdb
 
+# Node / Vite (v2.0 Browser Sandbox)
+node_modules/
+dist/
+dist-ssr/
+*.local
+
 # Godot
 .godot/
 client/godot-project/.godot/
