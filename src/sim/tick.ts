@@ -65,7 +65,7 @@ function attackedAiRealmsFromQueued(state: GameState, queued: readonly Intent[])
     const defenderId = targetTile?.owner;
     const attackerIsAi = state.attitudes.has(intent.realmId);
     const defenderIsAi = defenderId !== undefined && state.attitudes.has(defenderId);
-    if (attackerIsAi && !defenderIsAi) attacked.add(intent.realmId);
+    if (attackerIsAi && !defenderIsAi && defenderId !== undefined) attacked.add(intent.realmId);
     if (defenderIsAi && !attackerIsAi && defenderId !== undefined) attacked.add(defenderId);
   }
   return attacked;
