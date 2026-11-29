@@ -66,7 +66,7 @@ async function bootstrap(): Promise<void> {
     overlayTex.source.scaleMode = "linear";
     const territory = new Sprite(overlayTex);
     const labels = new RealmLabels(state);
-    const markers = new Markers(state);
+    const markers = new Markers(state, t);
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
     const decor = new MapDecor(w, t);
@@ -311,6 +311,7 @@ async function bootstrap(): Promise<void> {
       markers.redrawSettlements(camera.scale);
     }
     labels.refresh(camera.scale);
+    markers.scaleNames(camera.scale);
     markers.tick(performance.now());
     hudAcc += dt;
     if (hudAcc > 150) {

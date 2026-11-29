@@ -265,7 +265,8 @@ export class MapDecor {
     }
 
     this.relief.visible = pxPerTile >= RELIEF_FROM;
-    this.relief.alpha = Math.min(1, (pxPerTile - RELIEF_FROM) / 0.8 + 0.2);
+    // Fade in as you zoom in; step back again at street level so towns read clearly.
+    this.relief.alpha = Math.min(1, (pxPerTile - RELIEF_FROM) / 0.8 + 0.2) * (pxPerTile > 10 ? Math.max(0.35, 1 - (pxPerTile - 10) / 20) : 1);
     for (const n of this.mapNames) {
       n.text.visible = pxPerTile >= n.min && pxPerTile <= n.max;
     }

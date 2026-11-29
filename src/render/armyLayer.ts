@@ -49,7 +49,14 @@ export class ArmyLayer {
     if (next === undefined || army.progress <= 0) {
       // Armies sharing a county stand side by side instead of overlapping.
       const slot = this.slots.get(army.id);
-      if (slot && slot.n > 1) return { x: a.x + ((slot.k - (slot.n - 1) / 2) * 36) / this.pxPerTile, y: a.y };
+      if (slot && slot.n > 1) {
+        // Up to 4 per row; rows stack downward, so big hosts stay compact.
+        const perRow = Math.min(4, slot.n);
+        const col = slot.k % perRow;
+        const row = Math.floor(slot.k / perRow);
+        const rowCount = Math.min(perRow, slot.n - row * perRow);
+        return { x: a.x + ((col - (rowCount - 1) / 2) * 34) / this.pxPerTile, y: a.y + (row * 34) / this.pxPerTile };
+      }
       return a;
     }
     const b = this.seatOf(next);
