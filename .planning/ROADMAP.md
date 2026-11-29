@@ -59,7 +59,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 01-07-PLAN.md — PixiJS render layer (TileLayer/TokenLayer, realm colors, renderLoop, world bootstrap — GRID-01)
+- [x] 01-07-PLAN.md — PixiJS render layer (TileLayer/TokenLayer, realm colors, renderLoop, world bootstrap — GRID-01)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
@@ -140,7 +140,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Grid Sandbox Core | 6/8 | In Progress|  |
+| 1. Grid Sandbox Core | 7/8 | In Progress|  |
 | 2. Fief Construction + Vassalage | 0/TBD | Not started | - |
 | 3. Recruitment & Veterancy + Heraldry | 0/TBD | Not started | - |
 | 4. Streaming Logistics Economy | 0/TBD | Not started | - |

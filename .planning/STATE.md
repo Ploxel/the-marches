@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Browser Sandbox (Grid Pivot)
 status: executing
-last_updated: "2026-11-29T02:38:33.967Z"
+last_updated: "2026-11-29T02:50:27.047Z"
 last_activity: 2026-11-29
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 8
-  completed_plans: 6
+  completed_plans: 7
   percent: 0
 ---
 
@@ -25,11 +25,11 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 01 (grid-sandbox-core) — EXECUTING
-Plan: 7 of 8
+Plan: 8 of 8
 Status: Ready to execute
 Last activity: 2026-11-29
 
-Progress: [████████░░] 75%
+Progress: [█████████░] 88%
 
 ## Performance Metrics
 
@@ -60,6 +60,7 @@ Progress: [████████░░] 75%
 | Phase 01 P04 | 6min | 2 tasks | 5 files |
 | Phase 01 P05 | 5min | 2 tasks | 3 files |
 | Phase 01 P06 | 20min | 2 tasks | 10 files |
+| Phase 01 P07 | 30min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -84,6 +85,9 @@ Recent decisions affecting current work:
 - [Phase 01-06]: Resolved the plan's own economy/territory/combat ordering conflict by following the more specific numbered action steps + threat model T-01-09 (combat before economy/territory), over the objective/success_criteria's looser prose.
 - [Phase 01-06]: GameState.playerRealmId and GameState.matchResult added as OPTIONAL fields (not required) so every pre-01-06 GameState literal in existing test files stays valid with zero edits.
 - [Phase 01-06]: Added IntentQueue.peek() (non-mutating) so tick.ts can determine which AI realms are already targeted by a queued attack THIS tick, before combat has resolved, to correctly skip their turnPassedPeaceful attitude bonus.
+- [Phase 01-07]: syncTokens(layer, state) takes no tileSizePx parameter, matching the plan's literal signature; a local TILE_SIZE_PX=32 module constant in TokenLayer.ts mirrors TileLayer.ts/main.ts's value rather than threading it through as an argument.
+- [Phase 01-07]: Tokens are centered within their capital tile's pixel footprint rather than anchored at the tile's top-left corner -- a circular chit reads more naturally centered, and 01-UI-SPEC.md doesn't specify corner vs center.
+- [Phase 01-07]: main.ts calls territorySystem.recomputeOwnership() once synchronously during bootstrap (before the first tick fires) so the first render shows real starting territory immediately instead of an all-neutral grid for one accumulator step; does not violate the single-writer invariant since only the sanctioned function is called, never a direct tile.owner write.
 
 ### Pending Todos
 
@@ -107,7 +111,7 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-11-29T02:38:33.957Z
+Last session: 2026-11-29T02:47:43.572Z
 Stopped at: Completed 01-06-PLAN.md
 Resume file: None
 Next step: /gsd-execute-phase 1 (plan 01-07 — PixiJS render layer)
