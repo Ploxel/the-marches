@@ -33,7 +33,17 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
   3. Tile ownership visibly updates each tick purely as a computed result of each realm's influence sources (never a directly-set flag) — adding a second influence source to a realm changes which tiles it owns with no other system touched — and every realm has its own linked Ruler entity from creation, even though slice-1 rulers carry no traits or mortality yet
   4. Every state change in a running match — human-issued or AI-issued — flows through the same Intent→Command→Execution pipeline on a single fixed tick loop, so economy, AI decisions, and combat resolve deterministically in the same order every tick
   5. Realm gold and population grow automatically from controlled territory and cities (without manual labor assignment), connected cities generate a visible trade-income bonus, AI realms expand using a greedy risk-aware heuristic while tracking an attitude score toward the player that worsens on attack and improves with sustained peace, and a match ends at a dominance threshold or full elimination with a legible outcome screen
-**Plans**: TBD
+**Plans**: 8 plans
+
+Plans:
+- [ ] 01-01-PLAN.md — Project scaffold & tooling (Vite+TS+PixiJS+Vitest, import-boundary test, package legitimacy checkpoint)
+- [ ] 01-02-PLAN.md — Core state, grid & intent contracts (GameState/Realm/Ruler/InfluenceSource, squareGrid utils, Intent union + queue, seeded RNG, event bus)
+- [ ] 01-03-PLAN.md — Combat resolver & economy module (pure functions: EXP-02/03 terrain combat, ECON-01..04 + D-06 army funding)
+- [ ] 01-04-PLAN.md — Command processor & territory system (SIM-02 validation gate, GRID-02 single-writer ownership sweep)
+- [ ] 01-05-PLAN.md — AI driver (AI-01 expansion heuristic, AI-02 attitude scalar)
+- [ ] 01-06-PLAN.md — Systems pipeline & fixed tick loop (economySystem/combatSystem/endConditionSystem/tick.ts wiring, SIM-01/EXP-01/UI-02 end to end)
+- [ ] 01-07-PLAN.md — PixiJS render layer (TileLayer/TokenLayer, realm colors, renderLoop, world bootstrap — GRID-01)
+- [ ] 01-08-PLAN.md — Attack input, HUD & match outcome (tap/drag attack input, resource bar, outcome screen — EXP-01/UI-01/UI-02 complete)
 **UI hint**: yes
 
 ### Phase 2: Fief Construction + Vassalage
@@ -94,7 +104,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Grid Sandbox Core | 0/TBD | Not started | - |
+| 1. Grid Sandbox Core | 0/8 | Planned | - |
 | 2. Fief Construction + Vassalage | 0/TBD | Not started | - |
 | 3. Recruitment & Veterancy + Heraldry | 0/TBD | Not started | - |
 | 4. Streaming Logistics Economy | 0/TBD | Not started | - |
