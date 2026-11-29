@@ -12,6 +12,14 @@ export interface Tile {
   isCity: boolean;
 }
 
+// UI-02 / 01-06's endConditionSystem result, cached on GameState for the UI
+// layer (01-08) to read without recomputing it.
+export interface MatchResult {
+  ended: boolean;
+  winnerId?: EntityId;
+  reason?: "dominance" | "elimination";
+}
+
 export interface GameState {
   tick: number;
   tiles: Tile[];
@@ -24,4 +32,14 @@ export interface GameState {
   // (AI-02). Phase 1 only tracks the player-pair subset per CONTEXT.md D-08.
   attitudes: Map<EntityId, number>;
   realmCreationOrder: EntityId[];
+  // Added in 01-06 (not anticipated by 01-02): identifies which realm is
+  // human-controlled so tick.ts's accumulator knows which realms to run
+  // decideAiIntents() for. Optional so every pre-01-06 GameState literal
+  // (tests, etc.) stays valid unchanged; tick.ts treats "no realm equals
+  // undefined" as "every realm is AI" when unset.
+  playerRealmId?: EntityId;
+  // Added in 01-06 (not anticipated by 01-02): the latest
+  // endConditionSystem.checkEndCondition() result, written once per tick by
+  // tick.ts's accumulator for the UI layer (01-08) to read.
+  matchResult?: MatchResult;
 }
