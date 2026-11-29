@@ -45,12 +45,10 @@ function isValidCommitPct(commitPct: number): boolean {
 }
 
 function ownsTile(tiles: Tile[], realmId: EntityId, coord: TileCoord): boolean {
-  return tiles.some(
-    (tile) =>
-      tile.owner === realmId &&
-      tile.coord.x === coord.x &&
-      tile.coord.y === coord.y,
-  );
+  return tiles.some((tile) => {
+    const { owner } = tile;
+    return owner === realmId && tile.coord.x === coord.x && tile.coord.y === coord.y;
+  });
 }
 
 export function resolve(state: GameState, intent: Intent): Execution {
