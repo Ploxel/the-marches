@@ -49,7 +49,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 01-03-PLAN.md — Combat resolver & economy module (pure functions: EXP-02/03 terrain combat, ECON-01..04 + D-06 army funding)
+- [x] 01-03-PLAN.md — Combat resolver & economy module (pure functions: EXP-02/03 terrain combat, ECON-01..04 + D-06 army funding)
 - [ ] 01-04-PLAN.md — Command processor & territory system (SIM-02 validation gate, GRID-02 single-writer ownership sweep)
 - [ ] 01-05-PLAN.md — AI driver (AI-01 expansion heuristic, AI-02 attitude scalar)
 
@@ -140,7 +140,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Grid Sandbox Core | 2/8 | In Progress|  |
+| 1. Grid Sandbox Core | 3/8 | In Progress|  |
 | 2. Fief Construction + Vassalage | 0/TBD | Not started | - |
 | 3. Recruitment & Veterancy + Heraldry | 0/TBD | Not started | - |
 | 4. Streaming Logistics Economy | 0/TBD | Not started | - |

@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Browser Sandbox (Grid Pivot)
 status: executing
-last_updated: "2026-11-29T01:26:27.041Z"
-last_activity: 2026-11-29 -- Phase 01 execution started
+last_updated: "2026-11-29T02:02:13.383Z"
+last_activity: 2026-11-29
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 8
-  completed_plans: 0
+  completed_plans: 3
   percent: 0
 ---
 
@@ -25,11 +25,11 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 01 (grid-sandbox-core) — EXECUTING
-Plan: 1 of 8
-Status: Executing Phase 01
-Last activity: 2026-11-29 -- Phase 01 execution started
+Plan: 2 of 8
+Status: Ready to execute
+Last activity: 2026-11-29
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [████░░░░░░] 38%
 
 ## Performance Metrics
 
@@ -56,6 +56,7 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: — (no data yet)
 
 *Updated after each plan completion*
+| Phase 01 P03 | 15min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -74,6 +75,7 @@ Recent decisions affecting current work:
 - Phase 1 also establishes the Intent → Command → Execution pipeline (SIM-02) and a single fixed-tick sim/render-separated loop (SIM-01) from day one, per research/ARCHITECTURE.md.
 - Phase 4 (logistics) replaces, not extends, Phase 1's economy module — plan it as a swap.
 - Phase 4 and Phase 6 are flagged "needs research during planning" (research/SUMMARY.md); Phase 1-3 are "standard patterns, skip research-phase."
+- [Phase 01-03]: Resolved 01-03's internal conflict between interfaces section (import TerrainType from GameState.ts) and acceptance criteria (no GameState import) by redeclaring TerrainType locally in resolveCombat.ts — Keeps resolveCombat.ts genuinely zero-dependency per EXP-02's tactical-sub-map-reuse requirement; TerrainType isn't in the plan's required-exports list for this file
 
 ### Pending Todos
 
@@ -97,7 +99,7 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-11-29T00:49:25.831Z
-Stopped at: Phase 1 UI-SPEC approved
-Resume file: .planning/phases/01-grid-sandbox-core/01-UI-SPEC.md
+Last session: 2026-11-29T02:02:13.374Z
+Stopped at: Completed 01-03-PLAN.md
+Resume file: None
 Next step: /gsd-plan-phase 1

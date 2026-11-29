@@ -18,15 +18,15 @@ Committed scope for milestone v2.0. Phase 1 is the first playable sandbox slice;
 ### EXP — Expansion & Combat (Phase 1)
 
 - [ ] **EXP-01**: Player can commit troops to attack an adjacent neutral or enemy-owned tile
-- [ ] **EXP-02**: Combat resolves via a single pluggable resolver function (troop count × shared border length × terrain modifier), shared by all realms and reusable by a future tactical sub-map
-- [ ] **EXP-03**: Terrain type on a tile modifies attack speed and defense in combat resolution
+- [x] **EXP-02**: Combat resolves via a single pluggable resolver function (troop count × shared border length × terrain modifier), shared by all realms and reusable by a future tactical sub-map
+- [x] **EXP-03**: Terrain type on a tile modifies attack speed and defense in combat resolution
 
 ### ECON — Economy & Population (Phase 1)
 
-- [ ] **ECON-01**: Each realm accrues a single gold currency from controlled territory each tick, computed in an isolated economy module (so it can be swapped wholesale in Phase 4)
-- [ ] **ECON-02**: Realm population grows automatically from territory without manual labor assignment
-- [ ] **ECON-03**: Founding/holding a city raises a realm's population cap beyond raw tile count (validated independently by Crownage's 0.4.0 patch and OpenFront)
-- [ ] **ECON-04**: A realm's own cities generate an automatic trade-income bonus between connected cities (explicit stand-in, replaced wholesale by Phase 4 logistics)
+- [x] **ECON-01**: Each realm accrues a single gold currency from controlled territory each tick, computed in an isolated economy module (so it can be swapped wholesale in Phase 4)
+- [x] **ECON-02**: Realm population grows automatically from territory without manual labor assignment
+- [x] **ECON-03**: Founding/holding a city raises a realm's population cap beyond raw tile count (validated independently by Crownage's 0.4.0 patch and OpenFront)
+- [x] **ECON-04**: A realm's own cities generate an automatic trade-income bonus between connected cities (explicit stand-in, replaced wholesale by Phase 4 logistics)
 
 ### AI — AI Opponents (Phase 1)
 
@@ -108,12 +108,12 @@ Explicitly excluded from v2.0 (may be revisited in a future milestone, not this 
 | SIM-01 | Phase 1 | Complete |
 | SIM-02 | Phase 1 | Complete |
 | EXP-01 | Phase 1 | Pending |
-| EXP-02 | Phase 1 | Pending |
-| EXP-03 | Phase 1 | Pending |
-| ECON-01 | Phase 1 | Pending |
-| ECON-02 | Phase 1 | Pending |
-| ECON-03 | Phase 1 | Pending |
-| ECON-04 | Phase 1 | Pending |
+| EXP-02 | Phase 1 | Complete |
+| EXP-03 | Phase 1 | Complete |
+| ECON-01 | Phase 1 | Complete |
+| ECON-02 | Phase 1 | Complete |
+| ECON-03 | Phase 1 | Complete |
+| ECON-04 | Phase 1 | Complete |
 | AI-01 | Phase 1 | Pending |
 | AI-02 | Phase 1 | Pending |
 | UI-01 | Phase 1 | Pending |
