@@ -4,6 +4,7 @@
 // map. Recomputed a few times a second from the owner array.
 import { Container, Text, TextStyle } from "pixi.js";
 import type { GameState } from "../sim/game/types";
+import { topLiege } from "../sim/game/territory";
 
 const BASE_FONT = 64;
 const MIN_SCREEN_PX = 7;
@@ -76,8 +77,8 @@ export class RealmLabels {
     const sxy = new Float64Array(count);
     // Area-weighted moments, summed from each county's precomputed moments.
     for (let c = 0; c < countyOwner.length; c++) {
-      const o = countyOwner[c]!;
-      if (!o) continue;
+      if (!countyOwner[c]) continue;
+      const o = topLiege(this.state, countyOwner[c]!); // vassals count toward their liege's name
       const m = this.state.geo.counties[c]!.m;
       n[o] = n[o]! + m.w;
       sx[o] = sx[o]! + m.sx;

@@ -9,6 +9,10 @@ import { countiesOf, countyName, countyPopulation, holdingStats, levyCap } from 
 import { countyTax, domainLimit } from "../sim/game/economy";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
 import { BUILDINGS, BUILDING_IDS, BUILDING_SLOTS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
+import { TITLE_COST, duchyHeld, duchyOf, titleBlocker, titlesOf } from "../sim/game/duchies";
+import { LEVY_SHARE, TAX_SHARE, vassalTribute } from "../sim/game/economy";
+import { OBLIGATION_TEXT, absorbBlocker, grantBlocker, offerVassalageBlocker, revokeBlocker, vassalageScore, VASSAL_ACCEPT, ABSORB_GOLD_PER_COUNTY } from "../sim/game/vassals";
+import { blocArea, topLiege, vassalsOf } from "../sim/game/territory";
 import type { CasusBelli, Command, GameState, HoldingKind, PactKind, PeaceKind, War } from "../sim/game/types";
 import {
   allies,
@@ -123,7 +127,7 @@ function onAction(act: string, arg: string): void {
       return;
     case "declare":
       if (mode?.kind === "realm") {
-        const cb: CasusBelli = arg === "subjugate" ? { kind: "subjugate" } : { kind: "border", county: Number(arg) };
+        const cb: CasusBelli = arg === "subjugate" ? { kind: "subjugate" } : arg.startsWith("duchy:") ? { kind: "duchy", duchy: Number(arg.slice(6)) } : { kind: "border", county: Number(arg) };
         issue({ kind: "declareWar", target: mode.realm, cb });
       }
       break;
@@ -135,6 +139,24 @@ function onAction(act: string, arg: string): void {
       break;
     case "peace":
       if (mode?.kind === "war") issue({ kind: "peace", war: mode.war, offer: arg as PeaceKind });
+      break;
+    case "title":
+      issue({ kind: "createTitle", duchy: Number(arg) });
+      break;
+    case "grant":
+      if (mode?.kind === "county") issue({ kind: "grantCounty", county: mode.county, knight: Number(arg) });
+      break;
+    case "revoke":
+      if (mode?.kind === "county") issue({ kind: "revokeCounty", county: mode.county });
+      break;
+    case "offerVassal":
+      if (mode?.kind === "realm") issue({ kind: "offerVassalage", target: mode.realm });
+      break;
+    case "oblig":
+      if (mode?.kind === "realm") issue({ kind: "setObligation", vassal: mode.realm, level: Number(arg) as 0 | 1 | 2 });
+      break;
+    case "absorb":
+      if (mode?.kind === "realm") issue({ kind: "absorbVassal", vassal: mode.realm });
       break;
     case "buy":
       issue({ kind: "buyRegiment", type: arg as never });
@@ -193,7 +215,8 @@ function renderCounty(state: GameState, id: number): string {
     const occ = state.realms[county.occupier]!;
     html += `<div class="spWarn" style="border-color:${hex(occ.color)}">Occupied by ${occ.name} — yields nothing to its owner until peace.</div>`;
   }
-  if (!mine) html += `<button class="spBtn wide" data-act="realm" data-arg="${ownerId}">Diplomacy with ${owner.name}</button>`;
+  if (!mine) html += `<button class="spBtn wide" data-act="realm" data-arg="${ownerId}">${owner.liege === state.playerId ? "Your vassal" : "Diplomacy with"} ${owner.name}</button>`;
+  html += duchySection(state, id);
   html += `<div class="spRow"><span>Development</span><b>${county.development.toFixed(1)}</b></div>`;
   html += `<div class="spRow"><span>Control</span>${bar(county.control, county.control < 60 ? "#d0573f" : "#86b46c")}<b>${Math.round(county.control)}%</b></div>`;
   html += `<div class="spRow"><span>Population</span><b>${formatCount(countyPopulation(state, county))}</b></div>`;
@@ -243,6 +266,35 @@ function renderCounty(state: GameState, id: number): string {
     html += `</div>`;
     }
     html += `<button class="spBtn wide" data-act="raiseHere">Raise army here</button>`;
+    // D-66: grant the county to a knight, who becomes your vassal.
+    if (!capital) {
+      const knights = charactersOf(state, player.id).filter((c) => c.role === "knight");
+      if (knights.length) {
+        html += `<div class="spSection">Grant to a knight <span class="spSub">— they rule it as your vassal</span></div><div class="spGrid">`;
+        for (const k of knights) {
+          const why = grantBlocker(state, player, id, k.id);
+          html += `<button class="spBtn" data-act="grant" data-arg="${k.id}" ${why ? "disabled" : ""} title="${why ?? "Frees a domain slot; they pay tribute and send levies."}">${k.name.split(" ")[0]}<small>Martial ${k.martial}</small></button>`;
+        }
+        html += `</div>`;
+      }
+    }
+  } else if (owner.liege === state.playerId) {
+    const why = revokeBlocker(state, player, id);
+    html += `<button class="spBtn wide danger" data-act="revoke" ${why ? "disabled" : ""} title="${why ?? "Every vassal will resent it (tyranny −40)."}">Revoke this county<small>tyranny with all your vassals</small></button>`;
+  }
+  return html;
+}
+
+/** D-63/D-64: the county's duchy, its title and the player's share. */
+function duchySection(state: GameState, county: number): string {
+  const d = duchyOf(state, county);
+  const p = state.realms[state.playerId]!;
+  const holder = d.holder ? state.realms[d.holder]! : null;
+  const held = p.alive ? duchyHeld(state, d, p.id) : 0;
+  let html = `<div class="spRow"><span>${d.name}</span><b>${holder ? `<span style="color:${readable(holder.color)}">${holder.name}</span>` : "untitled"}</b></div>`;
+  if (held > 0 && d.holder !== p.id) {
+    const why = titleBlocker(state, p, d);
+    html += `<button class="spBtn wide" data-act="title" data-arg="${d.id}" ${why ? "disabled" : ""} title="${why ?? "+10 % tax in its counties, +1 domain limit, and a claim on the rest of the duchy."}">Create title: ${d.name}<small>${why ?? `${TITLE_COST} gold · you hold ${held}/${d.counties.length}`}</small></button>`;
   }
   return html;
 }
@@ -318,7 +370,10 @@ const opColor = (v: number) => (v >= 20 ? "#86b46c" : v <= -20 ? "#d0573f" : "#c
 /** Relation of the player to `realm` in a few words. */
 export function relationText(state: GameState, realm: number): string {
   const p = state.playerId;
+  const r = state.realms[realm];
+  if (r?.liege === p) return "Your vassal";
   if (warBetween(state, p, realm)) return "At war";
+  if (r?.liege) return `Vassal of ${state.realms[topLiege(state, realm)]!.name}`;
   if (pactBetween(state, p, realm, "alliance")) return "Allied";
   if (pactBetween(state, p, realm, "nap")) return "Non-aggression pact";
   const truce = truceBetween(state, p, realm);
@@ -360,10 +415,22 @@ function renderRealm(state: GameState, id: number): string {
   html += factors.length
     ? factors.map((f) => `<div class="spRow"><span class="spSub">${f.label}</span><span class="spSub" style="color:${opColor(f.value * 2)}">${sign(f.value)}</span></div>`).join("")
     : `<div class="spSub">No dealings yet.</div>`;
+  const vs = vassalsOf(state, id);
+  if (vs.length) html += `<div class="spRow"><span>Vassals</span><b>${sideNames(state, vs)}</b></div>`;
+  if (realm.liege === p) return html + vassalContract(state, realm.id);
+  if (realm.liege) {
+    const top = topLiege(state, id);
+    return html + `<div class="spSub">A vassal of ${state.realms[top]!.name}: its liege makes war and peace for it.</div><button class="spBtn wide" data-act="realm" data-arg="${top}">Diplomacy with ${state.realms[top]!.name}</button>`;
+  }
   const war = warBetween(state, p, id);
   if (war) {
     html += `<div class="spSection">War</div><button class="spBtn wide primary" data-act="war" data-arg="${war.id}">${cbLabel(state, war.cb)}<small>warscore ${sign(warscore(state, war))}</small></button>`;
     return html;
+  }
+  if (realm.kind === "minor") {
+    const why = offerVassalageBlocker(state, state.realms[p]!, realm);
+    const score = Math.round(vassalageScore(state, p, id));
+    html += `<div class="spSection">Fealty</div><button class="spBtn wide" data-act="offerVassal" ${why ? "disabled" : ""} title="${why ?? "They keep their land and pay you tribute and levies."}">Offer vassalage<small>willingness ${score} / ${VASSAL_ACCEPT}</small></button>`;
   }
   // Pacts
   html += `<div class="spSection">Pacts</div><div class="spGrid">`;
@@ -381,14 +448,36 @@ function renderRealm(state: GameState, id: number): string {
   html += cbs
     .slice(0, 6)
     .map((cb) => {
-      const arg = cb.kind === "subjugate" ? "subjugate" : String(cb.county);
-      const goal = cb.kind === "subjugate" ? `all ${realm.counties} counties` : "one county";
+      const arg = cb.kind === "border" ? String(cb.county) : cb.kind === "duchy" ? `duchy:${cb.duchy}` : cb.kind;
+      const goal = cb.kind === "subjugate" ? "they become your vassal" : cb.kind === "duchy" ? "their counties in the duchy" : "one county";
       return `<button class="spBtn wide danger" data-act="declare" data-arg="${arg}" title="Aggression costs opinion with everyone.">${cbLabel(state, cb)}<small>goal: ${goal}</small></button>`;
     })
     .join("");
   if (cbs.length > 6) html += `<div class="spSub">+${cbs.length - 6} more border counties — open one of them to claim it.</div>`;
   const ally = al.filter((a) => a !== p);
   if (ally.length) html += `<div class="spSub">Their allies ${sideNames(state, ally)} will join the war.</div>`;
+  return html;
+}
+
+/** D-65..D-67: the contract with one of the player's vassals. */
+function vassalContract(state: GameState, id: number): string {
+  const v = state.realms[id]!;
+  const p = state.realms[state.playerId]!;
+  let tribute = 0;
+  for (const c of state.counties) if (state.countyOwner[c.id] === id) tribute += countyTax(state, c) * TAX_SHARE[v.obligation];
+  const years = Math.floor((state.tick - v.vassalSince) / 365);
+  let html = `<div class="spSection">Vassal contract</div>`;
+  html += `<div class="spRow"><span>Tribute</span><b>${tribute.toFixed(1)} gold/mo</b><span class="spSub">${Math.round(TAX_SHARE[v.obligation] * 100)}% of tax</span></div>`;
+  html += `<div class="spRow"><span>Levies owed</span><b>${Math.round(LEVY_SHARE[v.obligation] * 100)}%</b><span class="spSub">raised with yours</span></div>`;
+  html += `<div class="spRow"><span>Service</span><b>${years} years</b></div>`;
+  html += `<div class="spSub">Obligations — heavier pays more but breeds resentment (raising them costs opinion).</div><div class="spGrid three">`;
+  for (const lvl of [0, 1, 2] as const) {
+    html += `<button class="spBtn ${v.obligation === lvl ? "on" : ""}" data-act="oblig" data-arg="${lvl}">${OBLIGATION_TEXT[lvl]}<small>${Math.round(TAX_SHARE[lvl] * 100)}% · ${Math.round(LEVY_SHARE[lvl] * 100)}%</small></button>`;
+  }
+  html += `</div>`;
+  const why = absorbBlocker(state, p, v);
+  html += `<button class="spBtn wide" data-act="absorb" ${why ? "disabled" : ""} title="${why ?? ""}">Absorb into your domain<small>${why ?? `${v.counties * ABSORB_GOLD_PER_COUNTY} gold`}</small></button>`;
+  html += `<div class="spSub">Vassals below −25 opinion may rise for independence.</div>`;
   return html;
 }
 
@@ -432,6 +521,19 @@ function renderDiplomacy(state: GameState): string {
   html += wars.length
     ? wars.map((w) => `<button class="spBtn wide" data-act="war" data-arg="${w.id}">${warTitle(state, w)}<small>${cbLabel(state, w.cb)} · ${sign(warscore(state, w))}</small></button>`).join("")
     : `<div class="spSub">You are at peace.</div>`;
+  const vs = vassalsOf(state, p);
+  html += `<div class="spSection">Your vassals ${vs.length ? `· ${vassalTribute(state, state.realms[p]!).toFixed(1)} gold/mo` : ""}</div>`;
+  html += vs.length
+    ? vs
+        .map((v) => {
+          const r = state.realms[v]!;
+          const op = opinionFactors(state, v, p).reduce((s, f) => s + f.value, 0);
+          return `<button class="spBtn wide realmRow" data-act="realm" data-arg="${v}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${OBLIGATION_TEXT[r.obligation]} obligations · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} counties</small></button>`;
+        })
+        .join("")
+    : `<div class="spSub">None yet — grant counties to your knights, offer vassalage to minors, or win a subjugation war.</div>`;
+  const titles = titlesOf(state, p);
+  if (titles.length) html += `<div class="spSection">Your titles</div><div class="spSub">${titles.map((d) => d.name).join(" · ")}</div>`;
   const others = state.wars.filter((w) => !warsOf(state, p).includes(w));
   if (others.length) {
     html += `<div class="spSection">Wars elsewhere</div>`;
@@ -441,9 +543,9 @@ function renderDiplomacy(state: GameState): string {
       .join("");
   }
   const rows = state.realms
-    .filter((r) => r && r.alive && r.id !== p && r.id !== 0 && (r.kind === "kingdom" || pactBetween(state, p, r.id) || warBetween(state, p, r.id) || casusBelli(state, p, r.id).length))
+    .filter((r) => r && r.alive && r.id !== p && r.id !== 0 && !r.liege && (r.kind === "kingdom" || pactBetween(state, p, r.id) || warBetween(state, p, r.id) || casusBelli(state, p, r.id).length))
     .map((r) => ({ r: r!, op: opinionFactors(state, r!.id, p).reduce((s, f) => s + f.value, 0) }))
-    .sort((a, b) => b.r.counties - a.r.counties);
+    .sort((a, b) => blocArea(state, b.r.id) - blocArea(state, a.r.id));
   html += `<div class="spSection">Realms</div>`;
   html += rows
     .map(

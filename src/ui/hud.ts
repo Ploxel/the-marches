@@ -14,6 +14,7 @@ import { countyName } from "../sim/game/counties";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { cbLabel, opinion, sideOf, warsOf, warscore } from "../sim/game/diplomacy";
 import { relationText } from "./panels";
+import { blocArea, topLiege, vassalsOf } from "../sim/game/territory";
 
 export interface HudHandlers {
   onSpeed(speed: number): void;
@@ -111,19 +112,20 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
   // Realm card + leaderboard
   $("realmBanner").style.background = hex(player.color);
   $("realmName").textContent = player.name;
-  const ranked = state.realms.filter((r) => r && r.id !== 0 && r.alive && r.kind !== "minor").sort((a, b) => b.area - a.area);
+  const size = (id: number) => blocArea(state, id);
+  const ranked = state.realms.filter((r) => r && r.id !== 0 && r.alive && r.kind !== "minor" && !r.liege).sort((a, b) => size(b.id) - size(a.id));
   const rank = ranked.findIndex((r) => r.id === player.id) + 1;
   $("realmRank").textContent = player.alive
-    ? `Kingdom · Rank #${rank} of ${ranked.length} · ${player.counties} counties`
+    ? `Kingdom · Rank #${rank} of ${ranked.length} · ${player.counties} counties${vassalsOf(state, player.id).length ? ` · ${vassalsOf(state, player.id).length} vassals` : ""}`
     : state.phase === "spawn" ? "Unfounded" : "Fallen";
   if (lbOpen) {
-    const all = state.realms.filter((r) => r && r.id !== 0 && r.alive).sort((a, b) => b.area - a.area);
+    const all = state.realms.filter((r) => r && r.id !== 0 && r.alive && !r.liege).sort((a, b) => size(b.id) - size(a.id));
     const top = all.slice(0, 8);
     if (player.alive && !top.includes(player)) top[7] = player;
     $("leaderboard").innerHTML =
       `<tr><td class="num">#</td><td>Realm</td><td class="num">Land</td><td class="num">Pop</td></tr>` +
       top
-        .map((r) => `<tr class="${r.id === player.id ? "me" : ""}"><td class="num">${all.indexOf(r) + 1}</td><td><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</td><td class="num">${landPct(state, r.area)}</td><td class="num">${formatCount(r.troops)}</td></tr>`)
+        .map((r) => `<tr class="${r.id === player.id ? "me" : ""}"><td class="num">${all.indexOf(r) + 1}</td><td><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</td><td class="num">${landPct(state, size(r.id))}</td><td class="num">${formatCount(r.troops)}</td></tr>`)
         .join("");
   }
 
@@ -281,7 +283,7 @@ export function renderHover(state: GameState, county: number): void {
     $("hoverStats").innerHTML = `<span>Unclaimed · ${terrain}</span><span><b>${formatCount(km2)}</b> km²</span>`;
     return;
   }
-  const kind = realm.kind === "minor" ? "Minor polity" : realm.kind === "player" ? "Your kingdom" : "Kingdom";
+  const kind = realm.liege ? `Vassal of ${state.realms[topLiege(state, realm.id)]!.name}` : realm.kind === "minor" ? "Minor polity" : realm.kind === "player" ? "Your kingdom" : "Kingdom";
   const occ = state.counties[county]!.occupier;
   const occText = occ ? `<span style="color:var(--red)">Occupied by ${state.realms[occ]!.name}</span>` : "";
   const att =

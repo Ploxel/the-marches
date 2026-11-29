@@ -7,7 +7,13 @@
 // Simulator's province economy and CK3; constants our own.
 import type { Army, County, GameState, Realm, Regiment } from "./types";
 import { countiesOf, countyPopCap, countyPopulation, holdingStats } from "./counties";
-import { countyDistance } from "./territory";
+import { countyDistance, vassalsOf } from "./territory";
+import { TITLE_TAX, duchyOf, titlesOf } from "./duchies";
+import { atWar as atWarWith } from "./diplomacy";
+
+/** D-65: tax and levy shares a vassal owes per obligation level (Low, Normal, High). */
+export const TAX_SHARE = [0.1, 0.2, 0.3] as const;
+export const LEVY_SHARE = [0.15, 0.3, 0.45] as const;
 import { rulerOf } from "./characters";
 import { REGIMENT_SIZE, UNITS } from "./units";
 import { applyLosses } from "./armyUnits";
@@ -44,7 +50,7 @@ export function maxTroops(realm: Realm, state?: GameState): number {
 
 /** D-41: settlements a ruler can manage before income suffers. */
 export function domainLimit(state: GameState, realm: Realm): number {
-  return 4 + Math.floor((rulerOf(state, realm.id)?.stewardship ?? 8) / 3);
+  return 4 + Math.floor((rulerOf(state, realm.id)?.stewardship ?? 8) / 3) + titlesOf(state, realm.id).length;
 }
 
 export function countyTax(state: GameState, county: County, fillHint?: number): number {
@@ -53,8 +59,9 @@ export function countyTax(state: GameState, county: County, fillHint?: number): 
   const pop = countyPopulation(state, county);
   const fill = fillHint ?? Math.min(1, realm.troops / Math.max(1, maxTroops(realm, state)));
   const market = county.buildings.includes("market") ? 1.35 : 1;
+  const title = duchyOf(state, county.id).holder === realm.id ? TITLE_TAX : 1; // D-64
   return (pop * TAX_PER_PERSON + state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill)) *
-    (1 + county.development / 50) * (county.control / 100) * holdingStats(county).tax * market;
+    (1 + county.development / 50) * (county.control / 100) * holdingStats(county).tax * market * title;
 }
 
 /** True while the realm is in any declared war (D-34, D-55). */
@@ -72,6 +79,17 @@ export function troopGrowth(realm: Realm, war = false, state?: GameState): numbe
   return realm.kind === "minor" ? rate * 0.35 : rate;
 }
 
+/** D-65: gold/month owed by a realm's vassals (a share of their counties' tax). */
+export function vassalTribute(state: GameState, realm: Realm): number {
+  let sum = 0;
+  for (const v of vassalsOf(state, realm.id)) {
+    if (atWarWith(state, v, realm.id)) continue; // rebels pay nothing
+    const share = TAX_SHARE[state.realms[v]!.obligation];
+    for (const c of countiesOf(state, v)) sum += countyTax(state, c) * share;
+  }
+  return sum;
+}
+
 /** Gross income in gold/month before upkeep (D-32, D-41). */
 export function grossIncome(state: GameState, realm: Realm): number {
   if (realm.kind === "minor" || !realm.alive) return 0;
@@ -83,7 +101,7 @@ export function grossIncome(state: GameState, realm: Realm): number {
   const held = counties.reduce((s, c) => s + c.holdings.length, 0);
   const over = Math.max(0, held - domainLimit(state, realm));
   const domain = Math.max(0.5, 1 - over * 0.04);
-  let income = (BASE_INCOME + tax) * domain;
+  let income = (BASE_INCOME + tax) * domain + vassalTribute(state, realm);
   const hoardStart = income * HOARD_START_MONTHS;
   if (realm.gold > hoardStart) {
     const t = Math.min(1, (realm.gold - hoardStart) / (income * (HOARD_FULL_MONTHS - HOARD_START_MONTHS)));

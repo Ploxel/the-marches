@@ -6,9 +6,11 @@
 // in. Line widths are kept constant on screen.
 import { Container, Graphics } from "pixi.js";
 import type { GameState } from "../sim/game/types";
+import { topLiege } from "../sim/game/territory";
 
 const INK = 0x1d1610;
 const COUNTY_LINES_FROM = 1.3; // px per tile
+const DUCHY_LINES_FROM = 0.75;
 
 interface Edge {
   a: number;
@@ -117,44 +119,51 @@ export class BorderLayer {
   private shadow = new Graphics();
   private realm = new Graphics();
   private county = new Graphics();
+  private duchy = new Graphics();
+  private vassal = new Graphics();
   private signature = "";
 
   constructor(private state: GameState, private edges: Edge[]) {
     this.container.eventMode = "none";
-    this.container.addChild(this.county, this.shadow, this.realm);
+    this.container.addChild(this.county, this.duchy, this.vassal, this.shadow, this.realm);
   }
 
   /** Rebuild when ownership or the zoom bucket changes. */
   update(pxPerTile: number): void {
     const zoomKey = Math.round(Math.log2(pxPerTile) * 3);
-    const sig = `${zoomKey}|${this.state.countyOwner.join(",")}`;
+    const o = this.state.countyOwner;
+    const top = Array.from(o, (x) => (x ? topLiege(this.state, x) : 0));
+    const sig = `${zoomKey}|${o.join(",")}|${top.join(",")}`;
     if (sig === this.signature) return;
     this.signature = sig;
     const inv = 1 / pxPerTile;
-    const o = this.state.countyOwner;
+    const duchyOf = this.state.countyDuchy;
     const showCounties = pxPerTile >= COUNTY_LINES_FROM;
-    for (const g of [this.shadow, this.realm, this.county]) g.clear();
-    let realmPaths = 0;
-    let countyPaths = 0;
+    const showDuchies = pxPerTile >= DUCHY_LINES_FROM;
+    for (const g of [this.shadow, this.realm, this.county, this.duchy, this.vassal]) g.clear();
+    const used = { realm: 0, county: 0, duchy: 0, vassal: 0 };
     for (const e of this.edges) {
       const oa = o[e.a]!;
       const ob = o[e.b]!;
-      const isRealm = oa !== ob;
-      if (!isRealm && !showCounties) continue;
+      // D-68: realm (top liege) > vassal > duchy > county lines.
+      const kind = top[e.a] !== top[e.b] ? "realm" : oa !== ob ? "vassal" : duchyOf[e.a] !== duchyOf[e.b] ? "duchy" : "county";
+      if ((kind === "county" && !showCounties) || (kind === "duchy" && !showDuchies)) continue;
+      const targets = kind === "realm" ? [this.shadow, this.realm] : [this[kind]];
       for (const line of e.lines) {
         if (line.length < 4) continue;
-        for (const g of isRealm ? [this.shadow, this.realm] : [this.county]) {
+        for (const g of targets) {
           g.moveTo(line[0]!, line[1]!);
           for (let k = 2; k < line.length; k += 2) g.lineTo(line[k]!, line[k + 1]!);
         }
-        if (isRealm) realmPaths++;
-        else countyPaths++;
+        used[kind]++;
       }
     }
-    if (realmPaths) {
+    if (used.realm) {
       this.shadow.stroke({ width: 5 * inv, color: INK, alpha: 0.12, join: "round", cap: "round" });
       this.realm.stroke({ width: 1.8 * inv, color: INK, alpha: 0.78, join: "round", cap: "round" });
     }
-    if (countyPaths) this.county.stroke({ width: 0.8 * inv, color: INK, alpha: 0.22, join: "round" });
+    if (used.vassal) this.vassal.stroke({ width: 1.2 * inv, color: INK, alpha: 0.45, join: "round", cap: "round" });
+    if (used.duchy) this.duchy.stroke({ width: 1 * inv, color: 0x6b4a22, alpha: 0.3, join: "round" });
+    if (used.county) this.county.stroke({ width: 0.8 * inv, color: INK, alpha: 0.22, join: "round" });
   }
 }

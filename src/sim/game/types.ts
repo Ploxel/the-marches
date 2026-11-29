@@ -32,6 +32,24 @@ export interface Realm {
   /** AI only: harm suffered from each realm recently, for counter-attacks. */
   grudges: Record<number, number>;
   nextThinkTick: number;
+  /** D-65: liege realm (0 = independent). */
+  liege: number;
+  /** D-65: obligation level toward the liege: 0 Low, 1 Normal, 2 High. */
+  obligation: 0 | 1 | 2;
+  /** Tick the realm became a vassal. */
+  vassalSince: number;
+  /** D-67: tyranny felt toward the liege (opinion malus, decays). */
+  tyranny: number;
+}
+
+/** D-63: a group of counties (CK3 duchy), generated per match. */
+export interface Duchy {
+  id: number;
+  name: string;
+  seat: number;
+  counties: number[];
+  /** Realm holding the title (D-64), 0 = untitled. */
+  holder: number;
 }
 
 export type ArmyState = "gathering" | "idle" | "moving" | "battle" | "siege" | "routed";
@@ -134,7 +152,11 @@ export interface BattleReport {
 }
 
 /** D-56: why a war is fought. */
-export type CasusBelli = { kind: "border"; county: number } | { kind: "subjugate" };
+export type CasusBelli =
+  | { kind: "border"; county: number }
+  | { kind: "subjugate" }
+  | { kind: "duchy"; duchy: number }
+  | { kind: "independence" };
 
 /** D-55..D-59: a declared war between two sides. */
 export interface War {
@@ -210,7 +232,13 @@ export type Command =
   | { kind: "declareWar"; target: number; cb: CasusBelli }
   | { kind: "peace"; war: number; offer: PeaceKind }
   | { kind: "proposePact"; target: number; pact: PactKind }
-  | { kind: "breakPact"; target: number };
+  | { kind: "breakPact"; target: number }
+  | { kind: "createTitle"; duchy: number }
+  | { kind: "grantCounty"; county: number; knight: number }
+  | { kind: "revokeCounty"; county: number }
+  | { kind: "offerVassalage"; target: number }
+  | { kind: "setObligation"; vassal: number; level: 0 | 1 | 2 }
+  | { kind: "absorbVassal"; vassal: number };
 
 export type GameEventKind = "conquest" | "attacked" | "eliminated" | "settled" | "info";
 
@@ -238,6 +266,9 @@ export interface GameState {
   /** Owner realm per county (0 = unclaimed). Written only by territory.ts. */
   countyOwner: Uint16Array;
   counties: County[];
+  /** D-63: duchies and the duchy of each county. */
+  duchies: Duchy[];
+  countyDuchy: Int32Array;
   nextHoldingId: number;
   claims: Claim[];
   realms: Realm[]; // index = id, realms[0] is a placeholder

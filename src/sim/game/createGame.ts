@@ -11,6 +11,7 @@ import { setupCharacters } from "./characters";
 import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
 import type { GameState, HoldingKind, Realm, RealmKind } from "./types";
+import { generateDuchies } from "./duchies";
 
 const START_TROOPS = 1500;
 const START_GOLD = 250;
@@ -39,7 +40,7 @@ export interface GameOptions {
   playerName: string;
 }
 
-function makeRealm(id: number, name: string, color: number, kind: RealmKind): Realm {
+export function makeRealm(id: number, name: string, color: number, kind: RealmKind): Realm {
   return {
     id, name, color, kind,
     alive: true,
@@ -55,6 +56,10 @@ function makeRealm(id: number, name: string, color: number, kind: RealmKind): Re
     attitude: 0,
     grudges: {},
     nextThinkTick: 0,
+    liege: 0,
+    obligation: 1,
+    vassalSince: 0,
+    tyranny: 0,
   };
 }
 
@@ -75,6 +80,8 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     geo,
     countyOwner: new Uint16Array(geo.count),
     counties: [],
+    duchies: [],
+    countyDuchy: new Int32Array(geo.count),
     nextHoldingId: 1,
     claims: [],
     realms: [makeRealm(0, "", 0, "minor")],
@@ -109,6 +116,8 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     const dev = Math.round(Math.min(25, 3 + density * 18 + rng() * 4));
     state.counties.push(createCountyData(g.id, holdingFor(rng), dev));
   }
+
+  generateDuchies(state);
 
   const player = makeRealm(1, opts.playerName, PLAYER_COLOR, "player");
   player.alive = false; // until spawned

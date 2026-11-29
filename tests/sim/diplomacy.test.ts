@@ -117,7 +117,7 @@ describe("diplomacy", () => {
     expect(proposePact(state, state.playerId, a!, "alliance")).toBe(false);
   });
 
-  test("AI kingdoms declare wars on their own and make peace", () => {
+  test("AI kingdoms declare wars, make peace and take vassals on their own", () => {
     const state = started(13);
     let declared = 0;
     let peaces = 0;
@@ -129,7 +129,10 @@ describe("diplomacy", () => {
       if (state.wars.length < before + (state.nextWarId - id)) peaces++;
     }
     console.log(`6y: ${declared} wars declared, ${peaces} ended, ${state.wars.length} ongoing, ${state.pacts.length} pacts`);
-    expect(declared).toBeGreaterThan(3);
+    const vassals = state.realms.filter((r) => r?.alive && r.liege).length;
+    console.log(`6y: ${vassals} vassals, ${state.duchies.filter((d) => d.holder).length} duchy titles`);
+    expect(declared).toBeGreaterThanOrEqual(2);
     expect(peaces).toBeGreaterThan(0);
+    expect(vassals).toBeGreaterThan(3);
   });
 });

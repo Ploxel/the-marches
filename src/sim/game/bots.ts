@@ -7,9 +7,13 @@ import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garris
 import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentsOfRealm, startBuilding } from "./actions";
 import { countiesOf, levyCap } from "./counties";
 import { bestFreeCommander } from "./characters";
-import { borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim } from "./territory";
+import { blocOf, borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim, topLiege, vassalsOf } from "./territory";
 import { BUILDINGS, UNITS } from "./units";
 import { allies, casusBelli, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
+import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
+import { ABSORB_GOLD_PER_COUNTY, absorbBlocker, absorbVassal, grantBlocker, grantCounty, offerVassalage, offerVassalageBlocker } from "./vassals";
+import { domainLimit } from "./economy";
+import { charactersOf } from "./characters";
 import type { Army, BuildingId, CasusBelli, GameState, Realm, RegimentType } from "./types";
 
 export const BOT_THINK_INTERVAL = 6; // days
@@ -133,9 +137,15 @@ function considerWar(state: GameState, realm: Realm): void {
   if (state.rng() > 0.2) return; // roughly monthly, staggered
   const mine = Math.max(100, realmStrength(state, realm.id) + availableLevies(state, realm.id));
   let best: { target: number; cb: CasusBelli; score: number } | null = null;
-  for (const [id] of borderingRealms(state, realm.id)) {
-    if (!id || (id === state.playerId && state.tick < PLAYER_GRACE_DAYS)) continue;
+  for (const id of neighbourRealms(state, realm.id)) {
+    if (id === state.playerId && state.tick < PLAYER_GRACE_DAYS) continue;
     if (declareBlocker(state, realm.id, id)) continue;
+    // D-69: a weak minor may swear fealty without a fight.
+    const t = state.realms[id]!;
+    if (t.kind === "minor" && state.rng() < 0.5 && !offerVassalageBlocker(state, realm, t)) {
+      offerVassalage(state, realm, t);
+      return;
+    }
     const theirs = Math.max(
       100,
       realmStrength(state, id) + availableLevies(state, id) + allies(state, id).reduce((s, a) => s + realmStrength(state, a), 0),
@@ -145,7 +155,7 @@ function considerWar(state: GameState, realm: Realm): void {
     const score = 0.45 * military + 0.3 * hostility + 0.25 * expansionism(realm.id);
     if (score <= 0.55 || (best && score <= best.score)) continue;
     const cbs = casusBelli(state, realm.id, id);
-    let cb: CasusBelli | undefined = cbs.find((c) => c.kind === "subjugate");
+    let cb: CasusBelli | undefined = cbs.find((c) => c.kind === "duchy") ?? cbs.find((c) => c.kind === "subjugate");
     if (!cb) {
       let bestF = -Infinity;
       for (const c of cbs) {
@@ -161,6 +171,48 @@ function considerWar(state: GameState, realm: Realm): void {
     if (cb) best = { target: id, cb, score };
   }
   if (best) declareWar(state, realm.id, best.target, best.cb);
+}
+
+/** Independent realms bordering our realm (us and our vassals). */
+function neighbourRealms(state: GameState, id: number): Set<number> {
+  const mine = new Set(blocOf(state, id));
+  const out = new Set<number>();
+  for (let c = 0; c < state.countyOwner.length; c++) {
+    if (!mine.has(state.countyOwner[c]!)) continue;
+    for (const nb of state.geo.counties[c]!.neighbors) {
+      const o = state.countyOwner[nb]!;
+      if (o && !mine.has(o)) out.add(topLiege(state, o));
+    }
+  }
+  out.delete(id);
+  return out;
+}
+
+/** D-69: titles, grants and absorption — the feudal housekeeping of an AI kingdom. */
+function manageRealm(state: GameState, realm: Realm): void {
+  if (state.rng() > 0.25) return;
+  for (const d of state.duchies) {
+    if (realm.gold > TITLE_COST + 150 && !titleBlocker(state, realm, d)) {
+      createTitle(state, realm, d);
+      return;
+    }
+  }
+  for (const v of vassalsOf(state, realm.id)) {
+    const vr = state.realms[v]!;
+    if (realm.gold > vr.counties * ABSORB_GOLD_PER_COUNTY + 200 && !absorbBlocker(state, realm, vr)) {
+      absorbVassal(state, realm, vr);
+      return;
+    }
+  }
+  // Over the domain limit: grant the farthest settled county to a free knight.
+  const held = countiesOf(state, realm.id).reduce((s, c) => s + c.holdings.length, 0);
+  if (held < domainLimit(state, realm) + 2 || realm.capital < 0) return;
+  const knight = charactersOf(state, realm.id).find((c) => c.role === "knight" && !c.army);
+  if (!knight || charactersOf(state, realm.id).filter((c) => c.role === "knight").length < 2) return;
+  const far = countiesOf(state, realm.id)
+    .filter((c) => c.holdings.length && c.id !== realm.capital)
+    .sort((a, b) => countyDistance(state, b.id, realm.capital) - countyDistance(state, a.id, realm.capital))[0];
+  if (far && !grantBlocker(state, realm, far.id, knight.id)) grantCounty(state, realm, far.id, knight.id);
 }
 
 /** D-60: kingdoms that like each other sign non-aggression pacts, then alliances. */
@@ -276,6 +328,7 @@ export function botThink(state: GameState, realm: Realm): void {
   }
   realm.attitude = Math.min(60, realm.attitude + 1);
   invest(state, realm);
+  manageRealm(state, realm);
   considerPacts(state, realm);
   considerWar(state, realm);
   mobilise(state, realm);

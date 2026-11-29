@@ -23,7 +23,7 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 - [ ] **Phase 01.36: Visual polish — borders and growing cities (INSERTED)** - Smooth vector realm/county borders, soft territory fill, settlements that grow with population
 - [ ] **Phase 01.4: CK3 battles and war (INSERTED)** - Battle phases, supply/attrition, fort sieges, merge/split
 - [x] **Phase 01.5: Diplomacy (INSERTED)** - Casus belli, war score, peace, pacts, alliances
-- [ ] **Phase 2: Fief Construction + Vassalage** - AoE-style buildable grid layer and feudal vassalage contracts, built in parallel on Phase 1 primitives
+- [ ] **Phase 2: Fief Construction + Vassalage** - (slice 1 done 2026-11-29: duchies + vassals, see phases/02-provinces-and-vassals) AoE-style buildable grid layer and feudal vassalage contracts, built in parallel on Phase 1 primitives
 - [ ] **Phase 3: Recruitment & Veterancy + Heraldry** - Local troop recruitment with veteran progression, plus knighthood-gated heraldry
 - [ ] **Phase 4: Streaming Logistics Economy** - Foxhole-style physical resource transport that replaces Phase 1's single-gold economy module wholesale
 - [ ] **Phase 5: NPC Priority Matrix** - RimWorld-style numerical task-priority automation for individual fief workers

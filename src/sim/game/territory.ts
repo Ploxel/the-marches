@@ -32,6 +32,40 @@ export function setCountyOwner(state: GameState, county: number, owner: number):
   state.claims = state.claims.filter((c) => c.county !== county);
 }
 
+// ---------- realm hierarchy (D-65) ----------
+
+/** The independent realm at the top of `id`'s liege chain (itself if independent). */
+export function topLiege(state: GameState, id: number): number {
+  let r = id;
+  for (let guard = 0; guard < 8; guard++) {
+    const l = state.realms[r]?.liege ?? 0;
+    if (!l || !state.realms[l]?.alive) return r;
+    r = l;
+  }
+  return r;
+}
+
+/** Direct vassals of a realm. */
+export function vassalsOf(state: GameState, id: number): number[] {
+  const out: number[] = [];
+  for (const r of state.realms) if (r && r.alive && r.liege === id && r.id !== id) out.push(r.id);
+  return out;
+}
+
+/** The realm and every vassal below it. */
+export function blocOf(state: GameState, id: number): number[] {
+  const out = [id];
+  for (let i = 0; i < out.length; i++) for (const v of vassalsOf(state, out[i]!)) out.push(v);
+  return out;
+}
+
+export const sameRealm = (state: GameState, a: number, b: number) => !!a && !!b && topLiege(state, a) === topLiege(state, b);
+
+/** Area of a realm with all its vassals (dominance, leaderboard). */
+export function blocArea(state: GameState, id: number): number {
+  return blocOf(state, id).reduce((s, r) => s + state.realms[r]!.area, 0);
+}
+
 export function countiesOfRealm(state: GameState, realmId: number): number[] {
   const out: number[] = [];
   const o = state.countyOwner;
@@ -67,6 +101,10 @@ export function eliminate(state: GameState, realm: Realm, by: number): void {
   if (!realm.alive) return;
   realm.alive = false;
   realm.troops = 0;
+  // Its vassals go free; it no longer serves anyone.
+  for (const v of vassalsOf(state, realm.id)) state.realms[v]!.liege = 0;
+  realm.liege = 0;
+  for (const d of state.duchies) if (d.holder === realm.id) d.holder = 0;
   // Remnant counties go to the conqueror (or fall back to unclaimed land).
   for (const c of countiesOfRealm(state, realm.id)) setCountyOwner(state, c, by);
   state.claims = state.claims.filter((c) => c.realm !== realm.id);

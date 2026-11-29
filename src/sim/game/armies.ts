@@ -10,10 +10,11 @@ import { countiesOf, countyName, holdingStats } from "./counties";
 import { characterById } from "./characters";
 import { applyLosses, recountArmy, regimentsOf } from "./armyUnits";
 
-import { countiesOfRealm, countyDistance } from "./territory";
-import { canEnter, hostileHeld, setMarchHome } from "./diplomacy";
+import { countiesOfRealm, countyDistance, sameRealm, vassalsOf } from "./territory";
+import { LEVY_SHARE } from "./economy";
+import { atWar, canEnter, hostileHeld, setMarchHome } from "./diplomacy";
 import { battlesTick, setRouter } from "./battles";
-import type { Army, GameState, Realm } from "./types";
+import type { Army, County, GameState, Realm } from "./types";
 
 export { advantage } from "./battles";
 
@@ -83,9 +84,20 @@ export function armiesOf(state: GameState, realmId: number): Army[] {
   return state.armies.filter((a) => a.owner === realmId);
 }
 
+/** Counties a realm can levy from, with the share it may take (own 1, vassals by obligation, D-65). */
+export function levySources(state: GameState, realmId: number): { county: County; share: number }[] {
+  const out = countiesOf(state, realmId).map((county) => ({ county, share: 1 }));
+  for (const v of vassalsOf(state, realmId)) {
+    if (atWar(state, v, realmId)) continue;
+    const share = LEVY_SHARE[state.realms[v]!.obligation];
+    for (const county of countiesOf(state, v)) out.push({ county, share });
+  }
+  return out;
+}
+
 export function availableLevies(state: GameState, realmId: number): number {
   let n = 0;
-  for (const c of countiesOf(state, realmId)) n += c.levies;
+  for (const s of levySources(state, realmId)) n += s.county.levies * s.share;
   return n;
 }
 
@@ -125,8 +137,8 @@ export function raiseArmy(state: GameState, realmId: number, rally: number, opts
   let levies = 0;
   const levyFrom: Record<number, number> = {};
   let farthest = 0;
-  for (const c of countiesOf(state, realmId)) {
-    const n = Math.floor(c.levies * share);
+  for (const { county: c, share: owed } of levySources(state, realmId)) {
+    const n = Math.floor(c.levies * share * owed);
     if (n <= 0) continue;
     levyFrom[c.id] = n;
     levies += n;
@@ -381,7 +393,7 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   const county = army.county;
   const data = state.counties[county]!;
   const attacker = state.realms[army.owner]!;
-  if (state.countyOwner[county] === army.owner) {
+  if (sameRealm(state, state.countyOwner[county]!, army.owner) && !atWar(state, state.countyOwner[county]!, army.owner)) {
     const was = data.occupier ? state.realms[data.occupier]!.name : "the enemy";
     data.occupier = 0;
     if (army.owner === state.playerId) state.events.push({ tick: state.tick, kind: "conquest", text: `${countyName(state, county)} is liberated from ${was}.`, realm: army.owner });

@@ -8,8 +8,10 @@ import { economyTick } from "./economy";
 import { buyRegiment, convertHolding, foundHolding, militaryTick, startBuilding } from "./actions";
 import { countiesTick, countyName } from "./counties";
 import { charactersTick } from "./characters";
-import { claimsTick, startClaim } from "./territory";
+import { blocArea, claimsTick, startClaim } from "./territory";
 import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./diplomacy";
+import { createTitle, duchiesTick } from "./duchies";
+import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
 import type { Command, GameState } from "./types";
 import { VICTORY_SHARE } from "./types";
 
@@ -78,6 +80,32 @@ function applyCommand(state: GameState, cmd: Command): void {
     case "breakPact":
       if (playing) breakPact(state, player.id, cmd.target);
       return;
+    case "createTitle": {
+      const d = state.duchies[cmd.duchy];
+      if (playing && d) createTitle(state, player, d);
+      return;
+    }
+    case "grantCounty":
+      if (playing) grantCounty(state, player, cmd.county, cmd.knight);
+      return;
+    case "revokeCounty":
+      if (playing) revokeCounty(state, player, cmd.county);
+      return;
+    case "offerVassalage": {
+      const t = state.realms[cmd.target];
+      if (playing && t) offerVassalage(state, player, t);
+      return;
+    }
+    case "setObligation": {
+      const v = state.realms[cmd.vassal];
+      if (playing && v) setObligation(state, player, v, cmd.level);
+      return;
+    }
+    case "absorbVassal": {
+      const v = state.realms[cmd.vassal];
+      if (playing && v) absorbVassal(state, player, v);
+      return;
+    }
     case "assignCommander": {
       const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
       if (army) assignCommander(state, army, cmd.character);
@@ -97,7 +125,8 @@ function checkEnd(state: GameState): void {
   }
   for (const realm of state.realms) {
     if (!realm?.alive || realm.kind === "minor") continue;
-    if (realm.area / land >= VICTORY_SHARE) {
+    if (realm.liege) continue;
+    if (blocArea(state, realm.id) / land >= VICTORY_SHARE) {
       state.result = { winner: realm.id, playerWon: realm.id === player.id, reason: "dominance" };
       state.phase = "over";
       return;
@@ -127,6 +156,8 @@ export function step(state: GameState): void {
   });
   armiesTick(state);
   diplomacyTick(state);
+  vassalsTick(state);
+  duchiesTick(state);
   countiesTick(state);
   militaryTick(state);
   charactersTick(state);

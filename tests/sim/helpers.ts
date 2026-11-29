@@ -41,7 +41,7 @@ export function forceWar(state: GameState, attacker: number, defender: number, g
     defender,
     attackers: [attacker],
     defenders: [defender],
-    cb: { kind: "subjugate" },
+    cb: goal.length ? { kind: "border", county: goal[0]! } : { kind: "subjugate" },
     goal,
     startTick: state.tick,
     battleScore: 0,

@@ -4,7 +4,8 @@
 // and non-aggression pacts forbid wars; allies join them. Opinion between
 // realms is a sum of named factors so the UI can explain it.
 import { countyName } from "./counties";
-import { countiesOfRealm, eliminate, setCountyOwner } from "./territory";
+import { blocArea, blocOf, countiesOfRealm, eliminate, sameRealm, setCountyOwner, topLiege } from "./territory";
+import { duchyOf } from "./duchies";
 import type { AdvantageFactor, CasusBelli, GameState, PactKind, PeaceKind, Realm, War } from "./types";
 
 export const TRUCE_DAYS = 365 * 5;
@@ -15,13 +16,25 @@ const REPARATIONS_MONTHS = 6;
 
 // ---------- relations ----------
 
+/** Injected state for side inheritance (set by diplomacyTick and declareWar callers). */
+let lieges: (id: number) => number = () => 0;
+
+/** Side of `realm` in `war`: listed directly, or inherited from its liege (D-65). */
 export function sideOf(war: War, realm: number): 0 | 1 | -1 {
-  if (war.attackers.includes(realm)) return 0;
-  if (war.defenders.includes(realm)) return 1;
+  for (let r = realm, guard = 0; r && guard < 8; r = lieges(r), guard++) {
+    if (war.attackers.includes(r)) return 0;
+    if (war.defenders.includes(r)) return 1;
+  }
   return -1;
 }
 
+/** Bind side inheritance to a game state (called whenever a state is stepped or inspected). */
+export function bindLieges(state: GameState): void {
+  lieges = (id) => (state.realms[id]?.alive ? state.realms[id]!.liege : 0);
+}
+
 export function warBetween(state: GameState, a: number, b: number): War | undefined {
+  bindLieges(state);
   return state.wars.find((w) => {
     const sa = sideOf(w, a);
     const sb = sideOf(w, b);
@@ -34,6 +47,7 @@ export function atWar(state: GameState, a: number, b: number): boolean {
 }
 
 export function warsOf(state: GameState, realm: number): War[] {
+  bindLieges(state);
   return state.wars.filter((w) => sideOf(w, realm) >= 0);
 }
 
@@ -53,7 +67,8 @@ export function truceBetween(state: GameState, a: number, b: number) {
 export function canEnter(state: GameState, realm: number, county: number): boolean {
   const owner = state.countyOwner[county]!;
   if (!owner || owner === realm) return true;
-  return atWar(state, realm, owner) || !!pactBetween(state, realm, owner, "alliance");
+  if (atWar(state, realm, owner)) return true;
+  return sameRealm(state, realm, owner) || !!pactBetween(state, topLiege(state, realm), topLiege(state, owner), "alliance");
 }
 
 /** Is this county held against `realm` (enemy-owned and not occupied by our side, or occupied by the enemy)? */
@@ -85,7 +100,7 @@ export function opinionFactors(state: GameState, of: number, toward: number): Ad
   const out: AdvantageFactor[] = [];
   if (of === toward) return out;
   const me = state.realms[of]!;
-  if (borders(state, of, toward)) out.push({ label: "Border friction", value: -10 });
+  if (!sameRealm(state, of, toward) && borders(state, of, toward)) out.push({ label: "Border friction", value: -10 });
   if (atWar(state, of, toward)) out.push({ label: "At war", value: -60 });
   const grudge = me.grudges[toward] ?? 0;
   if (grudge > 5) out.push({ label: "Recent bloodshed", value: -Math.min(30, Math.round(grudge / 6)) });
@@ -97,8 +112,21 @@ export function opinionFactors(state: GameState, of: number, toward: number): Ad
   if (theirEnemies.some((e) => myEnemies.has(e))) out.push({ label: "Common enemy", value: 20 });
   const agg = state.lastAggression[toward];
   if (agg !== undefined && state.tick - agg < 365 * 3) out.push({ label: "Warmonger", value: -10 });
-  if (realmStrength(state, toward) > realmStrength(state, of) * 2.5) out.push({ label: "Fears their might", value: -15 });
+  if (!sameRealm(state, of, toward) && realmStrength(state, toward) > realmStrength(state, of) * 2.5) out.push({ label: "Fears their might", value: -15 });
   if (toward === state.playerId && me.kind === "kingdom") out.push({ label: "Attitude toward you", value: Math.round(me.attitude / 4) });
+  if (me.liege === toward) out.push(...vassalFactors(state, me, state.realms[toward]!));
+  return out;
+}
+
+/** D-67: how a vassal feels about its liege's contract and rule. */
+export function vassalFactors(state: GameState, vassal: Realm, liege: Realm): AdvantageFactor[] {
+  const out: AdvantageFactor[] = [];
+  out.push({ label: ["Light obligations", "Customary obligations", "Heavy obligations"][vassal.obligation]!, value: [15, 0, -20][vassal.obligation]! });
+  if (realmStrength(state, liege.id) > 3 * realmStrength(state, vassal.id)) out.push({ label: "Respects your might", value: 10 });
+  const years = Math.floor((state.tick - vassal.vassalSince) / 365);
+  if (years > 0) out.push({ label: "Years of service", value: Math.min(10, years) });
+  if (vassal.tyranny > 1) out.push({ label: "Tyranny", value: -Math.round(vassal.tyranny) });
+  else if (vassal.tyranny < -1) out.push({ label: "Grateful for the grant", value: -Math.round(vassal.tyranny) });
   return out;
 }
 
@@ -110,26 +138,38 @@ export const opinion = (state: GameState, of: number, toward: number) => opinion
 export function casusBelli(state: GameState, attacker: number, target: number): CasusBelli[] {
   const out: CasusBelli[] = [];
   const t = state.realms[target];
-  if (!t?.alive || attacker === target) return out;
+  const a = state.realms[attacker];
+  if (!t?.alive || !a?.alive || attacker === target || a.liege || t.liege) return out;
+  const mine = new Set(blocOf(state, attacker));
+  const theirs = new Set(blocOf(state, target));
   const seen = new Set<number>();
-  for (const c of countiesOfRealm(state, attacker)) {
+  const border: CasusBelli[] = [];
+  for (let c = 0; c < state.countyOwner.length; c++) {
+    if (!mine.has(state.countyOwner[c]!)) continue;
     for (const nb of state.geo.counties[c]!.neighbors) {
-      if (state.countyOwner[nb] === target && !seen.has(nb)) {
+      if (theirs.has(state.countyOwner[nb]!) && !seen.has(nb)) {
         seen.add(nb);
-        out.push({ kind: "border", county: nb });
+        border.push({ kind: "border", county: nb });
       }
     }
   }
-  const a = state.realms[attacker]!;
+  // D-64: duchy claims on titles we hold where they hold land.
+  for (const d of state.duchies) {
+    if (d.holder === attacker && d.counties.some((c) => theirs.has(state.countyOwner[c]!))) out.push({ kind: "duchy", duchy: d.id });
+  }
   if (t.kind === "minor" && a.kind !== "minor" && seen.size && realmStrength(state, attacker) > realmStrength(state, target)) {
     out.unshift({ kind: "subjugate" });
   }
-  return out;
+  return [...out, ...border];
 }
 
 export function declareBlocker(state: GameState, attacker: number, target: number): string | null {
   const t = state.realms[target];
   if (!t?.alive) return "There is no such realm.";
+  const a = state.realms[attacker]!;
+  if (a.liege) return `Vassals don't wage their own wars — ${state.realms[a.liege]!.name} does.`;
+  if (t.liege) return `${t.name} is a vassal of ${state.realms[topLiege(state, target)]!.name} — declare on its liege.`;
+  if (sameRealm(state, attacker, target)) return "They are part of your realm.";
   if (atWar(state, attacker, target)) return "Already at war.";
   if (truceBetween(state, attacker, target)) return "A truce binds you — wait for it to end.";
   if (pactBetween(state, attacker, target, "nap")) return "You have a non-aggression pact — break it first.";
@@ -139,17 +179,33 @@ export function declareBlocker(state: GameState, attacker: number, target: numbe
 }
 
 function cbGoal(state: GameState, target: number, cb: CasusBelli): number[] {
-  return cb.kind === "border" ? [cb.county] : countiesOfRealm(state, target);
+  if (cb.kind === "border") return [cb.county];
+  if (cb.kind === "duchy") {
+    const theirs = new Set(blocOf(state, target));
+    return state.duchies[cb.duchy]!.counties.filter((c) => theirs.has(state.countyOwner[c]!));
+  }
+  if (cb.kind === "subjugate") return countiesOfRealm(state, target);
+  return [];
 }
 
 export function cbLabel(state: GameState, cb: CasusBelli): string {
-  return cb.kind === "border" ? `Border war for ${countyName(state, cb.county)}` : "Subjugation";
+  if (cb.kind === "border") return `Border war for ${countyName(state, cb.county)}`;
+  if (cb.kind === "duchy") return `Claim on the ${state.duchies[cb.duchy]!.name}`;
+  if (cb.kind === "independence") return "War of independence";
+  return "Subjugation";
 }
 
 export function declareWar(state: GameState, attacker: number, target: number, cb: CasusBelli): War | null {
   if (declareBlocker(state, attacker, target)) return null;
-  const valid = casusBelli(state, attacker, target).some((c) => c.kind === cb.kind && (c.kind !== "border" || (cb.kind === "border" && c.county === cb.county)));
+  const valid = casusBelli(state, attacker, target).some(
+    (c) => c.kind === cb.kind && (c.kind !== "border" || (cb.kind === "border" && c.county === cb.county)) && (c.kind !== "duchy" || (cb.kind === "duchy" && c.duchy === cb.duchy)),
+  );
   if (!valid) return null;
+  return startWar(state, attacker, target, cb);
+}
+
+/** Open a war without checking the declaration rules (also used for revolts). */
+export function startWar(state: GameState, attacker: number, target: number, cb: CasusBelli): War {
   const war: War = {
     id: state.nextWarId++,
     attacker,
@@ -180,7 +236,8 @@ export function declareWar(state: GameState, attacker: number, target: number, c
 
 /** D-58: warscore, positive favours the attacker, with its parts for the UI. */
 export function warscoreParts(state: GameState, war: War): AdvantageFactor[] {
-  const areaOf = (side: number[]) => side.reduce((s, r) => s + (state.realms[r]?.area ?? 0), 0) || 1;
+  bindLieges(state);
+  const areaOf = (side: number[]) => side.reduce((s, r) => s + (state.realms[r]?.alive ? (war.cb.kind === "independence" ? state.realms[r]!.area : blocArea(state, r)) : 0), 0) || 1;
   let occByAtt = 0;
   let occByDef = 0;
   for (let c = 0; c < state.countyOwner.length; c++) {
@@ -188,14 +245,16 @@ export function warscoreParts(state: GameState, war: War): AdvantageFactor[] {
     if (!occ) continue;
     const owner = state.countyOwner[c]!;
     const area = state.geo.counties[c]!.area;
-    if (war.attackers.includes(occ) && war.defenders.includes(owner)) occByAtt += area;
-    if (war.defenders.includes(occ) && war.attackers.includes(owner)) occByDef += area;
+    const so = sideOf(war, occ);
+    const sw = sideOf(war, owner);
+    if (so === 0 && sw === 1) occByAtt += area;
+    if (so === 1 && sw === 0) occByDef += area;
   }
   const parts: AdvantageFactor[] = [
     { label: "Battles", value: Math.round(war.battleScore) },
     { label: "Occupation", value: Math.round(60 * (occByAtt / areaOf(war.defenders)) - 60 * (occByDef / areaOf(war.attackers))) },
   ];
-  const goalHeld = war.goal.length > 0 && war.goal.every((c) => war.attackers.includes(state.counties[c]!.occupier) || war.attackers.includes(state.countyOwner[c]!));
+  const goalHeld = war.goal.length > 0 && war.goal.every((c) => sideOf(war, state.counties[c]!.occupier) === 0 || sideOf(war, state.countyOwner[c]!) === 0);
   if (goalHeld) parts.push({ label: "War goal held", value: 25 });
   return parts;
 }
@@ -214,15 +273,36 @@ export function recordBattle(state: GameState, winner: number, loser: number, wi
 
 /** End a war. `winner` 0 = attackers, 1 = defenders, -1 = white peace. */
 export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
-  const all = [...war.attackers, ...war.defenders];
+  bindLieges(state);
+  const inWar = (r: number) => sideOf(war, r) >= 0;
   // Occupations between the warring sides end.
-  for (const c of state.counties) if (c.occupier && all.includes(c.occupier) && all.includes(state.countyOwner[c.id]!)) c.occupier = 0;
+  for (const c of state.counties) if (c.occupier && inWar(c.occupier) && inWar(state.countyOwner[c.id]!)) c.occupier = 0;
+  const all = state.realms.filter((r) => r?.alive && inWar(r.id)).map((r) => r!.id);
   const a = state.realms[war.attacker]!;
   const d = state.realms[war.defender]!;
   let text = "";
-  if (winner === 0) {
-    for (const c of war.goal) if (state.countyOwner[c] === war.defender) setCountyOwner(state, c, war.attacker);
-    text = `${a.name} wins the war against ${d.name}${war.cb.kind === "border" ? ` and takes ${countyName(state, war.goal[0]!)}` : " and subjugates them"}.`;
+  if (winner === 0 && war.cb.kind === "independence") {
+    a.liege = 0;
+    a.tyranny = 0;
+    text = `${a.name} wins its independence from ${d.name}.`;
+  } else if (winner === 1 && war.cb.kind === "independence") {
+    for (const c of countiesOfRealm(state, a.id)) setCountyOwner(state, c, d.id);
+    text = `${d.name} crushes the revolt of ${a.name} and seizes its lands.`;
+    eliminate(state, a, d.id);
+  } else if (winner === 0 && war.cb.kind === "subjugate") {
+    makeVassal(state, d, a.id);
+    text = `${a.name} subjugates ${d.name}, which becomes its vassal.`;
+  } else if (winner === 0) {
+    let taken = 0;
+    for (const c of war.goal) {
+      if (sideOf(war, state.countyOwner[c]!) === 1) {
+        const loser = state.realms[state.countyOwner[c]!]!;
+        setCountyOwner(state, c, war.attacker);
+        taken++;
+        if (loser.alive && loser.counties === 0) eliminate(state, loser, war.attacker);
+      }
+    }
+    text = `${a.name} wins the war against ${d.name}${war.cb.kind === "border" ? ` and takes ${countyName(state, war.goal[0]!)}` : ` and takes ${taken} counties of the ${duchyOf(state, war.goal[0] ?? 0).name}`}.`;
     if (d.alive && d.counties === 0) eliminate(state, d, war.attacker);
   } else if (winner === 1) {
     const pay = Math.max(0, Math.min(a.gold, a.income * REPARATIONS_MONTHS));
@@ -236,10 +316,20 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
   state.wars = state.wars.filter((w) => w !== war);
   // Armies left in former enemy land march home.
   for (const army of state.armies) {
-    if (!all.includes(army.owner) || canEnter(state, army.owner, army.county)) continue;
+    if (!state.realms[army.owner]?.alive || !all.includes(army.owner) || canEnter(state, army.owner, army.county)) continue;
     marchHome(state, army.owner, army.id);
   }
   if (all.includes(state.playerId) || (a.kind === "kingdom" && d.kind === "kingdom")) state.events.push({ tick: state.tick, kind: "info", text, realm: winner === 1 ? war.defender : war.attacker });
+}
+
+/** D-66: `vassal` swears fealty to `liege` (normal obligations). */
+export function makeVassal(state: GameState, vassal: Realm, liege: number): void {
+  vassal.liege = liege;
+  vassal.obligation = 1;
+  vassal.vassalSince = state.tick;
+  vassal.tyranny = 0;
+  state.pacts = state.pacts.filter((p) => p.a !== vassal.id && p.b !== vassal.id);
+  for (const id of blocOf(state, vassal.id)) state.changed.push(...countiesOfRealm(state, id));
 }
 
 /** Injected by armies.ts (avoids an import cycle): send an army home. */
@@ -273,6 +363,8 @@ export function makePeace(state: GameState, war: War, from: number, offer: Peace
 
 export function pactBlocker(state: GameState, from: number, to: number, kind: PactKind): string | null {
   if (!state.realms[to]?.alive || from === to) return "There is no such realm.";
+  if (state.realms[to]!.liege || state.realms[from]!.liege) return "Vassals can't sign pacts.";
+  if (sameRealm(state, from, to)) return "They are part of your realm.";
   if (atWar(state, from, to)) return "You are at war.";
   if (pactBetween(state, from, to, kind)) return "Already agreed.";
   const op = opinion(state, to, from);
@@ -303,6 +395,7 @@ export function breakPact(state: GameState, from: number, to: number): boolean {
 // ---------- monthly tick ----------
 
 export function diplomacyTick(state: GameState): void {
+  bindLieges(state);
   // A side at ±100 wins at once; everything else is reviewed monthly.
   for (const war of [...state.wars]) {
     const ws = warscore(state, war);

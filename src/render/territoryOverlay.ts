@@ -4,6 +4,7 @@
 // tint on counties being settled. Only counties whose owner changed (and
 // their neighbours) are repainted.
 import type { GameState } from "../sim/game/types";
+import { topLiege } from "../sim/game/territory";
 import type { WorldTiles } from "../sim/world/world";
 
 const KINGDOM_FILL_ALPHA = 118;
@@ -30,6 +31,8 @@ export class TerritoryOverlay {
   private countyTiles: Int32Array;
   private claimSig = "";
   private occupied = new Int32Array(0);
+  /** Top liege painted per county (D-68): repaint when fealty changes. */
+  private top = new Int32Array(0);
 
   constructor(private state: GameState, tiles: WorldTiles) {
     const { width: W, height: H } = state.world;
@@ -63,7 +66,10 @@ export class TerritoryOverlay {
     const prev = this.hovered;
     this.hovered = realmId;
     const o = this.state.countyOwner;
-    for (let c = 0; c < o.length; c++) if ((prev && o[c] === prev) || (realmId && o[c] === realmId)) this.paintCounty(c);
+    for (let c = 0; c < o.length; c++) {
+      const t = o[c] ? topLiege(this.state, o[c]!) : 0;
+      if ((prev && t === prev) || (realmId && t === realmId)) this.paintCounty(c);
+    }
     this.dirty = true;
   }
 
@@ -81,6 +87,15 @@ export class TerritoryOverlay {
       if (this.occupied[c.id] !== c.occupier) {
         this.occupied[c.id] = c.occupier;
         changed.push(c.id);
+      }
+    }
+    if (this.top.length !== this.state.counties.length) this.top = new Int32Array(this.state.counties.length);
+    const o = this.state.countyOwner;
+    for (let c = 0; c < o.length; c++) {
+      const t = o[c] ? topLiege(this.state, o[c]!) : 0;
+      if (this.top[c] !== t) {
+        this.top[c] = t;
+        changed.push(c);
       }
     }
     if (changed.length) {
@@ -107,11 +122,15 @@ export class TerritoryOverlay {
     const realm = owner ? state.realms[owner]! : null;
     const claim = !realm ? state.claims.find((c) => c.county === county) : undefined;
     const claimRealm = claim ? state.realms[claim.realm]! : null;
-    const [r, g, b] = rgb(realm?.color ?? claimRealm?.color ?? 0x3a2c1c);
-    const base = realm
-      ? realm.kind === "minor" ? MINOR_FILL_ALPHA : realm.kind === "player" ? PLAYER_FILL_ALPHA : KINGDOM_FILL_ALPHA
+    // Vassal land wears the liege's colour; the vassal's own colour marks its inner band.
+    const top = owner ? state.realms[topLiege(state, owner)]! : null;
+    const [r, g, b] = rgb(top?.color ?? claimRealm?.color ?? 0x3a2c1c);
+    const [vr, vg, vb] = rgb(realm?.color ?? 0);
+    const isVassal = !!top && top !== realm;
+    const base = top
+      ? top.kind === "minor" ? MINOR_FILL_ALPHA : top.kind === "player" ? PLAYER_FILL_ALPHA : KINGDOM_FILL_ALPHA
       : 0;
-    const fillAlpha = base + (owner && owner === this.hovered ? HOVER_BOOST : 0);
+    const fillAlpha = base + (top && top.id === this.hovered ? HOVER_BOOST : 0);
     const occ = state.counties[county]!.occupier;
     const occRgb = occ && realm ? rgb(state.realms[occ]!.color) : null;
     const tc = this.tileCounty;
@@ -140,6 +159,12 @@ export class TerritoryOverlay {
         data[p + 1] = occRgb[1];
         data[p + 2] = occRgb[2];
         data[p + 3] = band ? 210 : 150;
+      } else if (realm && band && isVassal) {
+        const t = band / BAND;
+        data[p] = vr;
+        data[p + 1] = vg;
+        data[p + 2] = vb;
+        data[p + 3] = Math.min(255, fillAlpha + (BAND_ALPHA - 15) * t);
       } else if (realm && band) {
         const t = band / BAND; // 1 at the border, fading inward
         data[p] = r * (1 - 0.18 * t);

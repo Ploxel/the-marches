@@ -8,6 +8,7 @@ import { createGame, spawnBlocker } from "./sim/game/createGame";
 import { applyCommands, step } from "./sim/game/step";
 import { armiesOf, findPath, maxArmies } from "./sim/game/armies";
 import { canEnter } from "./sim/game/diplomacy";
+import { topLiege } from "./sim/game/territory";
 import { SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
 import type { GameState, HoldingKind } from "./sim/game/types";
 import { HOLDING_MIN_SPACING, holdingBlocker } from "./sim/game/actions";
@@ -269,7 +270,7 @@ async function bootstrap(): Promise<void> {
     const s = session.state;
     hoverCounty = countyAt(e.clientX, e.clientY);
     const owner = hoverCounty >= 0 ? s.countyOwner[hoverCounty]! : 0;
-    session.overlay.setHovered(owner);
+    session.overlay.setHovered(owner ? topLiege(s, owner) : 0);
     renderHover(s, hoverCounty);
     if (placing) {
       const cell = cellAt(e.clientX, e.clientY);
