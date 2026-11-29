@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Browser Sandbox (Grid Pivot)
 status: executing
-last_updated: "2026-11-29T02:02:13.383Z"
+last_updated: "2026-11-29T02:11:41.740Z"
 last_activity: 2026-11-29
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 8
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -25,11 +25,11 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 ## Current Position
 
 Phase: 01 (grid-sandbox-core) — EXECUTING
-Plan: 2 of 8
+Plan: 3 of 8
 Status: Ready to execute
 Last activity: 2026-11-29
 
-Progress: [████░░░░░░] 38%
+Progress: [█████░░░░░] 50%
 
 ## Performance Metrics
 
@@ -57,6 +57,7 @@ Progress: [████░░░░░░] 38%
 
 *Updated after each plan completion*
 | Phase 01 P03 | 15min | 2 tasks | 4 files |
+| Phase 01 P04 | 6min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -76,6 +77,7 @@ Recent decisions affecting current work:
 - Phase 4 (logistics) replaces, not extends, Phase 1's economy module — plan it as a swap.
 - Phase 4 and Phase 6 are flagged "needs research during planning" (research/SUMMARY.md); Phase 1-3 are "standard patterns, skip research-phase."
 - [Phase 01-03]: Resolved 01-03's internal conflict between interfaces section (import TerrainType from GameState.ts) and acceptance criteria (no GameState import) by redeclaring TerrainType locally in resolveCombat.ts — Keeps resolveCombat.ts genuinely zero-dependency per EXP-02's tactical-sub-map-reuse requirement; TerrainType isn't in the plan's required-exports list for this file
+- [Phase 01-04]: Reworded CommandProcessor.ownsTile to destructure owner into a local before comparing, avoiding a grep false-positive on territorySystem's single-writer acceptance check (regex .owner\s*= matches === too)
 
 ### Pending Todos
 
@@ -99,7 +101,7 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-11-29T02:02:13.374Z
-Stopped at: Completed 01-03-PLAN.md
+Last session: 2026-11-29T02:11:41.729Z
+Stopped at: Completed 01-04-PLAN.md
 Resume file: None
 Next step: /gsd-plan-phase 1
