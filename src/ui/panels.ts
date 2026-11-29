@@ -11,9 +11,10 @@ import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
 import { BUILDINGS, BUILDING_IDS, BUILDING_SLOTS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
 import type { Command, GameState, HoldingKind } from "../sim/game/types";
 import { formatCount } from "../render/labels";
+import { advantageTotal, battleOf, sideArmies, sideMen, sideMorale } from "../sim/game/battles";
 
 type Issue = (cmd: Command) => void;
-type Mode = { kind: "county"; county: number } | { kind: "raise"; rally: number } | { kind: "maa" } | null;
+type Mode = { kind: "county"; county: number } | { kind: "raise"; rally: number } | { kind: "maa" } | { kind: "battle"; battle: number } | null;
 
 const TERRAIN_TEXT = ["Deep sea", "Coastal waters", "Desert", "Plains", "Grassland", "Forest", "Hills", "Mountains"];
 const $ = (id: string) => document.getElementById(id)!;
@@ -39,6 +40,10 @@ export function openCounty(county: number): void {
 }
 export function openRaise(rally: number): void {
   mode = { kind: "raise", rally };
+  built = "";
+}
+export function openBattle(battle: number): void {
+  mode = { kind: "battle", battle };
   built = "";
 }
 export function openMenAtArms(): void {
@@ -194,6 +199,32 @@ function renderMaa(state: GameState): string {
   return html;
 }
 
+const PHASE_TEXT = { maneuver: "Manoeuvre", main: "Main battle", pursuit: "Pursuit" } as const;
+
+/** D-48..D-50: both sides, phase, losses and the advantage breakdown. */
+function renderBattle(state: GameState, id: number): string {
+  const b = battleOf(state, id);
+  if (!b) return header("Battle over", "The field is quiet.");
+  let html = header(`Battle of ${countyName(state, b.county)}`, `${PHASE_TEXT[b.phase]} · day ${b.days}`);
+  const totals: [number, number] = [advantageTotal(b.advantage[0]), advantageTotal(b.advantage[1])];
+  for (const side of [0, 1] as const) {
+    const realm = state.realms[b.owners[side]]!;
+    const armies = sideArmies(state, b, side);
+    const men = sideMen(armies);
+    const morale = sideMorale(armies);
+    const won = b.loser !== -1 && b.loser !== side;
+    html += `<div class="spSection" style="color:${hex(realm.color)}">${side === 0 ? "Attacker" : "Defender"} · ${realm.name}${won ? " · winning" : b.loser === side ? " · broken" : ""}</div>`;
+    html += `<div class="spRow"><span>Men</span><b>${formatCount(men)} / ${formatCount(b.startMen[side])}</b></div>`;
+    html += `<div class="spRow"><span>Losses</span><b>${formatCount(b.losses[side])}</b></div>`;
+    html += `<div class="spRow"><span>Morale</span>${bar(morale * 100, "#e2b04a")}</div>`;
+    html += `<div class="spRow"><span>Advantage</span><b>${totals[side] >= 0 ? "+" : ""}${totals[side]}</b></div>`;
+    html += b.advantage[side].map((f) => `<div class="spRow"><span class="spSub">${f.label}</span><span class="spSub">${f.value >= 0 ? "+" : ""}${f.value}</span></div>`).join("");
+  }
+  const diff = totals[0] - totals[1];
+  html += `<div class="spSub">Each point of advantage over the enemy is +3 % damage. ${diff === 0 ? "Evenly matched." : `${state.realms[b.owners[diff > 0 ? 0 : 1]]!.name} has the edge (+${Math.abs(diff)}).`}</div>`;
+  return html;
+}
+
 /** Called a few times a second. */
 export function renderPanels(state: GameState): void {
   stateRef = state;
@@ -212,7 +243,7 @@ export function renderPanels(state: GameState): void {
     $("raiseLevyText").textContent = `${Math.round(share * 100)}% · ${formatCount(availableLevies(state, state.playerId) * share)} men`;
     return;
   }
-  const html = mode.kind === "county" ? renderCounty(state, mode.county) : renderMaa(state);
+  const html = mode.kind === "county" ? renderCounty(state, mode.county) : mode.kind === "battle" ? renderBattle(state, mode.battle) : renderMaa(state);
   if (html !== built) {
     el.innerHTML = html;
     built = html;

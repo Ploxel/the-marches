@@ -31,6 +31,8 @@ interface Chit {
 export class ArmyLayer {
   readonly container = new Container();
   readonly paths = new Graphics();
+  /** Battle markers: crossed swords and a strength bar per battle (D-48). */
+  readonly battles = new Graphics();
   private chits = new Map<number, Chit>();
   selected = 0;
   /** Slot of each army among those standing in the same county. */
@@ -40,6 +42,7 @@ export class ArmyLayer {
   constructor(private state: GameState) {
     this.container.eventMode = "none";
     this.paths.eventMode = "none";
+    this.battles.eventMode = "none";
   }
 
   /** Interpolated tile-space centre of an army. */
@@ -94,6 +97,15 @@ export class ArmyLayer {
   }
 
   /** Screen-space hit test; returns the army id or 0. */
+  /** Battle under the cursor (screen-space radius), or 0. */
+  pickBattle(tileX: number, tileY: number, pxPerTile: number): number {
+    for (const b of this.state.battles) {
+      const s = this.seatOf(b.county);
+      if (Math.hypot(s.x - tileX, s.y - 36 / pxPerTile - tileY) < 22 / pxPerTile) return b.id;
+    }
+    return 0;
+  }
+
   pick(tileX: number, tileY: number, pxPerTile: number): number {
     let best = 0;
     let bestD = (CHIT_W * 0.7) / pxPerTile;
@@ -157,6 +169,32 @@ export class ArmyLayer {
       }
     }
     if (this.selected && !live.has(this.selected)) this.selected = 0;
+
+    // Battle markers above the armies.
+    const bg = this.battles;
+    bg.clear();
+    for (const b of this.state.battles) {
+      const s = this.seatOf(b.county);
+      const cx = s.x;
+      const cy = s.y - 36 * inv;
+      let m0 = 0;
+      let m1 = 0;
+      for (const a of this.state.armies) {
+        if (a.battle !== b.id) continue;
+        if (a.owner === b.owners[0]) m0 += a.size;
+        else m1 += a.size;
+      }
+      const share = m0 / Math.max(1, m0 + m1);
+      bg.circle(cx, cy, 15 * inv).fill({ color: 0x1d1610, alpha: 0.85 }).stroke({ width: 2 * inv, color: 0xf5c84c });
+      bg.moveTo(cx - 8 * inv, cy - 8 * inv).lineTo(cx + 8 * inv, cy + 8 * inv).moveTo(cx + 8 * inv, cy - 8 * inv).lineTo(cx - 8 * inv, cy + 8 * inv).stroke({ width: 3 * inv, color: 0xf3e9d2 });
+      const w = 44 * inv;
+      const top = cy + 19 * inv;
+      const c0 = this.state.realms[b.owners[0]]!.color;
+      const c1 = this.state.realms[b.owners[1]]!.color;
+      bg.rect(cx - w / 2, top, w * share, 6 * inv).fill(c0);
+      bg.rect(cx - w / 2 + w * share, top, w * (1 - share), 6 * inv).fill(c1);
+      bg.rect(cx - w / 2, top, w, 6 * inv).stroke({ width: 1.2 * inv, color: 0x1d1610 });
+    }
 
     // Marching path of the selected army.
     this.paths.clear();

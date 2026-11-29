@@ -3,7 +3,7 @@
 // graph — defend first, then march on the nearest county of a grudge target
 // or the weakest neighbour. Minor polities only defend.
 import { UPKEEP_PER_MAN, maxTroops } from "./economy";
-import { armiesOf, availableLevies, disbandArmy, maxArmies, orderMove, raiseArmy } from "./armies";
+import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garrison, maxArmies, mergeArmies, orderMove, raiseArmy } from "./armies";
 import { buildBlocker, buyBlocker, buyRegiment, regimentsOfRealm, startBuilding } from "./actions";
 import { countiesOf, levyCap } from "./counties";
 import { bestFreeCommander } from "./characters";
@@ -127,6 +127,16 @@ function nearestCountyOf(state: GameState, realmId: number, from: number): numbe
 }
 
 function commandArmies(state: GameState, realm: Realm, target: number): void {
+  // D-54: merge idle armies standing together; storm sieges when overwhelming.
+  for (const a of armiesOf(state, realm.id)) {
+    if (a.state === "siege" && !assaultBlocker(state, a) && a.siege >= 0.5 && a.size >= garrison(state, a.county) * 5) assault(state, a);
+  }
+  const idle = armiesOf(state, realm.id).filter((a) => a.state === "idle" && !a.battle);
+  for (let i = 0; i < idle.length; i++) {
+    for (let j = i + 1; j < idle.length; j++) {
+      if (idle[i]!.county === idle[j]!.county && state.armies.includes(idle[j]!) && state.armies.includes(idle[i]!)) mergeArmies(state, idle[j]!, idle[i]!);
+    }
+  }
   const mine = armiesOf(state, realm.id).filter((a) => a.state !== "routed" && a.state !== "battle" && a.state !== "gathering");
   if (!mine.length) return;
   const own = countiesOfRealm(state, realm.id);

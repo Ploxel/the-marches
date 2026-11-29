@@ -19,7 +19,7 @@ import { Camera } from "./render/camera";
 import { ArmyLayer } from "./render/armyLayer";
 import { BorderLayer, extractEdges } from "./render/borders";
 import { MapDecor } from "./render/mapDecor";
-import { closePanel, initPanels, openCounty, openMenAtArms, openRaise, renderPanels } from "./ui/panels";
+import { closePanel, initPanels, openBattle, openCounty, openMenAtArms, openRaise, renderPanels } from "./ui/panels";
 import { initHud, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
 const WORLD_URL = "/world/avantrere";
@@ -72,7 +72,7 @@ async function bootstrap(): Promise<void> {
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
     const decor = new MapDecor(w, t);
-    container.addChild(terrain, decor.under, territory, borders.container, decor.over, markers.settlements, labels.container, armies.paths, armies.container, markers.feedback);
+    container.addChild(terrain, decor.under, territory, borders.container, decor.over, markers.settlements, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
@@ -95,6 +95,24 @@ async function bootstrap(): Promise<void> {
     onSpeed: (s) => (speed = s),
     onRaise: () => openRaiseNear(-1),
     onMenAtArms: () => openMenAtArms(),
+    onAssault: () => {
+      const sel = session.armies.selected;
+      if (sel) session.state.commands.push({ kind: "assault", army: sel });
+    },
+    onMerge: () => {
+      const s = session.state;
+      const army = s.armies.find((a) => a.id === session.armies.selected);
+      const other = army && s.armies.find((o) => o !== army && o.owner === army.owner && o.county === army.county && !o.battle && o.state !== "routed");
+      if (army && other) s.commands.push({ kind: "merge", army: other.id, into: army.id });
+    },
+    onSplit: () => {
+      const sel = session.armies.selected;
+      if (sel) session.state.commands.push({ kind: "split", army: sel });
+    },
+    onBattle: () => {
+      const army = session.state.armies.find((a) => a.id === session.armies.selected);
+      if (army?.battle) openBattle(army.battle);
+    },
     onAssignCommander: (army, character) => session.state.commands.push({ kind: "assignCommander", army, character }),
     onDisband: () => {
       const sel = session.armies.selected;
@@ -228,6 +246,11 @@ async function bootstrap(): Promise<void> {
     }
     if (d.button !== 0) return;
     const { x, y } = session.camera.screenToTile(e.clientX, e.clientY);
+    const battle = session.armies.pickBattle(x, y, session.camera.scale);
+    if (battle) {
+      openBattle(battle);
+      return;
+    }
     const picked = session.armies.pick(x, y, session.camera.scale);
     const pickedArmy = session.state.armies.find((a) => a.id === picked);
     if (pickedArmy && pickedArmy.owner === session.state.playerId) {

@@ -6,7 +6,7 @@ import { armyUpkeep, atWar, maxTroops, troopGrowth } from "../sim/game/economy";
 import type { GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, formatDate } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
-import { advantage, armiesOf, availableLevies, countyTerrain, maxArmies } from "../sim/game/armies";
+import { advantage, armiesOf, assaultBlocker, assaultCost, availableLevies, countyTerrain, garrison, maxArmies, menIn, supplyLimit } from "../sim/game/armies";
 import { regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
@@ -19,6 +19,10 @@ export interface HudHandlers {
   onDisband(): void;
   onMenAtArms(): void;
   onAssignCommander(army: number, character: number): void;
+  onAssault(): void;
+  onMerge(): void;
+  onSplit(): void;
+  onBattle(): void;
   onRestart(): void;
 }
 
@@ -49,6 +53,10 @@ export function initHud(h: HudHandlers): void {
   $("raiseBtn").addEventListener("click", () => h.onRaise());
   $("disbandBtn").addEventListener("click", () => h.onDisband());
   $("maaBtn").addEventListener("click", () => h.onMenAtArms());
+  $("assaultBtn").addEventListener("click", () => h.onAssault());
+  $("mergeBtn").addEventListener("click", () => h.onMerge());
+  $("splitBtn").addEventListener("click", () => h.onSplit());
+  $("battleBtn").addEventListener("click", () => h.onBattle());
   $<HTMLSelectElement>("armyCmd").addEventListener("change", (e) => {
     const sel = e.target as HTMLSelectElement;
     h.onAssignCommander(Number(sel.dataset.army), Number(sel.value));
@@ -163,6 +171,22 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     $("armyAdv").title = "Commander martial + terrain + traits. Each point of advantage over the enemy is +3 % damage.";
     $("armyUpkeep").textContent = `${armyUpkeep(state, army).toFixed(1)} gold/mo`;
     $("armyMorale").style.width = `${Math.round(army.morale * 100)}%`;
+    // Supply (D-51), siege (D-52), merge/split (D-53), battle (D-48).
+    const men = menIn(state, army.county, army.owner);
+    const limit = supplyLimit(state, army.county, army.owner);
+    $("armySupply").textContent = `${formatCount(men)} / ${formatCount(limit)}${men > limit ? " · attrition!" : ""}`;
+    $("armySupply").style.color = men > limit ? "var(--red)" : "";
+    const sieging = army.state === "siege";
+    $("armySiegeRow").classList.toggle("hidden", !sieging);
+    $("armySiege").style.width = `${Math.round(army.siege * 100)}%`;
+    const mine = army.owner === state.playerId;
+    const why = assaultBlocker(state, army);
+    const assaultBtn = $<HTMLButtonElement>("assaultBtn");
+    assaultBtn.disabled = !mine || !!why;
+    assaultBtn.title = why ?? `Storm ${countyName(state, army.county)} now: costs about ${formatCount(assaultCost(state, army))} men (garrison ${formatCount(garrison(state, army.county))}).`;
+    $<HTMLButtonElement>("mergeBtn").disabled = !mine || !!army.battle || !state.armies.some((o) => o !== army && o.owner === army.owner && o.county === army.county && !o.battle && o.state !== "routed");
+    $<HTMLButtonElement>("splitBtn").disabled = !mine || !!army.battle || army.size < 48;
+    $<HTMLButtonElement>("battleBtn").disabled = !army.battle;
   }
 
   // Settlers under way

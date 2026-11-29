@@ -98,9 +98,35 @@ export interface Army {
   morale: number;
   state: ArmyState;
   readyTick: number;
-  /** Days spent besieging the county it stands in. */
+  /** Siege progress 0..1 on the county it stands in (D-52). */
   siege: number;
-  foe: number;
+  /** Battle id while fighting, 0 otherwise (D-48). */
+  battle: number;
+}
+
+export type BattlePhase = "maneuver" | "main" | "pursuit";
+
+/** One named factor of a side's advantage (D-50), for the battle panel. */
+export interface AdvantageFactor {
+  label: string;
+  value: number;
+}
+
+/** A battle in one county between two realms (D-48..D-50). Side 0 attacked, side 1 defends. */
+export interface Battle {
+  id: number;
+  county: number;
+  owners: [number, number];
+  phase: BattlePhase;
+  /** Days spent in the current phase. */
+  phaseDay: number;
+  days: number;
+  roll: [number, number];
+  advantage: [AdvantageFactor[], AdvantageFactor[]];
+  startMen: [number, number];
+  losses: [number, number];
+  /** Side that broke (set when pursuit begins), -1 while undecided. */
+  loser: -1 | 0 | 1;
 }
 
 export type Command =
@@ -112,7 +138,10 @@ export type Command =
   | { kind: "buyRegiment"; type: RegimentType }
   | { kind: "build"; county: number; building: BuildingId }
   | { kind: "convert"; county: number; holding: HoldingKind }
-  | { kind: "assignCommander"; army: number; character: number };
+  | { kind: "assignCommander"; army: number; character: number }
+  | { kind: "assault"; army: number }
+  | { kind: "merge"; army: number; into: number }
+  | { kind: "split"; army: number };
 
 export type GameEventKind = "conquest" | "attacked" | "eliminated" | "settled" | "info";
 
@@ -145,6 +174,8 @@ export interface GameState {
   playerId: number;
   armies: Army[];
   nextArmyId: number;
+  battles: Battle[];
+  nextBattleId: number;
   regiments: Regiment[];
   nextRegimentId: number;
   characters: Character[];

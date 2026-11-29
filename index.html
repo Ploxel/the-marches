@@ -139,6 +139,10 @@
       .spTable { width: 100%; border-collapse: collapse; }
       .spTable th { text-align: left; font-size: 10px; color: var(--muted); font-weight: 600; padding: 2px; }
       .spTable td { padding: 3px 2px; border-top: 1px solid rgba(255,255,255,0.05); }
+      .armyBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+      .armyBtns button { background: rgba(255,255,255,0.06); border: 1px solid var(--panel-edge); color: var(--ink); border-radius: 4px; padding: 4px; cursor: pointer; font-size: 12px; }
+      .armyBtns button:disabled { opacity: 0.35; cursor: default; }
+      #assaultBtn:not(:disabled) { background: #c8553d; color: #fff3e6; }
       #disbandBtn { background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 5px; cursor: pointer; font-size: 12px; }
 
       /* Above the bar: live attacks */
@@ -230,6 +234,14 @@
       <select id="armyCmd"></select>
       <div class="armyRow"><span>Advantage here</span><b id="armyAdv">0</b></div>
       <div class="armyRow"><span>Upkeep</span><b id="armyUpkeep">0</b></div>
+      <div class="armyRow" title="Men this county can feed. Above it, armies lose men every day."><span>Supply</span><b id="armySupply">0</b></div>
+      <div class="armyRow" id="armySiegeRow"><span>Siege</span><div class="bar small"><div id="armySiege" class="barFill" style="background:#e2b04a"></div></div></div>
+      <div class="armyBtns">
+        <button id="assaultBtn" type="button">Assault</button>
+        <button id="mergeBtn" type="button" title="Merge with your other army here">Merge</button>
+        <button id="splitBtn" type="button" title="Split in half">Split</button>
+        <button id="battleBtn" type="button">Battle</button>
+      </div>
       <div class="armyRow"><span>Morale</span><div class="bar small"><div id="armyMorale" class="barFill"></div></div></div>
       <div id="armyHint">Right-click to march · X disband on own land</div>
       <button id="disbandBtn" type="button">Disband</button>

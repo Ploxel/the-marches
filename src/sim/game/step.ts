@@ -3,7 +3,7 @@
 // Player input only ever reaches the state through state.commands.
 import { spawnPlayer } from "./createGame";
 import { botsTick } from "./bots";
-import { armiesTick, assignCommander, disbandArmy, orderMove, raiseArmy } from "./armies";
+import { armiesTick, assault, assignCommander, disbandArmy, mergeArmies, orderMove, raiseArmy, splitArmy } from "./armies";
 import { economyTick } from "./economy";
 import { buyRegiment, convertHolding, militaryTick, startBuilding } from "./actions";
 import { countiesTick, countyName } from "./counties";
@@ -44,6 +44,22 @@ function applyCommand(state: GameState, cmd: Command): void {
     case "convert":
       if (playing) convertHolding(state, player, cmd.county, cmd.holding);
       return;
+    case "assault": {
+      const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
+      if (army) assault(state, army);
+      return;
+    }
+    case "merge": {
+      const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
+      const into = state.armies.find((a) => a.id === cmd.into && a.owner === player.id);
+      if (army && into) mergeArmies(state, army, into);
+      return;
+    }
+    case "split": {
+      const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
+      if (army) splitArmy(state, army);
+      return;
+    }
     case "assignCommander": {
       const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
       if (army) assignCommander(state, army, cmd.character);

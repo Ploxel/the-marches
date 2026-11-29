@@ -80,6 +80,8 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     playerId: 1,
     armies: [],
     nextArmyId: 1,
+    battles: [],
+    nextBattleId: 1,
     regiments: [],
     nextRegimentId: 1,
     characters: [],
