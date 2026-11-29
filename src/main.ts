@@ -305,13 +305,17 @@ async function bootstrap(): Promise<void> {
     lastZoomKey = zoomKey;
     if (zoomed || frame % 5 === 0) session.borders.update(camera.scale);
     session.decor.update(camera.scale);
-    if (zoomed) markers.redrawSettlements(camera.scale);
+    const tl = camera.screenToTile(0, 0);
+    const br = camera.screenToTile(window.innerWidth, window.innerHeight);
+    const view = { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };
+    if (zoomed) markers.redrawSettlements(camera.scale, view);
     if (frame % 15 === 0) {
       labels.relayout();
-      markers.redrawSettlements(camera.scale);
+      markers.redrawSettlements(camera.scale, view);
     }
     labels.refresh(camera.scale);
     markers.scaleNames(camera.scale);
+    markers.animate(performance.now(), camera.scale);
     markers.tick(performance.now());
     hudAcc += dt;
     if (hudAcc > 150) {
