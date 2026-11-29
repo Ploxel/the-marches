@@ -90,7 +90,7 @@
       #popFill { background: linear-gradient(#7fae63, #5b8a45); }
       #popRate { color: var(--green); }
       #attackFill { background: linear-gradient(#d0573f, #9e3b28); }
-      #ratioSlider { width: 190px; accent-color: var(--red); margin: 0; }
+      #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; color: var(--ink); background: #2c3e4d; z-index: 40; }
       .actionBtn {
         font-family: var(--serif); letter-spacing: 0.05em; font-size: 14px; color: #1b150e; background: var(--gold);
         border: none; border-radius: 5px; padding: 9px 14px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px;
@@ -169,6 +169,7 @@
   </head>
   <body>
     <div id="app"></div>
+    <div id="loading" class="serif">Loading the world of Avantrere…</div>
 
     <div id="realmCard" class="panel">
       <div id="realmHead">
@@ -211,13 +212,8 @@
         <span class="statLabel">POPULATION <span id="popRate" class="rate"></span></span>
         <div class="bar"><div id="popFill" class="barFill"></div><div id="popText" class="barText"></div></div>
       </div>
-      <div class="stat">
-        <span class="statLabel" title="Share of population sent to claim open land (click open land)">COLONISE — <span id="ratioText">25%</span> · <span id="attackTroops">0</span> settlers</span>
-        <input id="ratioSlider" type="range" min="5" max="100" step="5" value="25" />
-      </div>
       <button id="raiseBtn" class="actionBtn" type="button">Raise army<small id="raiseInfo">0/1</small></button>
       <button id="maaBtn" class="actionBtn" type="button">Men-at-arms<small id="maaInfo">0/2</small></button>
-      <button id="settleBtn" class="actionBtn" type="button">Found settlement<small id="settleCost">750</small></button>
     </div>
 
     <div id="armyPanel" class="panel hidden">
@@ -242,7 +238,7 @@
     <div id="sidePanel" class="panel hidden"></div>
 
     <div id="feed" class="panel"></div>
-    <div id="spawnToast" class="panel serif">Choose your starting location<small>Click open land. Scroll to zoom, drag to pan.</small></div>
+    <div id="spawnToast" class="panel serif">Choose your starting county<small>Click an unclaimed county with room around it. Scroll to zoom, drag to pan.</small></div>
     <div id="toast" class="panel hidden"></div>
 
     <div id="outcome" class="hidden">

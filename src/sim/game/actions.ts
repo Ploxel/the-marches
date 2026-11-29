@@ -1,14 +1,12 @@
 // Realm actions shared by player commands and AI (D-38, D-39, D-43):
-// founding counties, building, converting holdings, buying men-at-arms.
-import { createCounty, countiesOf } from "./counties";
-import { settleBlocker, settlementCost } from "./economy";
+// building, converting holdings, buying men-at-arms.
 import { BUILDINGS, BUILDING_SLOTS, CONVERT_COST, REGIMENT_SIZE, UNITS } from "./units";
 import type { BuildingId, GameState, HoldingKind, Realm, RegimentType } from "./types";
 
 const REGIMENT_REFILL_PER_DAY = 1;
 
-export function regimentCap(state: GameState, realm: Realm): number {
-  return 2 + countiesOf(state, realm.id).length;
+export function regimentCap(_state: GameState, realm: Realm): number {
+  return 2 + Math.ceil(realm.counties / 2);
 }
 
 export function regimentsOfRealm(state: GameState, realmId: number) {
@@ -28,36 +26,28 @@ export function buyRegiment(state: GameState, realm: Realm, type: RegimentType):
   return true;
 }
 
-export function buildBlocker(state: GameState, realm: Realm, countyTile: number, building: BuildingId): string | null {
-  const county = state.counties[countyTile];
-  if (!county || state.owner[countyTile] !== realm.id) return "Not your county.";
-  if (county.construction) return "Already building something here.";
-  if (county.buildings.includes(building)) return "Already built.";
-  if (county.buildings.length >= BUILDING_SLOTS) return "No free building slots.";
+export function buildBlocker(state: GameState, realm: Realm, county: number, building: BuildingId): string | null {
+  const data = state.counties[county];
+  if (!data || state.countyOwner[county] !== realm.id) return "Not your county.";
+  if (data.construction) return "Already building something here.";
+  if (data.buildings.includes(building)) return "Already built.";
+  if (data.buildings.length >= BUILDING_SLOTS) return "No free building slots.";
   if (realm.gold < BUILDINGS[building].cost) return `Not enough gold — need ${BUILDINGS[building].cost}.`;
   return null;
 }
 
-export function startBuilding(state: GameState, realm: Realm, countyTile: number, building: BuildingId): boolean {
-  if (buildBlocker(state, realm, countyTile, building)) return false;
+export function startBuilding(state: GameState, realm: Realm, county: number, building: BuildingId): boolean {
+  if (buildBlocker(state, realm, county, building)) return false;
   realm.gold -= BUILDINGS[building].cost;
-  state.counties[countyTile]!.construction = { id: building, daysLeft: BUILDINGS[building].days };
+  state.counties[county]!.construction = { id: building, daysLeft: BUILDINGS[building].days };
   return true;
 }
 
-export function convertHolding(state: GameState, realm: Realm, countyTile: number, holding: HoldingKind): boolean {
-  const county = state.counties[countyTile];
-  if (!county || state.owner[countyTile] !== realm.id || county.kind === holding || realm.gold < CONVERT_COST) return false;
+export function convertHolding(state: GameState, realm: Realm, county: number, holding: HoldingKind): boolean {
+  const data = state.counties[county];
+  if (!data || state.countyOwner[county] !== realm.id || data.kind === holding || realm.gold < CONVERT_COST) return false;
   realm.gold -= CONVERT_COST;
-  county.kind = holding;
-  return true;
-}
-
-export function foundSettlement(state: GameState, realm: Realm, tile: number): boolean {
-  if (settleBlocker(state, realm, tile)) return false;
-  realm.gold -= settlementCost(realm);
-  realm.settlements.push(tile);
-  createCounty(state, tile, "castle", { control: 60 });
+  data.kind = holding;
   return true;
 }
 

@@ -1,22 +1,34 @@
-// Bakes the whole terrain into one canvas, one texel per tile (D-12):
-// muted khaki/olive/forest palette, slate sea with a lighter shelf,
-// NW-lit hillshade from elevation, thin rivers. Drawn once per match.
-import { Terrain, SEA_LEVEL, type MapData } from "../sim/map/generateMap";
+// Bakes the imported world into one canvas, one texel per 4 km tile (D-12):
+// muted biome palette in the Crownage spirit, rock and snow by height,
+// NW-lit hillshade from the smoothed height field, ocean darkening with
+// depth, lighter lakes and thin rivers. Drawn once per match.
+import type { World, WorldTiles } from "../sim/world/world";
 
 type RGB = [number, number, number];
 
-const PALETTE: Record<number, RGB> = {
-  [Terrain.DeepSea]: [58, 86, 110],
-  [Terrain.Shelf]: [84, 117, 140],
-  [Terrain.Sand]: [206, 192, 146],
-  [Terrain.Plains]: [196, 182, 128],
-  [Terrain.Grassland]: [164, 164, 106],
-  [Terrain.Forest]: [108, 124, 74],
-  [Terrain.Hills]: [160, 142, 100],
-  [Terrain.Mountains]: [140, 128, 112],
-};
-const RIVER: RGB = [88, 122, 148];
-const PEAK: RGB = [214, 208, 196];
+const BIOME: RGB[] = [
+  [58, 86, 110], // 0 marine (unused for land)
+  [222, 204, 150], // 1 hot desert
+  [192, 186, 150], // 2 cold desert
+  [204, 194, 130], // 3 savanna
+  [186, 188, 122], // 4 grassland
+  [156, 170, 98], // 5 tropical seasonal forest
+  [118, 142, 82], // 6 temperate deciduous forest
+  [102, 138, 76], // 7 tropical rainforest
+  [90, 122, 74], // 8 temperate rainforest
+  [100, 114, 84], // 9 taiga
+  [170, 162, 142], // 10 tundra
+  [232, 236, 238], // 11 glacier
+  [114, 134, 98], // 12 wetland
+];
+const ROCK: RGB = [150, 140, 126];
+const SNOW: RGB = [236, 236, 232];
+const DEEP: RGB = [52, 78, 104];
+const SHELF: RGB = [96, 128, 150];
+const LAKE: RGB = [98, 134, 158];
+const RIVER: RGB = [86, 120, 148];
+
+const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 function hash(i: number): number {
   let h = (i * 374761393) | 0;
@@ -24,38 +36,98 @@ function hash(i: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-export function bakeTerrain(map: MapData): HTMLCanvasElement {
-  const { width: w, height: h, terrain, elevation, river } = map;
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d")!;
-  const img = ctx.createImageData(w, h);
-  const px = img.data;
-  const elev = (x: number, y: number) =>
-    elevation[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))]!;
+const SHELF_TILES = 14;
 
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      const t = terrain[i]!;
-      let c: RGB = river[i] ? RIVER : PALETTE[t]!;
-      let shade = 1;
-      if (t === Terrain.DeepSea || t === Terrain.Shelf) {
-        // Deeper water is darker.
-        const depth = Math.max(0, SEA_LEVEL - elevation[i]!);
-        shade = 1 - Math.min(0.28, depth * 1.6);
-      } else if (!river[i]) {
-        // Hillshade: light from the north-west.
-        const slope = (elev(x - 1, y - 1) - elev(x + 1, y + 1)) * 7;
-        shade = 1 + Math.max(-0.3, Math.min(0.3, slope));
-        if (t === Terrain.Mountains && elevation[i]! > map.peakLevel) c = PEAK;
-        shade *= 0.97 + hash(i) * 0.06;
+/** Separable box blur, `passes` times, on a byte field. */
+function blur(src: Uint8Array, W: number, H: number, passes: number): Float32Array {
+  let a = Float32Array.from(src);
+  let b = new Float32Array(a.length);
+  for (let p = 0; p < passes; p++) {
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        b[i] = (a[x > 0 ? i - 1 : i]! + a[i]! + a[x < W - 1 ? i + 1 : i]!) / 3;
+      }
+    }
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        a[i] = (b[y > 0 ? i - W : i]! + b[i]! + b[y < H - 1 ? i + W : i]!) / 3;
+      }
+    }
+  }
+  b = a;
+  return b;
+}
+
+/** Tiles from the nearest land tile (BFS), capped at `max`. */
+function distanceToLand(world: World, tiles: WorldTiles, W: number, H: number, max: number): Uint8Array {
+  const d = new Uint8Array(W * H).fill(max);
+  let frontier: number[] = [];
+  for (let i = 0; i < W * H; i++) {
+    if (!world.water[tiles.cell[i]!]) {
+      d[i] = 0;
+      frontier.push(i);
+    }
+  }
+  for (let step = 1; step < max && frontier.length; step++) {
+    const next: number[] = [];
+    for (const i of frontier) {
+      const x = i % W;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+        if (j < 0 || j >= W * H || d[j]! <= step) continue;
+        d[j] = step;
+        next.push(j);
+      }
+    }
+    frontier = next;
+  }
+  return d;
+}
+
+export function bakeTerrain(world: World, tiles: WorldTiles): HTMLCanvasElement {
+  const W = world.width;
+  const H = world.height;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+  const img = ctx.createImageData(W, H);
+  const px = img.data;
+  const hgt = blur(tiles.height, W, H, 2);
+  const at = (x: number, y: number) => hgt[Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))]!;
+  const coastDist = distanceToLand(world, tiles, W, H, SHELF_TILES);
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const cell = tiles.cell[i]!;
+      const h = hgt[i]! / 2.5; // back to Azgaar 0..100
+      let c: RGB;
+      if (world.water[cell]) {
+        if (world.lake[cell]) c = LAKE;
+        else {
+          // Shelf fades out with distance from the shore; open sea is flat.
+          const t = 1 - coastDist[i]! / SHELF_TILES;
+          c = mix(DEEP, SHELF, t * t);
+          const n = 1 + (hash(i >> 3) - 0.5) * 0.03;
+          c = [c[0] * n, c[1] * n, c[2] * n];
+        }
+      } else if (tiles.river[i]) {
+        c = RIVER;
+      } else {
+        c = BIOME[world.biome[cell]!] ?? BIOME[4]!;
+        if (h > 55) c = mix(c, ROCK, Math.min(1, (h - 55) / 25));
+        if (h > 82) c = mix(c, SNOW, Math.min(1, (h - 82) / 10));
+        // Hillshade: light from the north-west, stronger on high ground.
+        const slope = (at(x - 1, y - 1) - at(x + 1, y + 1)) / 2.5;
+        const shade = 1 + Math.max(-0.35, Math.min(0.35, slope * (0.05 + h / 900))) + (hash(i) - 0.5) * 0.04;
+        c = [c[0] * shade, c[1] * shade, c[2] * shade];
       }
       const o = i * 4;
-      px[o] = Math.min(255, c[0] * shade);
-      px[o + 1] = Math.min(255, c[1] * shade);
-      px[o + 2] = Math.min(255, c[2] * shade);
+      px[o] = Math.min(255, c[0]);
+      px[o + 1] = Math.min(255, c[1]);
+      px[o + 2] = Math.min(255, c[2]);
       px[o + 3] = 255;
     }
   }

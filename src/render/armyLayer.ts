@@ -41,14 +41,17 @@ export class ArmyLayer {
 
   /** Interpolated tile-space centre of an army. */
   position(army: Army): { x: number; y: number } {
-    const w = this.state.map.width;
-    const ax = (army.tile % w) + 0.5;
-    const ay = ((army.tile / w) | 0) + 0.5;
+    const a = this.seatOf(army.county);
     const next = army.path[0];
-    if (next === undefined || army.progress <= 0) return { x: ax, y: ay };
-    const bx = (next % w) + 0.5;
-    const by = ((next / w) | 0) + 0.5;
-    return { x: ax + (bx - ax) * army.progress, y: ay + (by - ay) * army.progress };
+    if (next === undefined || army.progress <= 0) return a;
+    const b = this.seatOf(next);
+    return { x: a.x + (b.x - a.x) * army.progress, y: a.y + (b.y - a.y) * army.progress };
+  }
+
+  /** Map-px position of a county seat (armies stand at seats). */
+  seatOf(county: number): { x: number; y: number } {
+    const seat = this.state.geo.counties[county]!.seat;
+    return { x: this.state.world.cx[seat]!, y: this.state.world.cy[seat]! };
   }
 
   private chitFor(army: Army): Chit {
@@ -134,13 +137,15 @@ export class ArmyLayer {
     this.paths.clear();
     const sel = this.state.armies.find((a) => a.id === this.selected);
     if (sel && sel.path.length) {
-      const w = this.state.map.width;
       const start = this.position(sel);
       this.paths.moveTo(start.x, start.y);
-      for (const t of sel.path) this.paths.lineTo((t % w) + 0.5, ((t / w) | 0) + 0.5);
+      for (const c of sel.path) {
+        const p = this.seatOf(c);
+        this.paths.lineTo(p.x, p.y);
+      }
       this.paths.stroke({ width: 2.5 * inv, color: 0xf5c84c, alpha: 0.85 });
-      const last = sel.path[sel.path.length - 1]!;
-      this.paths.circle((last % w) + 0.5, ((last / w) | 0) + 0.5, 5 * inv).fill({ color: 0xf5c84c, alpha: 0.9 });
+      const last = this.seatOf(sel.path[sel.path.length - 1]!);
+      this.paths.circle(last.x, last.y, 5 * inv).fill({ color: 0xf5c84c, alpha: 0.9 });
     }
   }
 }

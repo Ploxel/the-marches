@@ -64,8 +64,7 @@ export class RealmLabels {
 
   /** Recompute geometry (call a few times per second). */
   relayout(): void {
-    const { owner, realms } = this.state;
-    const w = this.state.map.width;
+    const { countyOwner, realms } = this.state;
     const count = realms.length;
     const n = new Float64Array(count);
     const sx = new Float64Array(count);
@@ -73,17 +72,17 @@ export class RealmLabels {
     const sxx = new Float64Array(count);
     const syy = new Float64Array(count);
     const sxy = new Float64Array(count);
-    for (let i = 0; i < owner.length; i++) {
-      const o = owner[i]!;
+    // Area-weighted moments, summed from each county's precomputed moments.
+    for (let c = 0; c < countyOwner.length; c++) {
+      const o = countyOwner[c]!;
       if (!o) continue;
-      const x = (i % w) + 0.5;
-      const y = ((i / w) | 0) + 0.5;
-      n[o] = n[o]! + 1;
-      sx[o] = sx[o]! + x;
-      sy[o] = sy[o]! + y;
-      sxx[o] = sxx[o]! + x * x;
-      syy[o] = syy[o]! + y * y;
-      sxy[o] = sxy[o]! + x * y;
+      const m = this.state.geo.counties[c]!.m;
+      n[o] = n[o]! + m.w;
+      sx[o] = sx[o]! + m.sx;
+      sy[o] = sy[o]! + m.sy;
+      sxx[o] = sxx[o]! + m.sxx;
+      syy[o] = syy[o]! + m.syy;
+      sxy[o] = sxy[o]! + m.sxy;
     }
     for (let id = 1; id < count; id++) {
       const realm = realms[id]!;
@@ -108,7 +107,7 @@ export class RealmLabels {
       if (angle < -Math.PI / 2) angle += Math.PI;
       angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, angle));
       const chars = Math.max(3, realm.name.length);
-      const size = Math.min(major / (chars * 0.72), minor * 0.5, 9);
+      const size = Math.min(major / (chars * 0.72), minor * 0.5, 70);
       l.sizeTiles = size;
       l.root.position.set(mx, my);
       l.root.rotation = angle;

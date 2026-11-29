@@ -1,18 +1,19 @@
-// Match setup: procedural map, AI kingdoms and minor polities placed up
-// front; the player picks their spawn during the "spawn" phase (D-16).
+// Match setup on the fixed world (Phase 01.35): counties are generated over
+// the imported geography, AI kingdoms and minor polities are placed, most of
+// the land starts unclaimed for colonisation, and the player picks a
+// starting county during the "spawn" phase (D-16).
 import { createRng } from "../rng";
-import { generateMap, isLand, Terrain } from "../map/generateMap";
-import { claimBlob, claimDisc } from "./conquest";
-import { createCounty, levyCap, rebuildCountyMap } from "./counties";
+import { generateCounties } from "../world/countyGen";
+import { Terrain } from "../world/terrain";
+import type { World } from "../world/world";
+import { createCountyData, levyCap } from "./counties";
 import { setupCharacters } from "./characters";
+import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
-import type { GameState, Realm, RealmKind } from "./types";
+import type { GameState, HoldingKind, Realm, RealmKind } from "./types";
 
-export const MAP_WIDTH = 200;
-export const MAP_HEIGHT = 130;
-export const SPAWN_RADIUS = 4;
-const START_TROOPS = 1200;
-const START_GOLD = 200;
+const START_TROOPS = 1500;
+const START_GOLD = 250;
 
 export const PLAYER_COLOR = 0x2346d8;
 const KINGDOMS: Array<{ name: string; color: number }> = [
@@ -22,12 +23,13 @@ const KINGDOMS: Array<{ name: string; color: number }> = [
   { name: "Drevan", color: 0xc8811e },
   { name: "Elsmoor", color: 0x1f7a8c },
   { name: "Faerholt", color: 0xb5487a },
+  { name: "Gwynfar", color: 0x7a8c1f },
+  { name: "Hrothmark", color: 0x8c4a1f },
+  { name: "Isembard", color: 0x3d6a9a },
+  { name: "Jorvale", color: 0x9a3d7a },
 ];
-const MINOR_NAMES = [
-  "Hollin", "Wyke", "Marrow Fen", "Grisdale", "Tamsford", "Oakhurst", "Redmarch",
-  "Saltby", "Fenwick", "Ashcombe", "Dunmere", "Kestrel Vale", "Morrow", "Ravensby",
-  "Thornwick", "Lowmoor",
-];
+const MINOR_PRE = ["Hol", "Wy", "Mar", "Gris", "Tam", "Oak", "Red", "Salt", "Fen", "Ash", "Dun", "Kes", "Mor", "Rav", "Thorn", "Low", "Bryn", "Cael", "Dor", "Esk"];
+const MINOR_SUF = ["lin", "ke", "row", "dale", "ford", "hurst", "march", "by", "wick", "combe", "mere", "trel", "sby", "wick", "moor"];
 export const MINOR_COLOR = 0xd8c8a0;
 
 export interface GameOptions {
@@ -39,68 +41,44 @@ export interface GameOptions {
 
 function makeRealm(id: number, name: string, color: number, kind: RealmKind): Realm {
   return {
-    id,
-    name,
-    color,
-    kind,
+    id, name, color, kind,
     alive: true,
     troops: START_TROOPS,
     gold: START_GOLD,
-    tiles: 0,
+    counties: 0,
+    area: 0,
     fertility: 0,
+    capital: -1,
     income: 0,
     upkeep: 0,
-    settlements: [],
     attitude: 0,
     grudges: {},
     nextThinkTick: 0,
   };
 }
 
-function spawnable(state: GameState, i: number): boolean {
-  const t = state.map.terrain[i]!;
-  return isLand(t) && t !== Terrain.Mountains && state.owner[i] === 0;
+function holdingFor(rng: () => number): HoldingKind {
+  const r = rng();
+  return r < 0.6 ? "castle" : r < 0.85 ? "city" : "temple";
 }
 
-function farFrom(state: GameState, i: number, others: number[], minDist: number): boolean {
-  const w = state.map.width;
-  const x = i % w;
-  const y = (i / w) | 0;
-  return others.every((o) => {
-    const dx = (o % w) - x;
-    const dy = ((o / w) | 0) - y;
-    return dx * dx + dy * dy >= minDist * minDist;
-  });
-}
-
-function pickSpot(state: GameState, taken: number[], minDist: number): number {
-  const n = state.owner.length;
-  for (let attempt = 0; attempt < 4000; attempt++) {
-    const i = Math.floor(state.rng() * n);
-    const relaxed = minDist * (1 - attempt / 4000);
-    if (spawnable(state, i) && farFrom(state, i, taken, relaxed)) return i;
-  }
-  return -1;
-}
-
-export function createGame(options: Partial<GameOptions> = {}): GameState {
-  const opts: GameOptions = { seed: 7, kingdoms: 5, minors: 14, playerName: "Your Realm", ...options };
-  const map = generateMap(MAP_WIDTH, MAP_HEIGHT, opts.seed);
+export function createGame(world: World, options: Partial<GameOptions> = {}): GameState {
+  const opts: GameOptions = { seed: 7, kingdoms: 8, minors: 45, playerName: "Your Realm", ...options };
+  const geo = generateCounties(world, opts.seed);
+  const rng = createRng(opts.seed * 7919 + 13);
   const state: GameState = {
     seed: opts.seed,
     tick: 0,
     phase: "spawn",
-    map,
-    owner: new Uint16Array(map.width * map.height),
+    world,
+    geo,
+    countyOwner: new Uint16Array(geo.count),
+    counties: [],
+    claims: [],
     realms: [makeRealm(0, "", 0, "minor")],
     playerId: 1,
-    attacks: [],
-    nextAttackId: 1,
     armies: [],
     nextArmyId: 1,
-    counties: {},
-    countyOf: new Int32Array(map.width * map.height).fill(-1),
-    countySignature: "",
     regiments: [],
     nextRegimentId: 1,
     characters: [],
@@ -109,51 +87,86 @@ export function createGame(options: Partial<GameOptions> = {}): GameState {
     changed: [],
     events: [],
     result: null,
-    rng: createRng(opts.seed * 7919 + 13),
+    rng,
   };
   state.realms[0]!.alive = false;
+
+  // County data: development from Azgaar's population potential.
+  for (const g of geo.counties) {
+    let pop = 0;
+    for (const c of g.cells) pop += world.pop[c]!;
+    const density = pop / Math.max(1, g.area);
+    const dev = Math.round(Math.min(25, 3 + density * 18 + rng() * 4));
+    state.counties.push(createCountyData(g.id, holdingFor(rng), dev));
+  }
 
   const player = makeRealm(1, opts.playerName, PLAYER_COLOR, "player");
   player.alive = false; // until spawned
   state.realms.push(player);
 
-  const capitals: number[] = [];
+  const taken: number[] = [];
+  const farFrom = (county: number, minDist: number) =>
+    taken.every((t) => Math.hypot(geo.counties[t]!.x - geo.counties[county]!.x, geo.counties[t]!.y - geo.counties[county]!.y) >= minDist);
+  const pick = (minDist: number): number => {
+    for (let attempt = 0; attempt < 3000; attempt++) {
+      const c = Math.floor(rng() * geo.count);
+      const relaxed = minDist * (1 - attempt / 3000);
+      if (state.countyOwner[c] !== 0 || world.terrain[geo.counties[c]!.seat] === Terrain.Mountains) continue;
+      if (geo.counties[c]!.neighbors.length < 2) continue;
+      if (farFrom(c, relaxed)) return c;
+    }
+    return -1;
+  };
+  const grant = (realm: Realm, capital: number, extra: number) => {
+    setCountyOwner(state, capital, realm.id);
+    realm.capital = capital;
+    const frontier = [...geo.counties[capital]!.neighbors];
+    while (extra > 0 && frontier.length) {
+      const c = frontier.splice(Math.floor(rng() * frontier.length), 1)[0]!;
+      if (state.countyOwner[c] !== 0) continue;
+      setCountyOwner(state, c, realm.id);
+      extra--;
+      for (const nb of geo.counties[c]!.neighbors) frontier.push(nb);
+    }
+  };
+
   for (let k = 0; k < opts.kingdoms && k < KINGDOMS.length; k++) {
     const def = KINGDOMS[k]!;
     const realm = makeRealm(state.realms.length, def.name, def.color, "kingdom");
     state.realms.push(realm);
-    const spot = pickSpot(state, capitals, 34);
+    const spot = pick(260);
     if (spot < 0) {
       realm.alive = false;
       continue;
     }
-    capitals.push(spot);
-    claimDisc(state, realm.id, spot, SPAWN_RADIUS);
-    realm.settlements.push(spot);
-    realm.nextThinkTick = 20 + k * 3;
-    realm.attitude = 0;
-    foundRealmHousehold(state, realm.id, spot);
+    taken.push(spot);
+    grant(realm, spot, 3);
+    state.counties[spot]!.kind = "castle";
+    state.counties[spot]!.development += 5;
+    realm.nextThinkTick = 10 + k * 2;
+    setupCharacters(state, realm.id, 2);
+    state.regiments.push({ id: state.nextRegimentId++, owner: realm.id, type: "spearmen", size: REGIMENT_SIZE, army: 0 });
   }
 
-  const minorSeeds: number[] = [...capitals];
-  for (let k = 0; k < opts.minors && k < MINOR_NAMES.length; k++) {
-    const realm = makeRealm(state.realms.length, MINOR_NAMES[k]!, MINOR_COLOR, "minor");
+  const usedNames = new Set<string>();
+  for (let k = 0; k < opts.minors; k++) {
+    let name = "";
+    for (let t = 0; t < 30 && (!name || usedNames.has(name)); t++) {
+      name = MINOR_PRE[Math.floor(rng() * MINOR_PRE.length)]! + MINOR_SUF[Math.floor(rng() * MINOR_SUF.length)]!;
+    }
+    usedNames.add(name);
+    const realm = makeRealm(state.realms.length, name, MINOR_COLOR, "minor");
     state.realms.push(realm);
-    const spot = pickSpot(state, minorSeeds, 16);
+    const spot = pick(110);
     if (spot < 0) {
       realm.alive = false;
       continue;
     }
-    minorSeeds.push(spot);
-    claimBlob(state, realm.id, spot, 60 + Math.floor(state.rng() * 160));
-    realm.settlements.push(spot);
-    realm.troops = 300 + realm.tiles * 6;
+    taken.push(spot);
+    grant(realm, spot, Math.floor(rng() * 3));
+    realm.troops = 400 + realm.fertility * 8;
     realm.gold = 0;
-    if (realm.tiles < 15) realm.alive = realm.tiles > 0;
-    if (realm.alive) {
-      createCounty(state, spot, "castle", { capital: true, name: realm.name });
-      setupCharacters(state, realm.id, 0);
-    }
+    setupCharacters(state, realm.id, 0);
   }
 
   fillLevies(state);
@@ -161,50 +174,37 @@ export function createGame(options: Partial<GameOptions> = {}): GameState {
   return state;
 }
 
-/** Capital county, ruler + knights and a starting regiment for a kingdom. */
-function foundRealmHousehold(state: GameState, realmId: number, capital: number): void {
-  createCounty(state, capital, "castle", { capital: true });
-  setupCharacters(state, realmId, 2);
-  state.regiments.push({ id: state.nextRegimentId++, owner: realmId, type: "spearmen", size: REGIMENT_SIZE, army: 0 });
-}
-
 function fillLevies(state: GameState): void {
-  rebuildCountyMap(state);
-  for (const c of Object.values(state.counties)) c.levies = levyCap(state, c);
+  for (let i = 0; i < state.countyOwner.length; i++) {
+    if (state.countyOwner[i]) state.counties[i]!.levies = levyCap(state, state.counties[i]!);
+  }
 }
 
-/** Reason the player can't start at `tile`, or null. */
-export function spawnBlocker(state: GameState, tile: number): string | null {
-  if (!isLand(state.map.terrain[tile]!)) return "Choose a spot on land.";
-  if (state.owner[tile] !== 0) return "That land is already claimed — pick open land.";
-  if (state.map.terrain[tile] === Terrain.Mountains) return "Too rugged to settle — pick lower ground.";
-  const w = state.map.width;
-  const cx = tile % w;
-  const cy = (tile / w) | 0;
-  for (let dy = -3; dy <= 3; dy++) {
-    for (let dx = -3; dx <= 3; dx++) {
-      const x = cx + dx;
-      const y = cy + dy;
-      if (x < 0 || y < 0 || x >= w || y >= state.map.height) continue;
-      if (state.owner[y * w + x] !== 0) return "Too close to another realm — leave some room.";
-    }
+/** Reason the player can't start in `county`, or null. */
+export function spawnBlocker(state: GameState, county: number): string | null {
+  if (county < 0) return "Choose a county on land.";
+  if (state.countyOwner[county] !== 0) return "That county already has a lord — pick unclaimed land.";
+  if (state.world.terrain[state.geo.counties[county]!.seat] === Terrain.Mountains) return "Too rugged to rule from — pick lower ground.";
+  if (state.geo.counties[county]!.neighbors.some((nb) => state.countyOwner[nb] !== 0)) {
+    return "Too close to another realm — leave some room.";
   }
   return null;
 }
 
-export function spawnPlayer(state: GameState, tile: number): boolean {
-  if (state.phase !== "spawn" || spawnBlocker(state, tile)) return false;
-  return forceSpawnPlayer(state, tile);
-}
-
-function forceSpawnPlayer(state: GameState, tile: number): boolean {
+export function spawnPlayer(state: GameState, county: number): boolean {
+  if (state.phase !== "spawn" || spawnBlocker(state, county)) return false;
   const player = state.realms[state.playerId]!;
   player.alive = true;
-  claimDisc(state, player.id, tile, SPAWN_RADIUS);
-  player.settlements.push(tile);
-  foundRealmHousehold(state, player.id, tile);
+  setCountyOwner(state, county, player.id);
+  player.capital = county;
+  const nb = state.geo.counties[county]!.neighbors.find((c) => state.countyOwner[c] === 0);
+  if (nb !== undefined) setCountyOwner(state, nb, player.id);
+  state.counties[county]!.kind = "castle";
+  state.counties[county]!.development += 5;
+  setupCharacters(state, player.id, 2);
+  state.regiments.push({ id: state.nextRegimentId++, owner: player.id, type: "spearmen", size: REGIMENT_SIZE, army: 0 });
   fillLevies(state);
   state.phase = "play";
-  state.events.push({ tick: state.tick, kind: "info", text: `${player.name} is founded.`, realm: player.id });
+  state.events.push({ tick: state.tick, kind: "info", text: `${player.name} is founded in ${state.geo.counties[county]!.name}.`, realm: player.id });
   return true;
 }

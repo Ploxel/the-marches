@@ -1,14 +1,16 @@
-// Realm ownership as one RGBA canvas (D-12): translucent fill over the
-// terrain plus a thin darker border wherever the neighbour has another
-// owner. Each tile is SUB×SUB texels so borders stay thin when zoomed.
-// Only tiles that changed (and their neighbours) are repainted.
+// Realm ownership as one RGBA canvas at tile resolution (D-12, Phase 01.35):
+// translucent realm fill over the terrain, a dark border where realms meet,
+// faint county lines inside realms and over unclaimed land, and a hatched
+// tint on counties being settled. Only counties whose owner changed (and
+// their neighbours) are repainted.
 import type { GameState } from "../sim/game/types";
+import type { WorldTiles } from "../sim/world/world";
 
-export const SUB = 4;
-const KINGDOM_FILL_ALPHA = 120;
-const MINOR_FILL_ALPHA = 140;
-const PLAYER_FILL_ALPHA = 150;
+const KINGDOM_FILL_ALPHA = 118;
+const PLAYER_FILL_ALPHA = 145;
+const MINOR_FILL_ALPHA = 135;
 const BORDER_ALPHA = 235;
+const COUNTY_LINE_ALPHA = 55;
 const HOVER_BOOST = 45;
 
 function rgb(color: number): [number, number, number] {
@@ -21,46 +23,64 @@ export class TerritoryOverlay {
   private img: ImageData;
   private dirty = true;
   private hovered = 0;
+  /** Tile → county (-1 water). */
+  readonly tileCounty: Int32Array;
+  /** Tiles of each county, packed: countyTiles[offset[c] .. offset[c+1]). */
+  private offset: Int32Array;
+  private countyTiles: Int32Array;
+  private claimSig = "";
 
-  constructor(private state: GameState) {
-    const { width, height } = state.map;
+  constructor(private state: GameState, tiles: WorldTiles) {
+    const { width: W, height: H } = state.world;
     this.canvas = document.createElement("canvas");
-    this.canvas.width = width * SUB;
-    this.canvas.height = height * SUB;
+    this.canvas.width = W;
+    this.canvas.height = H;
     this.ctx = this.canvas.getContext("2d")!;
-    this.img = this.ctx.createImageData(this.canvas.width, this.canvas.height);
-    this.repaintAll();
+    this.img = this.ctx.createImageData(W, H);
+    const n = W * H;
+    this.tileCounty = new Int32Array(n);
+    const count = state.geo.count;
+    const sizes = new Int32Array(count + 1);
+    for (let i = 0; i < n; i++) {
+      const c = state.geo.cellCounty[tiles.cell[i]!]!;
+      this.tileCounty[i] = c;
+      if (c >= 0) sizes[c + 1]!++;
+    }
+    this.offset = new Int32Array(count + 1);
+    for (let c = 0; c < count; c++) this.offset[c + 1] = this.offset[c]! + sizes[c + 1]!;
+    this.countyTiles = new Int32Array(this.offset[count]!);
+    const fill = this.offset.slice();
+    for (let i = 0; i < n; i++) {
+      const c = this.tileCounty[i]!;
+      if (c >= 0) this.countyTiles[fill[c]!++] = i;
+    }
+    for (let c = 0; c < count; c++) this.paintCounty(c);
   }
 
   setHovered(realmId: number): void {
     if (realmId === this.hovered) return;
     const prev = this.hovered;
     this.hovered = realmId;
-    const { owner } = this.state;
-    for (let i = 0; i < owner.length; i++) {
-      if (owner[i] === prev || owner[i] === realmId) this.paintTile(i);
-    }
+    const o = this.state.countyOwner;
+    for (let c = 0; c < o.length; c++) if ((prev && o[c] === prev) || (realmId && o[c] === realmId)) this.paintCounty(c);
     this.dirty = true;
   }
 
-  repaintAll(): void {
-    for (let i = 0; i < this.state.owner.length; i++) this.paintTile(i);
-    this.dirty = true;
-  }
-
-  /** Drain state.changed; returns true if the canvas needs uploading. */
+  /** Drain state.changed and claim changes; returns true if the canvas needs uploading. */
   update(): boolean {
     const changed = this.state.changed.splice(0);
+    const sig = this.state.claims.map((c) => `${c.county}:${c.realm}`).join(",");
+    if (sig !== this.claimSig) {
+      for (const part of [this.claimSig, sig]) for (const k of part.split(",")) if (k) changed.push(+k.split(":")[0]!);
+      this.claimSig = sig;
+    }
     if (changed.length) {
-      const w = this.state.map.width;
-      const n = this.state.owner.length;
-      for (const i of changed) {
-        this.paintTile(i);
-        if (i % w > 0) this.paintTile(i - 1);
-        if (i % w < w - 1) this.paintTile(i + 1);
-        if (i - w >= 0) this.paintTile(i - w);
-        if (i + w < n) this.paintTile(i + w);
+      const todo = new Set<number>();
+      for (const c of changed) {
+        todo.add(c);
+        for (const nb of this.state.geo.counties[c]!.neighbors) todo.add(nb);
       }
+      for (const c of todo) this.paintCounty(c);
       this.dirty = true;
     }
     if (!this.dirty) return false;
@@ -69,52 +89,59 @@ export class TerritoryOverlay {
     return true;
   }
 
-  private paintTile(i: number): void {
-    const { owner } = this.state;
-    const w = this.state.map.width;
-    const h = this.state.map.height;
-    const o = owner[i]!;
-    const x = i % w;
-    const y = (i / w) | 0;
+  private paintCounty(county: number): void {
+    const { state } = this;
+    const W = state.world.width;
+    const H = state.world.height;
     const data = this.img.data;
-    const stride = w * SUB;
-
-    if (o === 0) {
-      for (let sy = 0; sy < SUB; sy++) {
-        const row = ((y * SUB + sy) * stride + x * SUB) * 4;
-        for (let sx = 0; sx < SUB; sx++) data[row + sx * 4 + 3] = 0;
+    const owner = state.countyOwner[county]!;
+    const realm = owner ? state.realms[owner]! : null;
+    const claim = !realm ? state.claims.find((c) => c.county === county) : undefined;
+    const claimRealm = claim ? state.realms[claim.realm]! : null;
+    const [r, g, b] = rgb(realm?.color ?? claimRealm?.color ?? 0x3a2c1c);
+    const base = realm
+      ? realm.kind === "minor" ? MINOR_FILL_ALPHA : realm.kind === "player" ? PLAYER_FILL_ALPHA : KINGDOM_FILL_ALPHA
+      : 0;
+    const fillAlpha = base + (owner && owner === this.hovered ? HOVER_BOOST : 0);
+    const dark = realm?.kind === "minor" ? 0.45 : 0.55;
+    const tc = this.tileCounty;
+    const co = state.countyOwner;
+    for (let k = this.offset[county]!; k < this.offset[county + 1]!; k++) {
+      const i = this.countyTiles[k]!;
+      const x = i % W;
+      const y = (i / W) | 0;
+      let realmEdge = false;
+      let countyEdge = false;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) {
+        if (j < 0) continue;
+        const cj = tc[j]!;
+        if (cj === county) continue;
+        if (cj < 0 || co[cj] !== owner) realmEdge = true;
+        else countyEdge = true;
       }
-      return;
-    }
-
-    const realm = this.state.realms[o]!;
-    const minor = realm.kind === "minor";
-    const [r, g, b] = rgb(realm.color);
-    const base = minor ? MINOR_FILL_ALPHA : realm.kind === "player" ? PLAYER_FILL_ALPHA : KINGDOM_FILL_ALPHA;
-    const fillAlpha = base + (o === this.hovered ? HOVER_BOOST : 0);
-    const dark = minor ? 0.45 : 0.6;
-    const left = x === 0 || owner[i - 1] !== o;
-    const right = x === w - 1 || owner[i + 1] !== o;
-    const top = y === 0 || owner[i - w] !== o;
-    const bottom = y === h - 1 || owner[i + w] !== o;
-
-    for (let sy = 0; sy < SUB; sy++) {
-      const row = ((y * SUB + sy) * stride + x * SUB) * 4;
-      for (let sx = 0; sx < SUB; sx++) {
-        const p = row + sx * 4;
-        const edge =
-          (left && sx === 0) || (right && sx === SUB - 1) || (top && sy === 0) || (bottom && sy === SUB - 1);
-        if (edge) {
-          data[p] = r * dark;
-          data[p + 1] = g * dark;
-          data[p + 2] = b * dark;
-          data[p + 3] = BORDER_ALPHA;
-        } else {
-          data[p] = r;
-          data[p + 1] = g;
-          data[p + 2] = b;
-          data[p + 3] = fillAlpha;
-        }
+      const p = i * 4;
+      if (realm && realmEdge) {
+        data[p] = r * dark;
+        data[p + 1] = g * dark;
+        data[p + 2] = b * dark;
+        data[p + 3] = BORDER_ALPHA;
+      } else if (countyEdge || (!realm && realmEdge)) {
+        data[p] = realm ? r * 0.7 : 40;
+        data[p + 1] = realm ? g * 0.7 : 32;
+        data[p + 2] = realm ? b * 0.7 : 24;
+        data[p + 3] = realm ? Math.min(255, fillAlpha + COUNTY_LINE_ALPHA) : COUNTY_LINE_ALPHA;
+      } else if (claimRealm) {
+        // Being settled: diagonal hatching in the settler's colour.
+        const on = (x + y) % 6 < 2;
+        data[p] = r;
+        data[p + 1] = g;
+        data[p + 2] = b;
+        data[p + 3] = on ? 120 : 25;
+      } else {
+        data[p] = r;
+        data[p + 1] = g;
+        data[p + 2] = b;
+        data[p + 3] = fillAlpha;
       }
     }
   }
