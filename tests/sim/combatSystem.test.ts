@@ -49,6 +49,7 @@ describe("combatSystem.applyExecution", () => {
         [REALM_B, defender],
       ]),
       [oldSource],
+      new Map([[REALM_B, 0]]), // REALM_B is the AI realm
     );
 
     const followUps = applyExecution(state, {
