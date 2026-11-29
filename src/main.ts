@@ -17,6 +17,8 @@ import { REALM_COLORS } from "./data/realmColors";
 import { buildTileLayer, syncTileColors } from "./render/layers/TileLayer";
 import { buildTokenLayer, syncTokens } from "./render/layers/TokenLayer";
 import { startRenderLoop } from "./render/renderLoop";
+import { wireAttackInput } from "./render/input/attackInput";
+import { getCommitSliderValue, initHud, renderHud, showAttackError, showOutcome } from "./ui/hud";
 
 const GRID_WIDTH = 24;
 const GRID_HEIGHT = 24;
@@ -72,13 +74,22 @@ interface RealmBootstrap {
   capital: TileCoord;
 }
 
-function createRealm(registry: Registry, colorIndex: number, capital: TileCoord): RealmBootstrap {
+function createRealm(
+  registry: Registry,
+  colorIndex: number,
+  capital: TileCoord,
+  name: string,
+): RealmBootstrap {
   const color = REALM_COLORS[colorIndex];
   if (color === undefined) throw new Error(`Missing REALM_COLORS entry for index ${colorIndex}`);
   const { realm, ruler } = createRealmWithRuler(registry, color);
   realm.gold = 50;
   realm.population = 10;
   realm.army = 0;
+  // 01-08: display name for the HUD attitude list and outcome screen —
+  // Realm.name is optional (see Realm.ts), set here rather than threaded
+  // through createRealmWithRuler to avoid touching that 01-02 signature.
+  realm.name = name;
   return { realm, ruler, capital };
 }
 
@@ -88,10 +99,10 @@ function buildGameState(): GameState {
 
   // Player realm is created first, anchored to REALM_COLORS[0] (blue) — the
   // palette's player slot, per 01-UI-SPEC.md's Game World Palette table.
-  const player = createRealm(registry, 0, CAPITALS[0]);
-  const ai1 = createRealm(registry, 1, CAPITALS[1]);
-  const ai2 = createRealm(registry, 2, CAPITALS[2]);
-  const ai3 = createRealm(registry, 3, CAPITALS[3]);
+  const player = createRealm(registry, 0, CAPITALS[0], "Player");
+  const ai1 = createRealm(registry, 1, CAPITALS[1], "AI Realm 1");
+  const ai2 = createRealm(registry, 2, CAPITALS[2], "AI Realm 2");
+  const ai3 = createRealm(registry, 3, CAPITALS[3], "AI Realm 3");
 
   const realms = new Map<EntityId, Realm>();
   const rulers = new Map<EntityId, Ruler>();
@@ -162,7 +173,29 @@ async function bootstrap(): Promise<void> {
     root.appendChild(app.canvas);
   }
 
+  initHud();
+  wireAttackInput(tileLayer, state, intentQueue, TILE_SIZE_PX, {
+    getCommitSliderValue,
+    showAttackError,
+  });
+
   startRenderLoop(app, state, intentQueue, tileLayer, tokenLayer);
+
+  // HUD render + match-end check, registered as a second app.ticker.add()
+  // callback rather than editing render/renderLoop.ts (01-07) directly —
+  // Pixi's Ticker runs callbacks in registration order at the same default
+  // priority, so this still runs once per rendered frame, right after
+  // startRenderLoop()'s tick-advance + tile/token sync above. See
+  // 01-08-SUMMARY.md key-decisions for why this file, not renderLoop.ts, was
+  // extended.
+  let outcomeShown = false;
+  app.ticker.add(() => {
+    renderHud(state);
+    if (!outcomeShown && state.matchResult?.ended) {
+      showOutcome(state.matchResult, state);
+      outcomeShown = true;
+    }
+  });
 }
 
 bootstrap();

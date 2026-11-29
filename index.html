@@ -4,9 +4,197 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>The Marches</title>
+    <style>
+      /* 01-UI-SPEC.md: system font stack, zero network font fetch. */
+      :root {
+        font-family: -apple-system, "Segoe UI", Roboto, system-ui, sans-serif;
+        color-scheme: dark;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #15161a; /* Dominant (60%) */
+        color: #f2f2f3; /* primary text on dark surfaces */
+        overflow: hidden;
+      }
+
+      #app {
+        position: fixed;
+        inset: 0;
+      }
+
+      /* HUD bar: subdued chrome overlaid on the canvas, per 01-UI-SPEC.md's
+         "canvas is the dominant focal point" visual hierarchy note. */
+      #hud {
+        position: fixed;
+        top: 16px; /* md — spacing between HUD bar and canvas edge */
+        left: 16px;
+        right: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px; /* sm */
+        pointer-events: none; /* clicks pass through to the canvas beneath */
+        z-index: 10;
+      }
+
+      #resourceBar,
+      #attitudePanel {
+        background: #1e2028; /* Secondary (30%) */
+        border-radius: 4px;
+        pointer-events: auto;
+      }
+
+      #resourceBar {
+        display: flex;
+        gap: 16px;
+        padding: 8px; /* sm */
+        align-items: center;
+      }
+
+      .hud-item {
+        display: flex;
+        flex-direction: column;
+        gap: 4px; /* xs */
+      }
+
+      .hud-label {
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.4;
+        color: #9a9ca5; /* secondary/muted text */
+        letter-spacing: 0.02em;
+      }
+
+      .hud-value {
+        font-size: 16px;
+        font-weight: 400;
+        line-height: 1.5;
+      }
+
+      #commitSlider {
+        width: 140px;
+        accent-color: #9a9ca5; /* default, before first interaction */
+      }
+
+      #commitSlider.accent-active {
+        accent-color: #f5c84c; /* Accent (10%) — non-zero commit % queued */
+      }
+
+      #attitudePanel {
+        padding: 16px; /* md */
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .attitude-row {
+        font-size: 16px;
+        font-weight: 400;
+        line-height: 1.5;
+        color: #f2f2f3;
+      }
+
+      #errorBanner {
+        background: #1e2028;
+        border: 1px solid #ff3b30; /* Destructive */
+        color: #f2f2f3;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.4;
+        padding: 8px;
+        border-radius: 4px;
+        pointer-events: auto;
+      }
+
+      #errorBanner.hidden {
+        display: none;
+      }
+
+      #outcomeModal {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(21, 22, 26, 0.75);
+        z-index: 20;
+      }
+
+      #outcomeModal.hidden {
+        display: none;
+      }
+
+      #outcomeContent {
+        background: #1e2028; /* Secondary (30%) */
+        padding: 24px; /* lg */
+        border-radius: 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 32px; /* xl — between heading block and CTA */
+        min-width: 280px;
+      }
+
+      #outcomeHeading {
+        font-size: 22px;
+        font-weight: 600;
+        line-height: 1.2;
+        margin: 0;
+      }
+
+      #outcomeBody {
+        font-size: 16px;
+        font-weight: 400;
+        line-height: 1.5;
+        margin: 8px 0 0;
+        text-align: center;
+        color: #9a9ca5;
+      }
+
+      #startNewMatchBtn {
+        background: #f5c84c; /* Accent (10%) */
+        color: #15161a;
+        border: none;
+        border-radius: 4px;
+        padding: 8px 16px;
+        font-size: 16px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    </style>
   </head>
   <body>
     <div id="app"></div>
+
+    <div id="hud">
+      <div id="resourceBar">
+        <div class="hud-item">
+          <span class="hud-label">GOLD</span>
+          <span id="goldValue" class="hud-value">0</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">POPULATION</span>
+          <span id="populationValue" class="hud-value">0</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">COMMIT %</span>
+          <input id="commitSlider" type="range" min="0" max="100" value="50" />
+        </div>
+      </div>
+      <div id="attitudePanel"></div>
+      <div id="errorBanner" class="hidden"></div>
+    </div>
+
+    <div id="outcomeModal" class="hidden">
+      <div id="outcomeContent">
+        <h1 id="outcomeHeading"></h1>
+        <p id="outcomeBody"></p>
+        <button id="startNewMatchBtn" type="button">Start New Match</button>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
