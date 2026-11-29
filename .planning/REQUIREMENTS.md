@@ -11,7 +11,7 @@ Committed scope for milestone v2.0. Phase 1 is the first playable sandbox slice;
 
 - [x] **GRID-01**: Player can view a tile grid world (square or hex) with per-tile ownership visually distinguished by color (own realm / AI realm / neutral)
 - [x] **GRID-02**: Tile ownership is computed each tick from an influence function over each realm's influence sources (not a directly-mutated owner flag) — adding a second influence source to a realm changes ownership results with no changes to other systems
-- [ ] **GRID-03**: Each Realm entity has a distinct, linked Ruler/character entity (`ownerCharacterId`) from creation, even though slice-1 rulers have no traits or mortality yet
+- [x] **GRID-03**: Each Realm entity has a distinct, linked Ruler/character entity (`ownerCharacterId`) from creation, even though slice-1 rulers have no traits or mortality yet
 - [x] **SIM-01**: A single fixed-tick loop advances economy, AI decisions, and combat resolution deterministically each tick
 - [x] **SIM-02**: All state mutation happens through an Intent → Command → Execution pipeline, identical for the human player and AI realms — no direct state mutation from UI or AI code
 
@@ -104,7 +104,7 @@ Explicitly excluded from v2.0 (may be revisited in a future milestone, not this 
 |-------------|-------|--------|
 | GRID-01 | Phase 1 | Complete |
 | GRID-02 | Phase 1 | Complete |
-| GRID-03 | Phase 1 | Pending |
+| GRID-03 | Phase 1 | Complete |
 | SIM-01 | Phase 1 | Complete |
 | SIM-02 | Phase 1 | Complete |
 | EXP-01 | Phase 1 | Complete |
