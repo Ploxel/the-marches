@@ -14,7 +14,7 @@ import { TerritoryOverlay } from "./render/territoryOverlay";
 import { RealmLabels } from "./render/labels";
 import { Markers } from "./render/markers";
 import { Camera } from "./render/camera";
-import { initHud, renderHover, renderHud, resetHud, showToast } from "./ui/hud";
+import { initHud, renderHover, renderHud, resetHud, setRatioDisplay, setSpeedDisplay, showToast } from "./ui/hud";
 
 const STEP_MS = 1000 / TICKS_PER_SECOND;
 const DRAG_THRESHOLD_PX = 6;
@@ -92,8 +92,24 @@ async function bootstrap(): Promise<void> {
     session.camera.wheel(e);
   }, { passive: false });
   window.addEventListener("resize", () => session.camera.onResize());
+  let lastSpeed = 1;
   window.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement) return;
     if (e.key === "Escape") settleMode = false;
+    if (e.key === " ") {
+      e.preventDefault();
+      if (speed > 0) lastSpeed = speed;
+      speed = speed > 0 ? 0 : lastSpeed;
+      setSpeedDisplay(speed);
+    }
+    if (["1", "2", "3"].includes(e.key)) {
+      speed = [1, 2, 4][Number(e.key) - 1]!;
+      setSpeedDisplay(speed);
+    }
+    if (e.key === "t" || e.key === "y") {
+      ratio = Math.min(1, Math.max(0.05, Math.round((ratio + (e.key === "y" ? 0.1 : -0.1)) * 20) / 20));
+      setRatioDisplay(ratio);
+    }
     if (e.key === "c" && session.state.realms[session.state.playerId]!.alive) {
       const cap = session.state.realms[session.state.playerId]!.settlements[0];
       if (cap !== undefined) session.camera.centerOn((cap % session.state.map.width) + 0.5, Math.floor(cap / session.state.map.width) + 0.5);
@@ -155,8 +171,9 @@ async function bootstrap(): Promise<void> {
     const s = session.state;
     let target = s.owner[tile]!;
     // Aiming at a realm we don't touch yet: march through open land toward it.
-    if (focus >= 0 && target !== 0 && !sharesBorder(s, s.playerId, target) && sharesBorder(s, s.playerId, 0)) {
+    if (target !== 0 && !sharesBorder(s, s.playerId, target) && sharesBorder(s, s.playerId, 0)) {
       target = 0;
+      focus = tile;
     }
     const name = target ? s.realms[target]!.name : "open land";
     if (!sharesBorder(s, s.playerId, target)) {
@@ -207,10 +224,7 @@ async function bootstrap(): Promise<void> {
       showToast("Fleets aren't in this build — attack across land.");
       return;
     }
-    if (s.owner[tile] === s.playerId) {
-      showToast("That's your land. Click a neighbour to attack, or drag from your land to aim.");
-      return;
-    }
+    if (s.owner[tile] === s.playerId) return;
     attackOwner(tile, -1);
   }
 

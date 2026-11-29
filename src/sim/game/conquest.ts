@@ -18,8 +18,9 @@ const TERRAIN_COST: Record<number, number> = {
 };
 const RIVER_EXTRA_COST = 6;
 const ABSORB_BELOW_TILES = 6;
-const MIN_TILES_PER_TICK = 2;
-const MAX_TILES_PER_TICK = 60;
+const MIN_TILES_PER_TICK = 3;
+const MAX_TILES_PER_TICK = 90;
+const WAVE_SPEED = 2.6;
 
 const heaps = new WeakMap<GameState, Map<number, MinHeap>>();
 function heapsOf(state: GameState): Map<number, MinHeap> {
@@ -217,7 +218,7 @@ export function conquestTick(state: GameState): void {
     const defender = attack.target ? state.realms[attack.target]! : null;
     const budget = Math.max(
       MIN_TILES_PER_TICK,
-      Math.min(MAX_TILES_PER_TICK, Math.round(Math.sqrt(heap.size) * 1.6)),
+      Math.min(MAX_TILES_PER_TICK, Math.round(Math.sqrt(heap.size) * WAVE_SPEED)),
     );
     let taken = 0;
     let stalled = false;

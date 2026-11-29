@@ -6,7 +6,7 @@ import { borderingOwners, defenderDensity, launchAttack } from "./conquest";
 import { maxTroops, settleBlocker, settlementCost } from "./economy";
 import type { GameState, Realm } from "./types";
 
-export const BOT_THINK_INTERVAL = 10; // ticks (1 s)
+export const BOT_THINK_INTERVAL = 6; // ticks (0.6 s)
 const SAVE_SHARE_EXPAND = 0.18;
 const SAVE_SHARE_WAR = 0.45;
 const EXPAND_RATIO = 0.3;

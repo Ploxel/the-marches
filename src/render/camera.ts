@@ -2,7 +2,7 @@
 // so the map can't be lost off-screen.
 import type { Container } from "pixi.js";
 
-const ZOOM_STEP = 1.15;
+const ZOOM_STEP = 1.25;
 const MAX_SCALE = 48;
 const PAN_SPEED = 900; // px per second
 
@@ -51,9 +51,18 @@ export class Camera {
     this.apply();
   }
 
+  /** Wheel sets a target; update() eases toward it so zoom glides. */
   wheel(e: WheelEvent): void {
-    this.zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
+    const notches = Math.max(-3, Math.min(3, -e.deltaY / 100)) || (e.deltaY < 0 ? 1 : -1);
+    const base = this.targetScale ?? this.scale;
+    this.targetScale = Math.min(MAX_SCALE, Math.max(this.minScale, base * Math.pow(ZOOM_STEP, notches)));
+    this.anchorX = e.clientX;
+    this.anchorY = e.clientY;
   }
+
+  private targetScale: number | null = null;
+  private anchorX = 0;
+  private anchorY = 0;
 
   panBy(dx: number, dy: number): void {
     this.x += dx;
@@ -69,6 +78,16 @@ export class Camera {
   }
 
   update(dtSeconds: number): void {
+    if (this.targetScale !== null) {
+      const k = 1 - Math.exp(-dtSeconds * 14);
+      const next = this.scale + (this.targetScale - this.scale) * k;
+      if (Math.abs(next - this.targetScale) / this.targetScale < 0.002) {
+        this.zoomAt(this.anchorX, this.anchorY, this.targetScale / this.scale);
+        this.targetScale = null;
+      } else {
+        this.zoomAt(this.anchorX, this.anchorY, next / this.scale);
+      }
+    }
     let dx = 0;
     let dy = 0;
     if (this.keys.has("w") || this.keys.has("arrowup")) dy += 1;

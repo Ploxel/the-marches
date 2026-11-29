@@ -8,6 +8,9 @@ export const SETTLEMENT_BASE_COST = 750;
 export const SETTLEMENT_COST_GROWTH = 1.7;
 export const SETTLEMENT_POP_BONUS = 2500;
 export const SETTLEMENT_MIN_SPACING = 7;
+/** Global pace knobs (playtest 2026-11-29: "clunky, lento"). */
+const GROWTH_SPEED = 2.2;
+const GOLD_SPEED = 1.6;
 
 export function maxTroops(realm: Realm): number {
   if (realm.kind === "minor") return 300 + realm.tiles * 9;
@@ -19,14 +22,14 @@ export function maxTroops(realm: Realm): number {
 export function troopGrowth(realm: Realm): number {
   const cap = maxTroops(realm);
   if (realm.troops > cap) return -(realm.troops - cap) * 0.01;
-  const base = 2 + Math.pow(Math.max(realm.troops, 1), 0.73) / 40;
+  const base = (2 + Math.pow(Math.max(realm.troops, 1), 0.73) / 40) * GROWTH_SPEED;
   const rate = base * (1 - realm.troops / cap);
   return realm.kind === "minor" ? rate * 0.35 : rate;
 }
 
 export function goldPerSecond(realm: Realm): number {
   if (realm.kind === "minor") return 0;
-  return 1 + realm.tiles * 0.04 * (1 + 0.1 * Math.max(0, realm.settlements.length - 1));
+  return (1 + realm.tiles * 0.04 * (1 + 0.1 * Math.max(0, realm.settlements.length - 1))) * GOLD_SPEED;
 }
 
 export function settlementCost(realm: Realm): number {

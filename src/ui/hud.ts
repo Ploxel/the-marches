@@ -45,6 +45,12 @@ export function resetHud(): void {
   $("spawnToast").classList.remove("hidden");
 }
 
+export function setSpeedDisplay(speed: number): void {
+  document.querySelectorAll<HTMLButtonElement>(".speedBtn").forEach((b) => {
+    b.classList.toggle("on", Number(b.dataset.speed) === speed);
+  });
+}
+
 export function setRatioDisplay(ratio: number): void {
   $<HTMLInputElement>("ratioSlider").value = String(Math.round(ratio * 100));
 }
