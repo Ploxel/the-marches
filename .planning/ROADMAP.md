@@ -19,7 +19,8 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 - [x] **Phase 01.1: Crownage-style look and feel (INSERTED)** - Procedural continent, texture render, wave conquest, Crownage HUD (first pass 2026-11-29)
 - [ ] **Phase 01.2: Map armies (INSERTED)** - Paradox-style army stacks: raise, march, battle, siege, occupy
 - [ ] **Phase 01.3: Counties and CK3 armies (INSERTED)** - Counties with development/control/buildings, levies, men-at-arms, commanders
-- [ ] **Phase 01.35: Single world map at scale (INSERTED)** - User's Azgaar map (~7,500 × 4,200 km) imported as a fixed asset; ~1,000 dynamic counties; county-level ownership and province-graph movement
+- [x] **Phase 01.35: Single world map at scale (INSERTED)** - User's Azgaar map (~7,500 × 4,200 km) imported as a fixed asset; ~1,000 dynamic counties; county-level ownership and province-graph movement
+- [ ] **Phase 01.36: Visual polish — borders and growing cities (INSERTED)** - Smooth vector realm/county borders, soft territory fill, settlements that grow with population
 - [ ] **Phase 01.4: CK3 battles and war (INSERTED)** - Battle phases, supply/attrition, fort sieges, merge/split
 - [ ] **Phase 01.5: Diplomacy (INSERTED)** - Casus belli, war score, peace, pacts, alliances
 - [ ] **Phase 2: Fief Construction + Vassalage** - AoE-style buildable grid layer and feudal vassalage contracts, built in parallel on Phase 1 primitives
@@ -125,6 +126,12 @@ Plans:
 **Canonical refs:** `Planning/Mapa único - escala y plan.md`, `Planning/ref-map/`
 **Constraints (user):** physical geography only from Azgaar; cultures, religions and provinces are simulated dynamically by the game.
 **Plans:** TBD — blocked on the user's Azgaar full JSON export
+
+### Phase 01.36: Visual polish — borders and growing cities (INSERTED)
+
+**Goal:** The map looks finished: smooth vector borders (realm lines crisp, county lines faint), territory fill with a soft coloured inner edge instead of pixel borders, and settlements drawn by population tier (hamlet to great city) that visibly grow, with more detail when zoomed in (Crownage-style).
+**Depends on:** Phase 01.35
+**Plans:** executed inline (live browser iteration)
 
 ### Phase 01.4: CK3 battles and war (INSERTED)
 

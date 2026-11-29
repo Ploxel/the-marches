@@ -7,6 +7,8 @@ import type { GameState } from "../sim/game/types";
 
 const BASE_FONT = 64;
 const MIN_SCREEN_PX = 7;
+const FADE_FROM_PX = 70;
+const FADE_RANGE_PX = 110;
 const MAX_ANGLE = 0.55;
 
 const nameStyle = new TextStyle({
@@ -124,7 +126,10 @@ export class RealmLabels {
       if (!l.root.visible && l.sizeTiles === 0) continue;
       const realm = this.state.realms[id]!;
       const screen = l.sizeTiles * pxPerTile;
-      const show = realm.alive && screen >= MIN_SCREEN_PX;
+      // Fade out when zoomed in so huge names don't cover the map.
+      const fade = Math.max(0, Math.min(1, 1 - (screen - FADE_FROM_PX) / FADE_RANGE_PX));
+      const show = realm.alive && screen >= MIN_SCREEN_PX && fade > 0.02;
+      l.root.alpha = 0.25 + 0.75 * fade;
       l.name.visible = show;
       l.pop.visible = show && screen * 0.48 >= 7;
       if (l.pop.visible) {

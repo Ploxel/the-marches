@@ -5,7 +5,7 @@ import { BUILDINGS, HOLDINGS } from "./units";
 import type { County, GameState, HoldingKind } from "./types";
 
 const CONTROL_PER_DAY = 0.2;
-const DEVELOPMENT_PER_DAY = 0.02;
+const DEVELOPMENT_PER_DAY = 0.006; // ~2 points a year in peace, CK3 pace
 const LEVY_RATE = 0.22;
 const LEVY_REFILL_DAYS = 120;
 const CAPTURED_CONTROL = 30;
@@ -25,11 +25,28 @@ export function countyName(state: GameState, county: number): string {
   return state.geo.counties[county]?.name ?? "?";
 }
 
+/** How strongly a county draws people: fertile, developed land and the capital. */
+export function popWeight(state: GameState, county: County): number {
+  const realm = state.realms[state.countyOwner[county.id]!];
+  const capital = realm?.capital === county.id ? 1.8 : 1;
+  const city = county.kind === "city" ? 1.25 : 1;
+  return state.geo.counties[county.id]!.fertility * (1 + county.development / 15) * capital * city;
+}
+
 /** Share of the owner's population living in this county. */
 export function countyPopulation(state: GameState, county: County): number {
   const realm = state.realms[state.countyOwner[county.id]!];
-  if (!realm || realm.fertility <= 0) return 0;
-  return (realm.troops * state.geo.counties[county.id]!.fertility) / realm.fertility;
+  if (!realm || realm.popWeight <= 0) return 0;
+  return (realm.troops * popWeight(state, county)) / realm.popWeight;
+}
+
+/** Refresh each realm's total popWeight (daily, and after ownership changes). */
+export function refreshPopWeights(state: GameState): void {
+  for (const r of state.realms) if (r) r.popWeight = 0;
+  for (let i = 0; i < state.countyOwner.length; i++) {
+    const o = state.countyOwner[i]!;
+    if (o) state.realms[o]!.popWeight += popWeight(state, state.counties[i]!);
+  }
 }
 
 export function levyCap(state: GameState, county: County): number {
@@ -50,6 +67,7 @@ export function onCountyCaptured(county: County): void {
 }
 
 export function countiesTick(state: GameState): void {
+  refreshPopWeights(state);
   const enemyIn = new Set<number>();
   const ownIn = new Set<number>();
   for (const a of state.armies) {

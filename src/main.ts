@@ -17,6 +17,7 @@ import { RealmLabels } from "./render/labels";
 import { Markers } from "./render/markers";
 import { Camera } from "./render/camera";
 import { ArmyLayer } from "./render/armyLayer";
+import { BorderLayer, extractEdges } from "./render/borders";
 import { closePanel, initPanels, openCounty, openMenAtArms, openRaise, renderPanels } from "./ui/panels";
 import { initHud, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
@@ -32,6 +33,7 @@ interface Session {
   markers: Markers;
   camera: Camera;
   armies: ArmyLayer;
+  borders: BorderLayer;
 }
 
 async function bootstrap(): Promise<void> {
@@ -59,18 +61,19 @@ async function bootstrap(): Promise<void> {
     const terrain = new Sprite(terrainTex);
     const overlay = new TerritoryOverlay(state, t);
     const overlayTex = Texture.from(overlay.canvas);
-    overlayTex.source.scaleMode = "nearest";
+    overlayTex.source.scaleMode = "linear";
     const territory = new Sprite(overlayTex);
     const labels = new RealmLabels(state);
     const markers = new Markers(state);
     const armies = new ArmyLayer(state);
-    container.addChild(terrain, territory, markers.settlements, labels.container, armies.paths, armies.container, markers.feedback);
+    const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
+    container.addChild(terrain, territory, borders.container, markers.settlements, labels.container, armies.paths, armies.container, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders };
   }
 
   session = newSession(Math.floor(Math.random() * 1e6), world, tiles);
@@ -271,6 +274,7 @@ async function bootstrap(): Promise<void> {
   let acc = 0;
   let frame = 0;
   let hudAcc = 0;
+  let lastZoomKey = NaN;
   app.ticker.add((ticker) => {
     const { state, overlay, overlayTex, labels, markers, camera } = session;
     const dt = Math.min(ticker.deltaMS, 250);
@@ -292,6 +296,12 @@ async function bootstrap(): Promise<void> {
     session.armies.update(camera.scale, dt / 1000);
     if (overlay.update()) overlayTex.source.update();
     frame++;
+    // Redraw zoom-dependent layers as soon as the zoom bucket changes.
+    const zoomKey = Math.round(Math.log2(camera.scale) * 4);
+    const zoomed = zoomKey !== lastZoomKey;
+    lastZoomKey = zoomKey;
+    if (zoomed || frame % 5 === 0) session.borders.update(camera.scale);
+    if (zoomed) markers.redrawSettlements(camera.scale);
     if (frame % 15 === 0) {
       labels.relayout();
       markers.redrawSettlements(camera.scale);

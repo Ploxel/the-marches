@@ -1,6 +1,6 @@
-// Realm ownership as one RGBA canvas at tile resolution (D-12, Phase 01.35):
-// translucent realm fill over the terrain, a dark border where realms meet,
-// faint county lines inside realms and over unclaimed land, and a hatched
+// Realm ownership as one RGBA canvas at tile resolution (D-12, Phase 01.36):
+// translucent realm fill over the terrain with a stronger coloured band just
+// inside realm borders (lines themselves are vector, see borders.ts), and a hatched
 // tint on counties being settled. Only counties whose owner changed (and
 // their neighbours) are repainted.
 import type { GameState } from "../sim/game/types";
@@ -9,8 +9,8 @@ import type { WorldTiles } from "../sim/world/world";
 const KINGDOM_FILL_ALPHA = 118;
 const PLAYER_FILL_ALPHA = 145;
 const MINOR_FILL_ALPHA = 135;
-const BORDER_ALPHA = 235;
-const COUNTY_LINE_ALPHA = 55;
+const BAND = 3; // tiles of stronger colour inside realm borders
+const BAND_ALPHA = 90;
 const HOVER_BOOST = 45;
 
 function rgb(color: number): [number, number, number] {
@@ -103,33 +103,32 @@ export class TerritoryOverlay {
       ? realm.kind === "minor" ? MINOR_FILL_ALPHA : realm.kind === "player" ? PLAYER_FILL_ALPHA : KINGDOM_FILL_ALPHA
       : 0;
     const fillAlpha = base + (owner && owner === this.hovered ? HOVER_BOOST : 0);
-    const dark = realm?.kind === "minor" ? 0.45 : 0.55;
     const tc = this.tileCounty;
     const co = state.countyOwner;
+    // Distance (in tiles, up to BAND) to the nearest tile of another owner:
+    // land borders get a stronger inner band, coasts a lighter one.
+    const otherOwner = (j: number) => {
+      const cj = tc[j]!;
+      return cj >= 0 && co[cj] !== owner;
+    };
     for (let k = this.offset[county]!; k < this.offset[county + 1]!; k++) {
       const i = this.countyTiles[k]!;
       const x = i % W;
       const y = (i / W) | 0;
-      let realmEdge = false;
-      let countyEdge = false;
-      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) {
-        if (j < 0) continue;
-        const cj = tc[j]!;
-        if (cj === county) continue;
-        if (cj < 0 || co[cj] !== owner) realmEdge = true;
-        else countyEdge = true;
+      let band = 0;
+      if (realm) {
+        for (let d = 1; d <= BAND && !band; d++) {
+          if ((x >= d && otherOwner(i - d)) || (x < W - d && otherOwner(i + d)) ||
+              (y >= d && otherOwner(i - d * W)) || (y < H - d && otherOwner(i + d * W))) band = BAND + 1 - d;
+        }
       }
       const p = i * 4;
-      if (realm && realmEdge) {
-        data[p] = r * dark;
-        data[p + 1] = g * dark;
-        data[p + 2] = b * dark;
-        data[p + 3] = BORDER_ALPHA;
-      } else if (countyEdge || (!realm && realmEdge)) {
-        data[p] = realm ? r * 0.7 : 40;
-        data[p + 1] = realm ? g * 0.7 : 32;
-        data[p + 2] = realm ? b * 0.7 : 24;
-        data[p + 3] = realm ? Math.min(255, fillAlpha + COUNTY_LINE_ALPHA) : COUNTY_LINE_ALPHA;
+      if (realm && band) {
+        const t = band / BAND; // 1 at the border, fading inward
+        data[p] = r * (1 - 0.18 * t);
+        data[p + 1] = g * (1 - 0.18 * t);
+        data[p + 2] = b * (1 - 0.18 * t);
+        data[p + 3] = Math.min(255, fillAlpha + BAND_ALPHA * t);
       } else if (claimRealm) {
         // Being settled: diagonal hatching in the settler's colour.
         const on = (x + y) % 6 < 2;

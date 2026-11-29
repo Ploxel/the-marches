@@ -20,6 +20,8 @@ export interface Realm {
   counties: number;
   area: number;
   fertility: number;
+  /** Sum of county pop weights (development, capital), refreshed daily. */
+  popWeight: number;
   /** Capital county id, -1 if none. */
   capital: number;
   /** Last day's gold flows per month, for the HUD and AI. */

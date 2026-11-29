@@ -6,7 +6,7 @@ import { createRng } from "../rng";
 import { generateCounties } from "../world/countyGen";
 import { Terrain } from "../world/terrain";
 import type { World } from "../world/world";
-import { createCountyData, levyCap } from "./counties";
+import { createCountyData, levyCap, refreshPopWeights } from "./counties";
 import { setupCharacters } from "./characters";
 import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
@@ -48,6 +48,7 @@ function makeRealm(id: number, name: string, color: number, kind: RealmKind): Re
     counties: 0,
     area: 0,
     fertility: 0,
+    popWeight: 0,
     capital: -1,
     income: 0,
     upkeep: 0,
@@ -175,6 +176,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
 }
 
 function fillLevies(state: GameState): void {
+  refreshPopWeights(state);
   for (let i = 0; i < state.countyOwner.length; i++) {
     if (state.countyOwner[i]) state.counties[i]!.levies = levyCap(state, state.counties[i]!);
   }

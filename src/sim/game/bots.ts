@@ -18,6 +18,7 @@ const STANDING_LEVY_SHARE = 0.3;
 const EMERGENCY_LEVY_SHARE = 1;
 const MAX_UPKEEP_SHARE = 0.85;
 const THREAT_RANGE = 90; // px (~360 km)
+const PLAYER_GRACE_DAYS = 730;
 
 const AI_BUY_ORDER: RegimentType[] = ["spearmen", "archers", "heavyInfantry", "lightCavalry", "heavyCavalry", "spearmen", "archers"];
 const AI_BUILD_ORDER: BuildingId[] = ["market", "barracks", "farms", "walls", "stables"];
@@ -86,7 +87,7 @@ function pickWarTarget(state: GameState, realm: Realm, borders: Map<number, numb
   let worstGrudge = 20;
   for (const [k, v] of Object.entries(realm.grudges)) {
     const id = +k;
-    if (v > worstGrudge && borders.has(id) && state.realms[id]?.alive) {
+    if (v > worstGrudge && borders.has(id) && state.realms[id]?.alive && !(id === state.playerId && state.tick < PLAYER_GRACE_DAYS)) {
       worst = id;
       worstGrudge = v;
     }
@@ -97,6 +98,8 @@ function pickWarTarget(state: GameState, realm: Realm, borders: Map<number, numb
   let bestScore = 1.1;
   for (const [id] of borders) {
     if (id === 0) continue;
+    // A newly founded player realm gets two years of grace.
+    if (id === state.playerId && state.tick < PLAYER_GRACE_DAYS) continue;
     const other = state.realms[id]!;
     if (!other.alive) continue;
     let score = myStrength / Math.max(other.troops * 0.3 + availableLevies(state, id), 100);
