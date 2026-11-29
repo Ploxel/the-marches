@@ -123,6 +123,10 @@ None - no external service configuration required. `npm install` with pinned ver
 - No blockers for 01-02 (expected to add `GameState.ts`, `EntityId.ts`, `Realm.ts`/`Ruler.ts`/`InfluenceSource.ts` per 01-PATTERNS.md's file list) — the directory skeleton and `.gitkeep` placeholders are already in place for it to write into.
 - Flag for the next planner/executor: 01-RESEARCH.md's Pattern 5 (ownership-as-computed-field algorithm) is explicitly marked MEDIUM confidence and "the single most load-bearing synthesized decision" in that document — RESEARCH.md itself recommends confirming it during plan-check before treating it as locked, which is a 01-02-or-later concern, not this plan's.
 
+## Self-Check: PASSED
+
+All created files confirmed present on disk (package.json, tsconfig.json, vite.config.ts, vitest.config.ts, index.html, src/main.ts, tests/importBoundary.test.ts, this SUMMARY.md). All three commit hashes confirmed present in `git log` (`3782694` feat, `0d6d261` test, `bfb4134` docs/SUMMARY).
+
 ---
 *Phase: 01-grid-sandbox-core*
 *Completed: 2026-11-29*
