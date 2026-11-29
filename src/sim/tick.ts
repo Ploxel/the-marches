@@ -45,6 +45,7 @@ import type { Intent } from "./intents/Intent";
 import type { IntentQueue } from "./intents/IntentQueue";
 import { resolve } from "./commands/CommandProcessor";
 import { decideAiIntents } from "./ai/realmDriver";
+import { AI_TUNING } from "./ai/aiTuning";
 
 export const FIXED_STEP_MS = 200; // 5 ticks/sec
 export const MAX_STEPS_PER_FRAME = 5; // "doom spiral" guard (threat T-01-11)
@@ -89,8 +90,13 @@ function advanceTick(state: GameState, intentQueue: IntentQueue): void {
 
   for (const [realmId, realm] of state.realms) {
     if (realmId === state.playerRealmId) continue;
-    for (const intent of decideAiIntents(realm, state)) {
-      intentQueue.push(intent);
+    // Each AI realm decides once every actionIntervalTicks, staggered by its
+    // creation order so the realms don't all move on the same tick.
+    const stagger = Math.max(0, state.realmCreationOrder.indexOf(realmId));
+    if ((state.tick + stagger) % AI_TUNING.actionIntervalTicks === 0) {
+      for (const intent of decideAiIntents(realm, state)) {
+        intentQueue.push(intent);
+      }
     }
     if (state.attitudes.has(realmId) && !attackedAiRealms.has(realmId)) {
       intentQueue.push({ kind: "SetAttitudeContact", realmId, event: "turnPassedPeaceful" });

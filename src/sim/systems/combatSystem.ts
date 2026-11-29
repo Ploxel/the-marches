@@ -21,6 +21,23 @@ import type { Execution } from "../commands/CommandProcessor";
 import { resolveCombat } from "../combat/resolveCombat";
 import { updateAttitude } from "../ai/realmDriver";
 
+// A captured tile gets its own source that outweighs the ambient radius-1
+// influence of a realm's capital (strength 1), and covers only itself
+// (radius 0). Without this, capturing a tile next to an enemy capital ties
+// 1-vs-1 and the stability tie-break hands it straight back to the defender,
+// and every capture would grab a whole 3x3 block instead of a single tile.
+export const CAPTURE_SOURCE_STRENGTH = 2;
+export const CAPTURE_SOURCE_RADIUS = 0;
+
+// Unclaimed land isn't free: settling it costs troops, more for rough terrain.
+// The attacker must commit more than this to take the tile, and loses this
+// many troops when it does (they stay behind to hold it).
+export const NEUTRAL_GARRISON: Record<Tile["terrain"], number> = {
+  plains: 2,
+  forest: 3,
+  hills: 4,
+};
+
 function findTile(tiles: Tile[], coord: TileCoord): Tile | undefined {
   return tiles.find((tile) => tile.coord.x === coord.x && tile.coord.y === coord.y);
 }
@@ -64,7 +81,8 @@ function applyCombatExecution(
   const defendingRealm = defendingRealmId !== undefined ? state.realms.get(defendingRealmId) : undefined;
 
   const attackerTroops = Math.round(attackingRealm.army * (commitPct / 100));
-  const defenderTroops = defendingRealm ? defendingRealm.army : 0;
+  const neutralGarrison = defendingRealm ? 0 : NEUTRAL_GARRISON[targetTile.terrain];
+  const defenderTroops = defendingRealm ? defendingRealm.army : neutralGarrison;
 
   const outcome = resolveCombat({
     attackerTroops,
@@ -73,7 +91,13 @@ function applyCombatExecution(
     terrain: targetTile.terrain,
   });
 
-  attackingRealm.army = Math.max(0, attackingRealm.army - outcome.attackerLosses);
+  // Settling unclaimed land always costs the full garrison on success.
+  const attackerLosses =
+    !defendingRealm && outcome.attackerWins
+      ? Math.min(attackerTroops, neutralGarrison)
+      : outcome.attackerLosses;
+
+  attackingRealm.army = Math.max(0, attackingRealm.army - attackerLosses);
   if (defendingRealm) {
     defendingRealm.army = Math.max(0, defendingRealm.army - outcome.defenderLosses);
   }
@@ -86,8 +110,8 @@ function applyCombatExecution(
     state.influenceSources.push({
       realmId: attackerRealmId,
       tile: targetTileCoord,
-      strength: 1.0,
-      radius: 1,
+      strength: CAPTURE_SOURCE_STRENGTH,
+      radius: CAPTURE_SOURCE_RADIUS,
     });
   }
 

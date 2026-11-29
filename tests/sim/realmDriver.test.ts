@@ -86,6 +86,59 @@ describe("decideAiIntents", () => {
     expect(decideAiIntents(aiRealm, state)).toEqual([]);
   });
 
+  it("expands into unclaimed land once it has a few troops", () => {
+    const aiRealm = makeRealm(REALM_AI, 10);
+    const tiles = [makeTile(0, 0, REALM_AI), makeTile(1, 0)]; // neutral plains, adjacent
+    const state = makeState(tiles, new Map([[REALM_AI, aiRealm]]));
+
+    expect(decideAiIntents(aiRealm, state)).toEqual([
+      { kind: "BroadAttack", realmId: REALM_AI, targetTile: { x: 1, y: 0 }, commitPct: 40 },
+    ]);
+  });
+
+  it("does not expand with almost no army", () => {
+    const aiRealm = makeRealm(REALM_AI, 1);
+    const tiles = [makeTile(0, 0, REALM_AI), makeTile(1, 0)];
+    const state = makeState(tiles, new Map([[REALM_AI, aiRealm]]));
+
+    expect(decideAiIntents(aiRealm, state)).toEqual([]);
+  });
+
+  it("returns only the single best target, preferring a neutral city over plain land", () => {
+    const aiRealm = makeRealm(REALM_AI, 10);
+    const tiles = [
+      makeTile(1, 1, REALM_AI),
+      makeTile(0, 1), // neutral plains
+      makeTile(2, 1, undefined, true), // neutral city
+    ];
+    const state = makeState(tiles, new Map([[REALM_AI, aiRealm]]));
+
+    expect(decideAiIntents(aiRealm, state)).toEqual([
+      { kind: "BroadAttack", realmId: REALM_AI, targetTile: { x: 2, y: 1 }, commitPct: 40 },
+    ]);
+  });
+
+  it("retaliates against a player who attacked it, but leaves a peaceful player alone at the same odds", () => {
+    const PLAYER = REALM_ENEMY;
+    const aiRealm = makeRealm(REALM_AI, 20);
+    const player = makeRealm(PLAYER, 10); // advantage 20/30 = 0.67
+    const tiles = [makeTile(0, 0, REALM_AI), makeTile(1, 0, PLAYER)];
+    const realms = new Map([
+      [REALM_AI, aiRealm],
+      [PLAYER, player],
+    ]);
+
+    const hostile = makeState(tiles, realms, new Map([[REALM_AI, AI_TUNING.attitude.attackResetsToHostile]]));
+    hostile.playerRealmId = PLAYER;
+    expect(decideAiIntents(aiRealm, hostile)).toEqual([
+      { kind: "BroadAttack", realmId: REALM_AI, targetTile: { x: 1, y: 0 }, commitPct: 40 },
+    ]);
+
+    const peaceful = makeState(tiles, realms, new Map([[REALM_AI, 100]]));
+    peaceful.playerRealmId = PLAYER;
+    expect(decideAiIntents(aiRealm, peaceful)).toEqual([]);
+  });
+
   it("only ever emits BroadAttack-kind Intents (no DirectedOffensive from AI this phase)", () => {
     const aiRealm = makeRealm(REALM_AI, 100);
     const enemyRealm = makeRealm(REALM_ENEMY, 10);
@@ -114,14 +167,17 @@ describe("updateAttitude", () => {
   });
 
   it('returns current + sustainedPeacePerTurnBonus on "turnPassedPeaceful"', () => {
-    expect(updateAttitude(0, "turnPassedPeaceful")).toBe(1);
+    expect(updateAttitude(0, "turnPassedPeaceful")).toBe(AI_TUNING.attitude.sustainedPeacePerTurnBonus);
   });
 
   it("caps accrual at attitudeMax, never exceeding it", () => {
-    expect(updateAttitude(499, "turnPassedPeaceful")).toBe(500);
+    expect(updateAttitude(AI_TUNING.attitudeMax - 0.01, "turnPassedPeaceful")).toBe(AI_TUNING.attitudeMax);
   });
 
-  it("recovers from the hostile floor normally, one point per tick, no special-case re-floor", () => {
-    expect(updateAttitude(-500, "turnPassedPeaceful")).toBe(-499);
+  it("recovers from the hostile floor normally, one bonus step per tick, no special-case re-floor", () => {
+    expect(updateAttitude(-500, "turnPassedPeaceful")).toBeCloseTo(
+      -500 + AI_TUNING.attitude.sustainedPeacePerTurnBonus,
+      10,
+    );
   });
 });

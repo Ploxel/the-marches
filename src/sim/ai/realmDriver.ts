@@ -7,7 +7,7 @@
  * and human share one pipeline" property). Every magic number lives in
  * aiTuning.ts, never inlined here (01-RESEARCH.md Pitfall 5).
  */
-import { candidateBorderTiles } from "../../grid/squareGrid";
+import { candidateBorderTiles, isAdjacent } from "../../grid/squareGrid";
 import type { GameState } from "../state/GameState";
 import type { Realm } from "../state/components/Realm";
 import type { Intent } from "../intents/Intent";
@@ -24,34 +24,74 @@ function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
+function ownedNeighborCount(state: GameState, realmId: Realm["id"], coord: { x: number; y: number }): number {
+  let count = 0;
+  for (const tile of state.tiles) {
+    const { owner } = tile;
+    if (owner === realmId && isAdjacent(tile.coord, coord)) count++;
+  }
+  return count;
+}
+
+// Returns at most one Intent: the single best border tile that clears the
+// threshold. Many tiles score identically (all neutral plains, say), so the
+// ranking adds a small compactness bonus — tiles touching more of the realm's
+// own land win — which grows the realm as a blob instead of a one-tile-wide
+// line in tile-iteration order. First one still wins exact ties, so the
+// choice stays deterministic.
 export function decideAiIntents(realm: Realm, state: GameState, tuning = AI_TUNING): Intent[] {
-  const intents: Intent[] = [];
+  let bestRank = -Infinity;
+  let bestTile: { x: number; y: number } | undefined;
+  // The capital source is the first one pushed for each realm at bootstrap.
+  const capital = state.influenceSources.find((source) => source.realmId === realm.id)?.tile;
 
   for (const tile of candidateBorderTiles(state.tiles, realm.id)) {
-    const defendingRealm = tile.owner ? state.realms.get(tile.owner) : undefined;
-    const militaryAdvantage = clamp01(realm.army / (realm.army + (defendingRealm?.army ?? 1)));
-    const targetAttitude = tile.owner ? state.attitudes.get(tile.owner) ?? 0 : 0;
-    const hostility = clamp01(-targetAttitude / HOSTILITY_ATTITUDE_SCALE);
-    const expansionism = tile.isCity ? 1 : 0.4;
-    const ambition = DEFAULT_AMBITION;
+    const { owner } = tile;
+    const defendingRealm = owner !== undefined ? state.realms.get(owner) : undefined;
+    const defenderStrength = defendingRealm ? defendingRealm.army : 1;
+    const militaryAdvantage = clamp01(realm.army / Math.max(1, realm.army + defenderStrength));
+
+    // state.attitudes holds each AI realm's OWN attitude toward the player,
+    // so hostility only applies when the target belongs to the player.
+    const targetIsPlayer = owner !== undefined && owner === state.playerRealmId;
+    const attitudeTowardTarget = targetIsPlayer ? state.attitudes.get(realm.id) ?? 0 : 0;
+    const hostility = clamp01(-attitudeTowardTarget / HOSTILITY_ATTITUDE_SCALE);
+
+    const expansionism = tile.isCity
+      ? tuning.expansionism.city
+      : owner === undefined
+        ? tuning.expansionism.neutral
+        : tuning.expansionism.owned;
 
     const score =
       tuning.weights.militaryAdvantage * militaryAdvantage +
       tuning.weights.hostility * hostility +
       tuning.weights.expansionism * expansionism +
-      tuning.weights.ambition * ambition;
+      tuning.weights.ambition * DEFAULT_AMBITION;
 
-    if (clamp01(score) >= tuning.declareWeightThreshold) {
-      intents.push({
-        kind: "BroadAttack",
-        realmId: realm.id,
-        targetTile: tile.coord,
-        commitPct: AI_BROAD_ATTACK_COMMIT_PCT,
-      });
+    if (score < tuning.declareWeightThreshold) continue;
+    const distanceFromCapital = capital
+      ? Math.hypot(tile.coord.x - capital.x, tile.coord.y - capital.y)
+      : 0;
+    const rank =
+      score +
+      tuning.compactnessTieBreak * (ownedNeighborCount(state, realm.id, tile.coord) / 8) -
+      tuning.distanceTieBreak * distanceFromCapital;
+    if (rank > bestRank) {
+      bestRank = rank;
+      bestTile = tile.coord;
     }
   }
 
-  return intents;
+  if (!bestTile) return [];
+  return [
+    {
+      kind: "BroadAttack",
+      realmId: realm.id,
+      targetTile: bestTile,
+      commitPct: AI_BROAD_ATTACK_COMMIT_PCT,
+    },
+  ];
 }
 
 // AI-02's continuous signed attitude scalar (D-08). Pure — does not read or

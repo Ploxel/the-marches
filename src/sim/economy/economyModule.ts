@@ -35,12 +35,19 @@ export const LEVY_PER_TILE = 2;
 export const FREE_LEVY_REGEN_PER_TICK = 1;
 export const PAID_TROOP_RAISE_COST_GOLD = 5;
 export const PAID_TROOP_UPKEEP_GOLD_PER_TICK = 0.1;
+// A paid troop is only raised if, after paying its upkeep, the realm still
+// nets at least this much per tick — otherwise mercenaries pile up until
+// upkeep exceeds income and the treasury drains forever.
+export const MIN_NET_INCOME_AFTER_RAISE = 0.25;
+// While the treasury is negative, this many paid troops desert per tick.
+export const DESERTION_PER_TICK_WHEN_BANKRUPT = 1;
 
 export function tickEconomy(inputs: EconomyInputs): EconomyDelta {
   // 1. Gold from territory + trade bonus.
-  let goldDelta =
+  const grossIncome =
     inputs.territoryTileCount * GOLD_PER_TILE_PER_TICK +
     inputs.connectedCityPairs * TRADE_BONUS_PER_CONNECTED_PAIR;
+  let goldDelta = grossIncome;
 
   // 2. Population cap / growth.
   const populationCap =
@@ -60,8 +67,18 @@ export function tickEconomy(inputs: EconomyInputs): EconomyDelta {
     armyDelta += Math.min(FREE_LEVY_REGEN_PER_TICK, levyCap - inputs.currentArmy);
   }
 
-  // 5. One-time paid-raise cost — only attempted once already at/above cap.
-  if (inputs.currentArmy >= levyCap && inputs.currentGold >= PAID_TROOP_RAISE_COST_GOLD) {
+  const paidTroopsAboveCap = Math.max(0, inputs.currentArmy - levyCap);
+
+  // 5. One-time paid-raise cost — only attempted once already at/above cap,
+  // when affordable now AND sustainable (upkeep including the new troop
+  // still leaves the realm a positive net income).
+  const netIncomeAfterRaise =
+    grossIncome - (paidTroopsAboveCap + 1) * PAID_TROOP_UPKEEP_GOLD_PER_TICK;
+  if (
+    inputs.currentArmy >= levyCap &&
+    inputs.currentGold >= PAID_TROOP_RAISE_COST_GOLD &&
+    netIncomeAfterRaise >= MIN_NET_INCOME_AFTER_RAISE
+  ) {
     armyDelta += 1;
     goldDelta -= PAID_TROOP_RAISE_COST_GOLD;
   }
@@ -69,8 +86,14 @@ export function tickEconomy(inputs: EconomyInputs): EconomyDelta {
   // 6. Continuous upkeep — D-06's actual "costs gold continuously" requirement.
   // Applied every tick for every unit already held above the levy cap,
   // independent of whether step 5's raise is attempted/succeeds/is blocked.
-  const paidTroopsAboveCap = Math.max(0, inputs.currentArmy - levyCap);
   goldDelta -= paidTroopsAboveCap * PAID_TROOP_UPKEEP_GOLD_PER_TICK;
+
+  // 7. Unpaid mercenaries desert: while the treasury is negative, paid troops
+  // above the levy cap leave, so a realm that lost income recovers instead
+  // of sinking further every tick.
+  if (inputs.currentGold < 0 && paidTroopsAboveCap > 0) {
+    armyDelta -= Math.min(DESERTION_PER_TICK_WHEN_BANKRUPT, paidTroopsAboveCap);
+  }
 
   return { goldDelta, populationDelta, populationCap, armyDelta };
 }

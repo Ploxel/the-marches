@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createTickDriver, FIXED_STEP_MS, MAX_STEPS_PER_FRAME } from "../../src/sim/tick";
 import { IntentQueue } from "../../src/sim/intents/IntentQueue";
+import { AI_TUNING } from "../../src/sim/ai/aiTuning";
 import type { GameState, Tile } from "../../src/sim/state/GameState";
 import type { Realm } from "../../src/sim/state/components/Realm";
 import type { EntityId } from "../../src/sim/state/EntityId";
@@ -29,7 +30,9 @@ function buildScenario(): { state: GameState; intentQueue: IntentQueue } {
     width: 5,
     height: 5,
     realms: new Map([
-      [REALM_A, makeRealm(REALM_A, 0, 0, 1)],
+      // 4 troops: enough to settle a plains tile (garrison 2) and land back
+      // exactly at the 1-tile levy cap of 2, so economy math stays simple.
+      [REALM_A, makeRealm(REALM_A, 0, 0, 4)],
       [REALM_B, makeRealm(REALM_B, 0, 0, 1)],
     ]),
     rulers: new Map(),
@@ -93,7 +96,7 @@ describe("createTickDriver accumulator", () => {
 
     // AI bookkeeping: REALM_B was not involved in any attack this tick, so
     // it gets the sustainedPeacePerTurnBonus, not left untouched.
-    expect(state.attitudes.get(REALM_B)).toBe(1);
+    expect(state.attitudes.get(REALM_B)).toBe(AI_TUNING.attitude.sustainedPeacePerTurnBonus);
 
     // End condition: stored on state.matchResult, not yet ended (A owns
     // 2/3 tiles = 66.6%, below the 70% dominance threshold; B still alive).

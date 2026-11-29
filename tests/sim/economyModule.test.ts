@@ -93,6 +93,43 @@ describe("tickEconomy", () => {
     expect(delta.goldDelta).toBeCloseTo(0.2, 10);
   });
 
+  it("army: does not raise a paid troop whose upkeep would wipe out the realm's net income", () => {
+    const delta = tickEconomy({
+      territoryTileCount: 1, // gross income 0.5
+      cityCount: 0,
+      connectedCityPairs: 0,
+      currentGold: 50,
+      currentPopulation: 0,
+      currentArmy: 4, // levy cap 2 -> 2 paid already; a 3rd would leave 0.5 - 0.3 = 0.2 < 0.25
+    });
+    expect(delta.armyDelta).toBe(0);
+    expect(delta.goldDelta).toBeCloseTo(0.5 - 0.2, 10);
+  });
+
+  it("army: paid troops desert while the treasury is negative, so the realm recovers", () => {
+    const delta = tickEconomy({
+      territoryTileCount: 1,
+      cityCount: 0,
+      connectedCityPairs: 0,
+      currentGold: -5,
+      currentPopulation: 0,
+      currentArmy: 6, // 4 paid above the levy cap of 2
+    });
+    expect(delta.armyDelta).toBe(-1);
+  });
+
+  it("army: levy troops never desert, even when bankrupt", () => {
+    const delta = tickEconomy({
+      territoryTileCount: 1,
+      cityCount: 0,
+      connectedCityPairs: 0,
+      currentGold: -5,
+      currentPopulation: 0,
+      currentArmy: 2, // exactly at the levy cap, nothing paid
+    });
+    expect(delta.armyDelta).toBe(0);
+  });
+
   it("army: upkeep can exceed territory income, driving goldDelta negative under an overextended paid army", () => {
     const delta = tickEconomy({
       territoryTileCount: 1,

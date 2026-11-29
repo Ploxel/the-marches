@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { applyExecution } from "../../src/sim/systems/combatSystem";
+import {
+  applyExecution,
+  CAPTURE_SOURCE_RADIUS,
+  CAPTURE_SOURCE_STRENGTH,
+} from "../../src/sim/systems/combatSystem";
+import { recomputeOwnership } from "../../src/sim/systems/territorySystem";
 import type { GameState, Tile } from "../../src/sim/state/GameState";
 import type { Realm } from "../../src/sim/state/components/Realm";
 import type { EntityId } from "../../src/sim/state/EntityId";
@@ -70,9 +75,59 @@ describe("combatSystem.applyExecution", () => {
       (s) => s.tile.x === targetCoord.x && s.tile.y === targetCoord.y,
     );
     expect(sourcesAtTile).toEqual([
-      { realmId: REALM_A, tile: targetCoord, strength: 1.0, radius: 1 },
+      { realmId: REALM_A, tile: targetCoord, strength: CAPTURE_SOURCE_STRENGTH, radius: CAPTURE_SOURCE_RADIUS },
     ]);
     expect(followUps).toEqual([{ kind: "SetAttitudeContact", realmId: REALM_B, event: "attacked" }]);
+  });
+
+  it("capturing an enemy tile next to the enemy's capital flips it (capture outweighs the capital's ambient influence)", () => {
+    const capital = { x: 2, y: 0 };
+    const target = { x: 1, y: 0 };
+    const tiles = [makeTile(0, 0, REALM_A), makeTile(1, 0, REALM_B), makeTile(2, 0, REALM_B)];
+    const attacker = makeRealm(REALM_A, 10);
+    const defender = makeRealm(REALM_B, 2);
+    const state = makeState(
+      tiles,
+      new Map([
+        [REALM_A, attacker],
+        [REALM_B, defender],
+      ]),
+      [
+        { realmId: REALM_A, tile: { x: 0, y: 0 }, strength: 1.0, radius: 0 },
+        { realmId: REALM_B, tile: capital, strength: 1.0, radius: 1 }, // covers (1,0)
+      ],
+      new Map([[REALM_B, 0]]),
+    );
+
+    applyExecution(state, {
+      kind: "ResolveBroadAttack",
+      realmId: REALM_A,
+      targetTile: target,
+      commitPct: 100,
+      border: [tiles[0]!],
+    });
+    recomputeOwnership(state);
+
+    expect(state.tiles.find((t) => t.coord.x === 1)!.owner).toBe(REALM_A);
+    expect(state.tiles.find((t) => t.coord.x === 2)!.owner).toBe(REALM_B); // capital itself untouched
+  });
+
+  it("settling a neutral tile fails without losses when too few troops are committed", () => {
+    const targetCoord = { x: 1, y: 0 };
+    const tiles = [makeTile(0, 0, REALM_A), makeTile(targetCoord.x, targetCoord.y)];
+    const attacker = makeRealm(REALM_A, 2); // 2 troops vs plains garrison 2 -> not strictly greater
+    const state = makeState(tiles, new Map([[REALM_A, attacker]]));
+
+    applyExecution(state, {
+      kind: "ResolveBroadAttack",
+      realmId: REALM_A,
+      targetTile: targetCoord,
+      commitPct: 100,
+      border: [tiles[0]!],
+    });
+
+    expect(state.influenceSources).toEqual([]);
+    expect(attacker.army).toBe(1); // attackerLosses = round(2*1.0*0.3) = 1
   });
 
   it("ResolveDirectedOffensive: identical to BroadAttack but sharedBorderLength is fixed at 1", () => {
@@ -89,13 +144,14 @@ describe("combatSystem.applyExecution", () => {
       commitPct: 100,
     });
 
-    // neutral tile: defenderTroops=0, attacker always wins, defenderLosses=0
-    expect(attacker.army).toBe(10); // attackerLosses = round(0*1.0*0.3)=0
+    // neutral plains tile: garrison 2, attackPower 10*1*1.0 > 2 -> settled,
+    // and settling costs the full garrison (2 troops)
+    expect(attacker.army).toBe(8);
     const sourcesAtTile = state.influenceSources.filter(
       (s) => s.tile.x === targetCoord.x && s.tile.y === targetCoord.y,
     );
     expect(sourcesAtTile).toEqual([
-      { realmId: REALM_A, tile: targetCoord, strength: 1.0, radius: 1 },
+      { realmId: REALM_A, tile: targetCoord, strength: CAPTURE_SOURCE_STRENGTH, radius: CAPTURE_SOURCE_RADIUS },
     ]);
     expect(followUps).toEqual([]); // no AI realm involved (no owner, no attitudes entry)
   });
