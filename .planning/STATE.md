@@ -2,15 +2,15 @@
 gsd_state_version: 1.0
 milestone: v2.0
 milestone_name: Browser Sandbox (Grid Pivot)
-status: executing
-last_updated: "2026-11-29T02:50:27.047Z"
+status: verifying
+last_updated: "2026-11-29T03:03:47.834Z"
 last_activity: 2026-11-29
 progress:
   total_phases: 6
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 8
-  completed_plans: 7
-  percent: 0
+  completed_plans: 8
+  percent: 17
 ---
 
 # Project State
@@ -26,10 +26,10 @@ See: .planning/PROJECT.md (updated 2026-11-29)
 
 Phase: 01 (grid-sandbox-core) — EXECUTING
 Plan: 8 of 8
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-29
 
-Progress: [█████████░] 88%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -61,6 +61,7 @@ Progress: [█████████░] 88%
 | Phase 01 P05 | 5min | 2 tasks | 3 files |
 | Phase 01 P06 | 20min | 2 tasks | 10 files |
 | Phase 01 P07 | 30min | 2 tasks | 5 files |
+| Phase 01 P08 | 25min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -88,6 +89,10 @@ Recent decisions affecting current work:
 - [Phase 01-07]: syncTokens(layer, state) takes no tileSizePx parameter, matching the plan's literal signature; a local TILE_SIZE_PX=32 module constant in TokenLayer.ts mirrors TileLayer.ts/main.ts's value rather than threading it through as an argument.
 - [Phase 01-07]: Tokens are centered within their capital tile's pixel footprint rather than anchored at the tile's top-left corner -- a circular chit reads more naturally centered, and 01-UI-SPEC.md doesn't specify corner vs center.
 - [Phase 01-07]: main.ts calls territorySystem.recomputeOwnership() once synchronously during bootstrap (before the first tick fires) so the first render shows real starting territory immediately instead of an all-neutral grid for one accumulator step; does not violate the single-writer invariant since only the sanctioned function is called, never a direct tile.owner write.
+- [Phase 01]: wireAttackInput() takes an AttackInputHudPorts object instead of importing ui/hud.ts directly, so this plan's two tasks can be committed independently with a passing tsc/build
+- [Phase 01]: Added an optional Realm.name field (mirrors the playerRealmId/matchResult precedent from 01-06) so the HUD and outcome screen can display real realm names without touching createRealmWithRuler's signature or any pre-existing test
+- [Phase 01]: showOutcome(result, state) takes the full GameState rather than the plan's illustrative pre-computed-string signature, so it resolves the winner's name and dominance % itself instead of duplicating that logic in main.ts
+- [Phase 01]: HUD render + match-end check is wired via a second app.ticker.add() callback registered in main.ts rather than editing render/renderLoop.ts, since renderLoop.ts was not in 01-08's files_modified list
 
 ### Pending Todos
 
@@ -111,7 +116,7 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-11-29T02:47:43.572Z
-Stopped at: Completed 01-06-PLAN.md
+Last session: 2026-11-29T03:03:47.821Z
+Stopped at: Completed 01-08-PLAN.md
 Resume file: None
-Next step: /gsd-execute-phase 1 (plan 01-07 — PixiJS render layer)
+Next step: Phase 1 (grid-sandbox-core) complete, all 8 plans executed — proceed to phase verification / `/gsd-transition` into Phase 2 (Fief Construction + Vassalage)

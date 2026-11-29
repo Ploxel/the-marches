@@ -35,7 +35,7 @@ Committed scope for milestone v2.0. Phase 1 is the first playable sandbox slice;
 
 ### UI — Interface & Session (Phase 1)
 
-- [ ] **UI-01**: Player can see a minimal HUD: map view, own realm's gold/population, and a troop-commit control for attacking a tile
+- [x] **UI-01**: Player can see a minimal HUD: map view, own realm's gold/population, and a troop-commit control for attacking a tile
 - [x] **UI-02**: A match ends when a realm reaches a dominance threshold or all rivals are eliminated, producing a legible outcome for playtesting
 
 ### FIEF — Fief Construction (Phase 2)
@@ -116,7 +116,7 @@ Explicitly excluded from v2.0 (may be revisited in a future milestone, not this 
 | ECON-04 | Phase 1 | Complete |
 | AI-01 | Phase 1 | Complete |
 | AI-02 | Phase 1 | Complete |
-| UI-01 | Phase 1 | Pending |
+| UI-01 | Phase 1 | Complete |
 | UI-02 | Phase 1 | Complete |
 | FIEF-01 | Phase 2 | Pending |
 | FIEF-02 | Phase 2 | Pending |

@@ -15,7 +15,7 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 - Integer phases (1, 2, 3): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
-- [ ] **Phase 1: Grid Sandbox Core** - Playable grid+economy+combat+AI loop with computed ownership, Realm/Ruler split, pluggable combat resolver, isolated economy module, and the Intent→Command→Execution pipeline, all on one fixed tick
+- [x] **Phase 1: Grid Sandbox Core** - Playable grid+economy+combat+AI loop with computed ownership, Realm/Ruler split, pluggable combat resolver, isolated economy module, and the Intent→Command→Execution pipeline, all on one fixed tick (completed 2026-11-29)
 - [ ] **Phase 2: Fief Construction + Vassalage** - AoE-style buildable grid layer and feudal vassalage contracts, built in parallel on Phase 1 primitives
 - [ ] **Phase 3: Recruitment & Veterancy + Heraldry** - Local troop recruitment with veteran progression, plus knighthood-gated heraldry
 - [ ] **Phase 4: Streaming Logistics Economy** - Foxhole-style physical resource transport that replaces Phase 1's single-gold economy module wholesale
@@ -63,7 +63,7 @@ Plans:
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
-- [ ] 01-08-PLAN.md — Attack input, HUD & match outcome (tap/drag attack input, resource bar, outcome screen — EXP-01/UI-01/UI-02 complete)
+- [x] 01-08-PLAN.md — Attack input, HUD & match outcome (tap/drag attack input, resource bar, outcome screen — EXP-01/UI-01/UI-02 complete)
 
 **UI hint**: yes
 
@@ -140,7 +140,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Grid Sandbox Core | 7/8 | In Progress|  |
+| 1. Grid Sandbox Core | 8/8 | Complete   | 2026-11-29 |
 | 2. Fief Construction + Vassalage | 0/TBD | Not started | - |
 | 3. Recruitment & Veterancy + Heraldry | 0/TBD | Not started | - |
 | 4. Streaming Logistics Economy | 0/TBD | Not started | - |
