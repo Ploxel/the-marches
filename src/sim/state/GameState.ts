@@ -3,6 +3,10 @@ import type { Realm } from "./components/Realm";
 import type { Ruler } from "./components/Ruler";
 import type { InfluenceSource, TileCoord } from "./components/InfluenceSource";
 
+// Kept in sync by hand with the structurally-identical TerrainType redeclared
+// in src/sim/combat/resolveCombat.ts (deliberately import-free, see that
+// file's header comment) — if you add/remove a terrain variant here, update
+// the other declaration too (WR-03, 01-REVIEW.md).
 export type TerrainType = "plains" | "forest" | "hills";
 
 export interface Tile {

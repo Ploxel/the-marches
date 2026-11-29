@@ -8,6 +8,10 @@
  * `src/sim/state/GameState.ts`'s own union) rather than imported, since this
  * module's whole point is to stay importable without that dependency.
  */
+// Kept in sync by hand with src/sim/state/GameState.ts's own TerrainType —
+// deliberately redeclared (not imported) so this module stays import-free
+// for a future tactical sub-map. If you add/remove a terrain variant in
+// GameState.ts, update this union too (WR-03, 01-REVIEW.md).
 type TerrainType = "plains" | "forest" | "hills";
 export interface CombatInput {
   attackerTroops: number;
