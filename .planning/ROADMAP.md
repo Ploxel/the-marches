@@ -167,6 +167,31 @@ Plans:
   3. A ruler can propose a vassalage contract (troop levies, taxes, council rights) to another ruler, and that ruler can accept it
   4. Breaking an accepted vassal contract triggers a visible mechanical consequence (tyranny/relationship penalty)
 
+**Notes from the browser-sandbox playtests (2026-11-29), to fold in when this phase is discussed:**
+
+- **Manual city building (user):** found a settlement, then lay it out by hand. Place districts and buildings on a local grid around the seat, AoE-style:
+  - districts: housing, market, temple, keep, walls with gates, docks, workshops;
+  - roads drawn between them;
+  - fields and mills outside the walls.
+  - The organic auto-layout from Phase 01.36 stays as the default ("governor builds") and as the AI's builder. A player who wants control overrides it.
+- **Urban sprawl, better (user):** growth should look natural and alive.
+  - Sprawl along roads (done) should also follow rivers and coasts.
+  - Building density should grade from the walled core out to the suburbs.
+  - Merging neighbouring towns needs a proper join.
+  - Add life: carts on roads, smoke (done), people in markets, lit windows at night.
+- **Icons and sprites (user: "no me convence el icono aún"):** a proper pixel-art kit with more variety.
+  - Gatehouses, towers on walls, inns, granaries, docks, farmsteads, ruins after sieges.
+  - Per-culture palettes.
+  - Possibly hand-drawn PNG atlases instead of code-drawn grids.
+- **Battles in cities harder (user):** sieges and assaults of big settlements scale with the town.
+  - Garrison from population, walls rings per growth stage, street fighting.
+  - Assault losses grow with city size.
+  - Defenders inside walls get a defence advantage.
+  - Sacking or occupying a city damages its buildings and population, visibly.
+- **Roads and trade (user):** roads already connect founded settlements visually. Later:
+  - roads become real infrastructure (movement speed, supply);
+  - trade flows automatically between connected settlements, feeding the Phase 4 logistics economy.
+
 **Plans**: TBD
 
 ### Phase 3: Recruitment & Veterancy + Heraldry
