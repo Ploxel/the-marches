@@ -45,7 +45,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 01-02-PLAN.md — Core state, grid & intent contracts (GameState/Realm/Ruler/InfluenceSource, squareGrid utils, Intent union + queue, seeded RNG, event bus)
+- [x] 01-02-PLAN.md — Core state, grid & intent contracts (GameState/Realm/Ruler/InfluenceSource, squareGrid utils, Intent union + queue, seeded RNG, event bus)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -140,7 +140,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Grid Sandbox Core | 1/8 | In Progress|  |
+| 1. Grid Sandbox Core | 2/8 | In Progress|  |
 | 2. Fief Construction + Vassalage | 0/TBD | Not started | - |
 | 3. Recruitment & Veterancy + Heraldry | 0/TBD | Not started | - |
 | 4. Streaming Logistics Economy | 0/TBD | Not started | - |
