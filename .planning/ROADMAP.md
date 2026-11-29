@@ -11,6 +11,7 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 ## Phases
 
 **Phase Numbering:**
+
 - Integer phases (1, 2, 3): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
@@ -24,76 +25,111 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 ## Phase Details
 
 ### Phase 1: Grid Sandbox Core
+
 **Goal**: A human player can play a full match against 2-4 AI realms on a tile grid — expanding territory, growing an economy, fighting abstract battles, and reaching a legible win/loss outcome — on an architecture (computed ownership, Realm/Ruler split, pluggable combat resolver, isolated economy module, Intent→Command→Execution pipeline, single fixed tick) built to absorb five more design layers without a rewrite.
 **Depends on**: Nothing (first phase)
 **Requirements**: GRID-01, GRID-02, GRID-03, SIM-01, SIM-02, EXP-01, EXP-02, EXP-03, ECON-01, ECON-02, ECON-03, ECON-04, AI-01, AI-02, UI-01, UI-02
 **Success Criteria** (what must be TRUE):
+
   1. Player can open the browser tab and see a tile grid with their own realm, 2-4 AI realms, and neutral tiles visually distinguished by color, alongside a minimal HUD showing their own gold, population, and a troop-commit control
   2. Player can commit troops to attack an adjacent neutral or enemy tile, and the outcome visibly depends on troop count, shared border length, and the attacked tile's terrain type, resolved through one shared combat-resolver function
   3. Tile ownership visibly updates each tick purely as a computed result of each realm's influence sources (never a directly-set flag) — adding a second influence source to a realm changes which tiles it owns with no other system touched — and every realm has its own linked Ruler entity from creation, even though slice-1 rulers carry no traits or mortality yet
   4. Every state change in a running match — human-issued or AI-issued — flows through the same Intent→Command→Execution pipeline on a single fixed tick loop, so economy, AI decisions, and combat resolve deterministically in the same order every tick
   5. Realm gold and population grow automatically from controlled territory and cities (without manual labor assignment), connected cities generate a visible trade-income bonus, AI realms expand using a greedy risk-aware heuristic while tracking an attitude score toward the player that worsens on attack and improves with sustained peace, and a match ends at a dominance threshold or full elimination with a legible outcome screen
-**Plans**: 8 plans
 
+**Plans**: 8 plans
 Plans:
+**Wave 1**
+
 - [ ] 01-01-PLAN.md — Project scaffold & tooling (Vite+TS+PixiJS+Vitest, import-boundary test, package legitimacy checkpoint)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
 - [ ] 01-02-PLAN.md — Core state, grid & intent contracts (GameState/Realm/Ruler/InfluenceSource, squareGrid utils, Intent union + queue, seeded RNG, event bus)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
 - [ ] 01-03-PLAN.md — Combat resolver & economy module (pure functions: EXP-02/03 terrain combat, ECON-01..04 + D-06 army funding)
 - [ ] 01-04-PLAN.md — Command processor & territory system (SIM-02 validation gate, GRID-02 single-writer ownership sweep)
 - [ ] 01-05-PLAN.md — AI driver (AI-01 expansion heuristic, AI-02 attitude scalar)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
 - [ ] 01-06-PLAN.md — Systems pipeline & fixed tick loop (economySystem/combatSystem/endConditionSystem/tick.ts wiring, SIM-01/EXP-01/UI-02 end to end)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
 - [ ] 01-07-PLAN.md — PixiJS render layer (TileLayer/TokenLayer, realm colors, renderLoop, world bootstrap — GRID-01)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
 - [ ] 01-08-PLAN.md — Attack input, HUD & match outcome (tap/drag attack input, resource bar, outcome screen — EXP-01/UI-01/UI-02 complete)
+
 **UI hint**: yes
 
 ### Phase 2: Fief Construction + Vassalage
+
 **Goal**: Players can build a physical fief layer cell-by-cell on their own territory, and rulers can enter binding feudal contracts with each other — two independently-buildable systems that both sit directly on Phase 1's tile grid and Realm/Ruler split with no changes to Phase 1 systems.
 **Depends on**: Phase 1
 **Requirements**: FIEF-01, FIEF-02, VASS-01, VASS-02
 **Success Criteria** (what must be TRUE):
+
   1. Player can place buildings cell-by-cell within their own territory on the grid, AoE-style
   2. Placed buildings visibly produce or support resources/population that feed into the realm's existing economy numbers
   3. A ruler can propose a vassalage contract (troop levies, taxes, council rights) to another ruler, and that ruler can accept it
   4. Breaking an accepted vassal contract triggers a visible mechanical consequence (tyranny/relationship penalty)
+
 **Plans**: TBD
 
 ### Phase 3: Recruitment & Veterancy + Heraldry
+
 **Goal**: Players recruit troops from their own fiefs rather than an abstract global menu, those troops grow stronger through survived combat, and knighthood becomes a visible status marker — all building on Phase 2's fiefs and Phase 1's Ruler/rank concepts.
 **Depends on**: Phase 2 (playtest-gated sequence; data dependencies are Phase 1's Ruler entity and Phase 2's fiefs)
 **Requirements**: RECR-01, RECR-02, HER-01
 **Success Criteria** (what must be TRUE):
+
   1. Player can recruit troops from a specific village/fief under their sovereignty, not an instant global menu
   2. Troops that survive engagements visibly gain veteran progression over time
   3. A ruler who reaches knight rank or above can open a heraldry designer and gains a dynastic surname, while commoner rulers remain visually neutral — gray, no arms
+
 **Plans**: TBD
 
 ### Phase 4: Streaming Logistics Economy
+
 **Goal**: Phase 1's single-gold economy module is replaced wholesale by a Foxhole-style physical logistics economy, where resources must be transported between buildings and can be lost in transit — exercising the clean module boundary Phase 1 was required to build specifically so this swap wouldn't be a rewrite.
 **Depends on**: Phase 3 (playtest-gated sequence; data dependencies are Phase 1's isolated economy module and grid-pathfinding utility only)
 **Requirements**: LOGI-01, LOGI-02
 **Success Criteria** (what must be TRUE):
+
   1. Raw resources generated at production buildings have no effect at consumption buildings until physically moved there — no instant conversion
   2. A caravan/cart carrying resources in transit can be intercepted, with its cargo lost as a result
+
 **Plans**: TBD
 **Notes**: Research flag — needs dedicated research during `/gsd-plan-phase 4` (research/SUMMARY.md: "highest architectural risk of the whole roadmap"). This phase swaps the economy model, it does not extend Phase 1's; plan it as a replacement, not incremental addition.
 
 ### Phase 5: NPC Priority Matrix
+
 **Goal**: Fief labor is no longer a realm-level scalar — individual NPC workers inside a fief follow a numerical priority matrix that the player tunes, the single largest population-model change in the roadmap, correctly sequenced after fiefs/production/logistics exist to assign work against.
 **Depends on**: Phase 4
 **Requirements**: PRIO-01
 **Success Criteria** (what must be TRUE):
+
   1. Player can set relative priorities across task categories (Agriculture/Construction/Transport/Militia/etc.) for a fief, and NPC workers inside it automatically reallocate labor to match — no manual per-worker assignment
   2. Changing a priority value visibly shifts which tasks NPCs pick up on the following cycle, demonstrating the matrix drives behavior rather than a fixed script
+
 **Plans**: TBD
 
 ### Phase 6: Mortality + Magic + Tactical Combat
+
 **Goal**: Characters carry real mortal stakes (recoverable tactical defeat vs. permanent dynastic death), rulers can cast costly ritual magic, and battles can be zoomed into a tactical sub-map — the three final layers, paired because mortality and magic both need character life-pool/corruption stats, and tactical combat slots beside (not instead of) Phase 1's pluggable combat resolver.
 **Depends on**: Phase 5 (playtest-gated sequence; data dependencies are Phase 1's CombatResolver interface and Phase 3's character/rank concepts)
 **Requirements**: MORT-01, MAG-01, TAC-01
 **Success Criteria** (what must be TRUE):
+
   1. A character who loses a tactical engagement suffers a recoverable PK (incapacitation/respawn), while a separate, permanent CK death transfers control to an heir
   2. A ruler can cast a ritual magic effect that costs Soul Corruption and life-pool reserve, and interrupting the ritual triggers a visible Backlash penalty
   3. Player can zoom into an active battle and watch the abstract front-based resolution desfragment into a tactical sub-map, resolved through the same pluggable combat-resolver interface established in Phase 1
+
 **Plans**: TBD
 **Notes**: Research flag — needs dedicated research during `/gsd-plan-phase 6` (research/SUMMARY.md: "least-explored areas in this research pass" — tactical sub-map transition/initiative design and dynastic-succession mechanics).
 
