@@ -18,18 +18,14 @@
 // Level of detail (px per tile): far = urban outline only; mid = roofs,
 // roads and fields; near = every house, landmarks, walls and smoke. Near
 // detail is only built for settlements on screen.
-import { Container, Graphics, Text, TextStyle } from "pixi.js";
+import { Container, Graphics, Sprite, Text, TextStyle } from "pixi.js";
+import { spriteTexture, type SpriteName } from "./pixelArt";
 import { countyPopulation } from "../sim/game/counties";
 import type { GameState } from "../sim/game/types";
 import type { WorldTiles } from "../sim/world/world";
 import { formatCount } from "./labels";
 
 const INK = 0x2a1f14;
-const WALLS_TIMBER = 0xe4d3b0;
-const WALLS_STONE = 0xcfc6b6;
-const ROOF_TIMBER = [0x8a3b2a, 0x9c4a30, 0x7a3426, 0x8f5a3a];
-const ROOF_STONE = [0x5f6670, 0x6e6a66, 0x57524e];
-const STONE = 0x7a6f62;
 const ROAD = 0xb59a6c;
 const URBAN = 0x8e5e44;
 const FIELDS = [0xb8b16a, 0x9fa85e, 0xc9b878, 0x8f9a55, 0xa89a5a];
@@ -37,8 +33,9 @@ const TIER_POP = [300, 900, 2200, 5000];
 const TIER_NAMES = ["Hamlet", "Village", "Town", "City", "Great city"];
 const LOD1 = 1.4;
 const LOD2 = 4;
-const PLOT = 0.42; // tiles between plots along a road (~1.7 km, exaggerated so towns read)
+const PLOT = 0.34; // tiles between plots along a road (exaggerated so towns read)
 const MAX_PLOTS = 520;
+const ART_PX = 0.042; // tiles per sprite art pixel (a house is ~0.4 tiles)
 
 export function settlementTier(pop: number): number {
   let t = 0;
@@ -46,11 +43,6 @@ export function settlementTier(pop: number): number {
   return t;
 }
 export const tierName = (t: number) => TIER_NAMES[t] ?? "Hamlet";
-
-/** Darken a colour by factor k. */
-function shade(color: number, k: number): number {
-  return (Math.round(((color >> 16) & 255) * k) << 16) | (Math.round(((color >> 8) & 255) * k) << 8) | Math.round((color & 255) * k);
-}
 
 function rng(seed: number): () => number {
   let s = (seed * 2654435761) >>> 0;
@@ -94,7 +86,10 @@ function houseCount(pop: number, buildings: number): number {
 export class Markers {
   readonly settlements = new Container();
   private ground = new Graphics(); // fields, roads, urban outline
-  private art = new Graphics(); // houses and landmarks
+  private spriteLayer = new Container(); // pixel sprites: houses, landmarks, mills
+  private top = new Graphics(); // walls and banners, above the houses
+  private pool: Sprite[] = [];
+  private used = 0;
   private smoke = new Graphics();
   private names = new Container();
   private nameTexts = new Map<number, Text>();
@@ -107,7 +102,7 @@ export class Markers {
   constructor(private state: GameState, private tiles: WorldTiles) {
     this.settlements.eventMode = "none";
     this.feedback.eventMode = "none";
-    this.settlements.addChild(this.ground, this.art, this.smoke, this.names);
+    this.settlements.addChild(this.ground, this.spriteLayer, this.top, this.smoke, this.names);
   }
 
   private isLand(x: number, y: number): boolean {
@@ -139,8 +134,13 @@ export class Markers {
       .slice(0, 5);
     if (!roads.length) roads.push({ a: r() * Math.PI * 2, len: 10 });
     const plots: Plot[] = [];
+    const taken = new Set<number>();
     const tryPlot = (x: number, y: number, rot: number, key: number, d: number) => {
       if (!this.isLand(x, y)) return;
+      // One house per ~0.3-tile cell: no stacked plots.
+      const cell = Math.round(x / 0.3) * 100003 + Math.round(y / 0.3);
+      if (taken.has(cell)) return;
+      taken.add(cell);
       plots.push({ x, y, rot, key, d, size: 0.8 + r() * 0.45, roof: Math.floor(r() * 4) });
     };
     // Ribbons: both sides of each road, the road wanders a little.
@@ -155,21 +155,25 @@ export class Markers {
         y += Math.sin(a) * PLOT;
         for (const side of [-1, 1]) {
           if (r() < 0.12) continue; // gaps between plots
-          const off = 0.3 + r() * 0.08;
+          const off = 0.26 + r() * 0.06;
           const px = x + Math.cos(a + (side * Math.PI) / 2) * off;
           const py = y + Math.sin(a + (side * Math.PI) / 2) * off;
           // Main roads (nearest neighbours) build up first.
-          tryPlot(px, py, a, k * PLOT * (0.75 + ri * 0.08) + r() * 0.15, k * PLOT);
+          tryPlot(px, py, a, k * PLOT * (1.05 + ri * 0.12) + r() * 0.2, k * PLOT);
         }
       }
     });
     // Infill: blocks around the centre, aligned with the nearest road.
-    for (let k = 0; k < 260; k++) {
-      const d = Math.sqrt(r()) * 5.5;
+    for (let k = 0; k < 420; k++) {
+      const d = Math.sqrt(r()) * 4.2;
       const ang = r() * Math.PI * 2;
       const near = roads.reduce((best, rd) => (Math.abs(Math.sin(rd.a - ang)) < Math.abs(Math.sin(best.a - ang)) ? rd : best), roads[0]!);
       if (d < 0.4) continue; // keep the market square open
-      tryPlot(o.x + Math.cos(ang) * d, o.y + Math.sin(ang) * d * 0.85, near.a + (r() < 0.5 ? 0 : Math.PI / 2), d * 1.25 + r() * 0.3, d);
+      // Snap infill into a rough grid aligned with the nearest road (blocks and lanes).
+      const ca = Math.cos(near.a), sa = Math.sin(near.a);
+      const u0 = Math.round((Math.cos(ang) * d * ca + Math.sin(ang) * d * sa) / 0.42) * 0.42;
+      const v0 = Math.round((-Math.cos(ang) * d * sa + Math.sin(ang) * d * ca) / 0.36) * 0.36;
+      tryPlot(o.x + u0 * ca - v0 * sa + (r() - 0.5) * 0.06, o.y + u0 * sa + v0 * ca + (r() - 0.5) * 0.06, near.a + (r() < 0.8 ? 0 : Math.PI / 2), d * 0.95 + r() * 0.25, d);
     }
     plots.sort((p, q) => p.key - q.key);
     const fieldSeeds = Array.from({ length: 48 }, () => {
@@ -216,26 +220,6 @@ export class Markers {
     ];
   }
 
-  /** A house seen from above at a slight angle: shadow, walls, two-tone pitched roof. */
-  private house(g: Graphics, p: Plot, w: number, stone: boolean, detailed: boolean): void {
-    const len = w * (1.25 + p.size * 0.35);
-    const dep = w * 0.75;
-    if (detailed) g.poly(this.quad(p.x + w * 0.18, p.y + w * 0.22, p.rot, len, dep)).fill({ color: 0x000000, alpha: 0.22 });
-    const roofs = stone ? ROOF_STONE : ROOF_TIMBER;
-    const roof = roofs[p.roof % roofs.length]!;
-    if (!detailed) {
-      g.poly(this.quad(p.x, p.y, p.rot, len, dep)).fill(roof);
-      return;
-    }
-    g.poly(this.quad(p.x, p.y, p.rot, len, dep)).fill(stone ? WALLS_STONE : WALLS_TIMBER);
-    // Roof halves either side of the ridge (light side / shade side).
-    const c = Math.cos(p.rot), s = Math.sin(p.rot);
-    const nx = -s * dep * 0.22, ny = c * dep * 0.22;
-    g.poly(this.quad(p.x - nx, p.y - ny, p.rot, len * 0.96, dep * 0.44)).fill(roof);
-    g.poly(this.quad(p.x + nx, p.y + ny, p.rot, len * 0.96, dep * 0.44)).fill(shade(roof, 0.76));
-    g.moveTo(p.x - c * len * 0.48, p.y - s * len * 0.48).lineTo(p.x + c * len * 0.48, p.y + s * len * 0.48).stroke({ width: w * 0.08, color: INK, alpha: 0.55 });
-  }
-
   private drawTown(c: number, pop: number, lod: number, pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null): void {
     const { state } = this;
     const county = state.counties[c]!;
@@ -248,7 +232,6 @@ export class Markers {
     const L = this.layout(c);
     const { pts, extent } = this.outline(c, n);
     const ground = this.ground;
-    const art = this.art;
 
     if (lod === 0) {
       ground.poly(pts).fill({ color: URBAN, alpha: 0.8 }).stroke({ width: 0.8 / pxPerTile, color: INK, alpha: 0.5 });
@@ -258,8 +241,9 @@ export class Markers {
     const onScreen = !view || (o.x + extent + 3 > view.x0 && o.x - extent - 3 < view.x1 && o.y + extent + 3 > view.y0 && o.y - extent - 3 < view.y1);
     const near = lod === 2 && onScreen;
 
-    // Farmland around the town; farms double it.
+    // Farmland around the town; farms double it. Striped strips like ploughed fields.
     const fields = Math.min(L.fieldSeeds.length, Math.round((has("farms") ? 2 : 1) * (4 + tier * 5)));
+    let mill: { x: number; y: number } | null = null;
     for (let k = 0; k < fields; k++) {
       const f = L.fieldSeeds[k]!;
       const d = extent + 0.4 + f.r * (2 + tier * 0.5);
@@ -267,69 +251,107 @@ export class Markers {
       const fy = o.y + Math.sin(f.a) * d;
       if (!this.isLand(fx, fy)) continue;
       const s = 1 + tier * 0.12;
-      ground.poly(this.quad(fx, fy, f.rot, f.w * s, f.h * s)).fill({ color: f.color, alpha: 0.6 });
-      if (near) ground.poly(this.quad(fx, fy, f.rot, f.w * s, f.h * s)).stroke({ width: 0.03, color: 0x4f5a32, alpha: 0.55 });
+      const fw = f.w * s;
+      const fh = f.h * s;
+      ground.poly(this.quad(fx, fy, f.rot, fw, fh)).fill({ color: f.color, alpha: 0.75 });
+      if (near) {
+        // Furrows along the strip.
+        const c = Math.cos(f.rot), sn = Math.sin(f.rot);
+        for (let j = -2; j <= 2; j++) {
+          const ox = -sn * (j * fh) / 5.5;
+          const oy = c * (j * fh) / 5.5;
+          ground.moveTo(fx + ox - c * fw * 0.48, fy + oy - sn * fw * 0.48).lineTo(fx + ox + c * fw * 0.48, fy + oy + sn * fw * 0.48);
+        }
+        ground.stroke({ width: 0.025, color: 0x000000, alpha: 0.12 });
+        ground.poly(this.quad(fx, fy, f.rot, fw, fh)).stroke({ width: 0.03, color: 0x4f5a32, alpha: 0.5 });
+      }
+      if (!mill && (has("farms") || tier >= 2) && k > 1) mill = { x: fx, y: fy - 0.5 };
     }
     // Urban ground and the roads leading out of town.
-    ground.poly(pts).fill({ color: URBAN, alpha: 0.22 });
+    ground.poly(pts).fill({ color: URBAN, alpha: 0.18 });
     for (const road of L.roads) {
-      const len = Math.min(road.len * 0.5, extent + 1.5);
+      const len = Math.min(road.len * 0.5, extent + 2.5);
       ground.moveTo(o.x, o.y).lineTo(o.x + Math.cos(road.a) * len, o.y + Math.sin(road.a) * len);
     }
-    ground.stroke({ width: Math.max(0.07, 1.2 / pxPerTile), color: ROAD, alpha: 0.9, cap: "round" });
+    ground.stroke({ width: Math.max(0.1, 1.4 / pxPerTile), color: ROAD, alpha: 0.85, cap: "round" });
 
-    // Walls hug the inner town (built walls, or any city).
-    if (has("walls") || tier >= 3) {
-      const inner = this.outline(c, Math.floor(n * 0.55)).pts;
-      ground.poly(inner).stroke({ width: Math.max(0.09, 1.6 / pxPerTile), color: STONE, join: "round" });
-      if (near) for (let i = 0; i < inner.length; i += 4) art.circle(inner[i]!, inner[i + 1]!, 0.1).fill(STONE).stroke({ width: 0.025, color: INK });
-    }
-
-    // Houses: stone near the centre, timber outside; mid zoom shows roofs only.
-    const w = 0.27;
+    // Houses as pixel sprites: stone near the centre, timber outside.
     const step = near ? 1 : 2;
     for (let k = 0; k < n && k < L.plots.length; k += step) {
       const p = L.plots[k]!;
-      const stone = p.d < 0.7 + tier * 0.25;
-      this.house(art, p, near ? w : w * 1.4, stone, near);
-      if (near && k % 7 === 3 && this.chimneys.length < 1200) this.chimneys.push(p.x, p.y - w * 0.4);
+      const stone = p.d < 0.8 + tier * 0.3;
+      const name: SpriteName = stone ? "stone" : p.roof === 0 ? "houseBrown" : p.d > extent * 0.75 ? "cottage" : "house";
+      this.place(name, p.x, p.y, p.rot, near ? 1 : 1.3, near);
+      if (near && k % 7 === 3 && this.chimneys.length < 1200) this.chimneys.push(p.x, p.y - 0.12);
     }
 
-    if (!near) return;
-    const u = 0.4 + tier * 0.07; // landmark unit, tiles
-    if (has("market")) {
-      art.circle(o.x + 0.05, o.y + 0.12, u * 0.7).fill(0xe2d3ae).stroke({ width: 0.02, color: INK, alpha: 0.5 });
-      [0xb5487a, 0x2e8b57, 0xc8811e, 0x3d6a9a].forEach((col, k) => art.rect(o.x - u * 0.45 + k * u * 0.25, o.y + 0.05, u * 0.18, u * 0.18).fill(col));
+    // Walls hug the inner town (built walls, or any city): thick grey with a lit top.
+    if (has("walls") || tier >= 3) {
+      const inner = this.outline(c, Math.floor(n * 0.55)).pts;
+      this.top.poly(inner).stroke({ width: Math.max(0.16, 2.6 / pxPerTile), color: 0x6f7378, join: "round" });
+      this.top.poly(inner).stroke({ width: Math.max(0.07, 1.1 / pxPerTile), color: 0xb8bcc2, join: "round" });
     }
+    if (mill && (near || tier >= 2)) this.place("windmill", mill.x, mill.y, 0, 1.5, near);
+
+    if (!near) return;
+    // Landmarks.
     if (has("barracks")) {
       const rd = L.roads[1] ?? L.roads[0]!;
-      const bx = o.x + Math.cos(rd.a + 0.5) * 0.6;
-      const by = o.y + Math.sin(rd.a + 0.5) * 0.6;
-      art.poly(this.quad(bx, by, rd.a, u * 2.2, u * 0.6)).fill(0x6e5a48).stroke({ width: 0.025, color: INK });
+      this.place("hall", o.x + Math.cos(rd.a + 0.5) * 0.9, o.y + Math.sin(rd.a + 0.5) * 0.9, rd.a, 1.1, true);
+    }
+    if (has("market")) {
+      ground.circle(o.x + 0.05, o.y + 0.25, 0.42).fill({ color: 0xe2d3ae, alpha: 0.9 });
+      [0xb5487a, 0x2e8b57, 0xc8811e, 0x3d6a9a].forEach((col, k) => ground.rect(o.x - 0.25 + k * 0.15, o.y + 0.18, 0.11, 0.11).fill(col));
     }
     if (has("stables")) {
       const rd = L.roads[2] ?? L.roads[0]!;
-      const sx = o.x + Math.cos(rd.a + 0.3) * (extent + 0.4);
-      const sy = o.y + Math.sin(rd.a + 0.3) * (extent + 0.4);
-      art.poly(this.quad(sx, sy, rd.a, u * 2, u * 1.3)).stroke({ width: 0.03, color: 0x6b5a3e });
+      const sx = o.x + Math.cos(rd.a + 0.3) * (extent + 0.6);
+      const sy = o.y + Math.sin(rd.a + 0.3) * (extent + 0.6);
+      ground.poly(this.quad(sx, sy, rd.a, 1.1, 0.7)).stroke({ width: 0.04, color: 0x6b5a3e });
     }
-    // Landmark at the centre.
-    if (county.kind === "castle") {
-      art.rect(o.x - u * 0.55 + 0.05, o.y - u * 0.8 + 0.06, u * 1.1, u * 1.3).fill({ color: 0x000000, alpha: 0.22 });
-      art.rect(o.x - u * 0.55, o.y - u * 0.8, u * 1.1, u * 1.3).fill(STONE).stroke({ width: 0.03, color: INK });
-      for (const m of [-0.55, -0.1, 0.35]) art.rect(o.x + m * u, o.y - u * 1.02, u * 0.2, u * 0.26).fill(STONE).stroke({ width: 0.02, color: INK });
-    } else if (county.kind === "temple") {
-      art.rect(o.x - u * 0.8, o.y - u * 0.25, u * 1.6, u * 0.6).fill(WALLS_STONE).stroke({ width: 0.03, color: INK });
-      art.poly([o.x + u * 0.45, o.y - u * 0.25, o.x + u * 0.65, o.y - u * 1.4, o.x + u * 0.85, o.y - u * 0.25]).fill(STONE).stroke({ width: 0.03, color: INK });
-    } else {
-      art.rect(o.x - u * 0.7, o.y - u * 0.4, u * 1.4, u * 0.8).fill(WALLS_STONE).stroke({ width: 0.03, color: INK });
-      art.poly([o.x - u * 0.85, o.y - u * 0.35, o.x, o.y - u, o.x + u * 0.85, o.y - u * 0.35]).fill(0x8a3b2a).stroke({ width: 0.03, color: INK });
-    }
+    const landmark: SpriteName = county.kind === "castle" ? "keep" : county.kind === "temple" ? "church" : "hall";
+    this.place(landmark, o.x, o.y - 0.1, 0, 1.6 + tier * 0.15, true);
     if (capital) {
-      const top = o.y - u * 2.2;
-      art.moveTo(o.x, o.y - u * 0.7).lineTo(o.x, top).stroke({ width: 0.035, color: INK });
-      art.poly([o.x, top, o.x + u, top + u * 0.28, o.x, top + u * 0.56]).fill(realm.color).stroke({ width: 0.02, color: INK });
+      const top = o.y - 1.3;
+      this.top.moveTo(o.x + 0.3, o.y - 0.4).lineTo(o.x + 0.3, top).stroke({ width: 0.05, color: INK });
+      this.top.poly([o.x + 0.3, top, o.x + 0.95, top + 0.17, o.x + 0.3, top + 0.34]).fill(realm.color).stroke({ width: 0.03, color: INK });
     }
+  }
+
+  /** Place a pixel sprite (pooled), optionally with a soft drop shadow. */
+  private place(name: SpriteName, x: number, y: number, rot: number, scale: number, shadow: boolean): void {
+    const tex = spriteTexture(name);
+    const k = ART_PX * scale;
+    if (shadow) {
+      const s = this.nextSprite();
+      s.texture = tex;
+      s.anchor.set(0.5, 0.75);
+      s.position.set(x + 0.09, y + 0.11);
+      s.rotation = rot;
+      s.scale.set(k);
+      s.tint = 0x000000;
+      s.alpha = 0.25;
+    }
+    const s = this.nextSprite();
+    s.texture = tex;
+    s.anchor.set(0.5, 0.75);
+    s.position.set(x, y);
+    s.rotation = rot;
+    s.scale.set(k);
+    s.tint = 0xffffff;
+    s.alpha = 1;
+  }
+
+  private nextSprite(): Sprite {
+    let s = this.pool[this.used];
+    if (!s) {
+      s = new Sprite();
+      this.pool.push(s);
+      this.spriteLayer.addChild(s);
+    }
+    s.visible = true;
+    this.used++;
+    return s;
   }
 
   redrawSettlements(pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null = null): void {
@@ -357,7 +379,8 @@ export class Markers {
     }
     this.signature = sig;
     this.ground.clear();
-    this.art.clear();
+    this.used = 0;
+    this.top.clear();
     this.chimneys = [];
     const pad = view ? { x0: view.x0 - 20, y0: view.y0 - 20, x1: view.x1 + 20, y1: view.y1 + 20 } : null;
     const live = new Set<number>();
@@ -385,6 +408,7 @@ export class Markers {
       }
     }
     for (const [c, t] of this.nameTexts) if (!live.has(c)) t.visible = false;
+    for (let i = this.used; i < this.pool.length; i++) this.pool[i]!.visible = false;
     this.scaleNames(pxPerTile);
   }
 

@@ -6,7 +6,8 @@
 // - Names: Azgaar island and lake names, plus sea names placed in open water.
 // Geography is fixed per world, so geometry is built once; only line widths
 // follow the zoom.
-import { Container, Graphics, Text, TextStyle } from "pixi.js";
+import { Container, Graphics, Sprite, Text, TextStyle } from "pixi.js";
+import { spriteTexture, type SpriteName } from "./pixelArt";
 import { Terrain } from "../sim/world/terrain";
 import type { World, WorldTiles } from "../sim/world/world";
 import { extractEdges } from "./borders";
@@ -17,9 +18,8 @@ const RIVER_INK = 0x3d5f7c;
 const MOUNTAIN_INK = 0x3b3127;
 const MOUNTAIN_LIGHT = 0xd9cfbf;
 const MOUNTAIN_SHADE = 0x8c7f6e;
-const TREE = 0x4f6b3c;
-const TREE_DARK = 0x33472a;
 const RELIEF_FROM = 1.3; // px per tile
+const TREE_PX = 0.075; // tiles per tree-sprite pixel
 
 function smooth(points: number[], passes: number): number[] {
   let pts = points;
@@ -79,6 +79,7 @@ export class MapDecor {
   /** Over the territory fill: coastline and geographic names. */
   readonly over = new Container();
   private relief = new Graphics();
+  private trees = new Container();
   private rivers = new Graphics();
   private coast = new Graphics();
   private names = new Container();
@@ -89,7 +90,7 @@ export class MapDecor {
 
   constructor(private world: World, tiles: WorldTiles) {
     for (const c of [this.under, this.over]) c.eventMode = "none";
-    this.under.addChild(this.relief, this.rivers);
+    this.under.addChild(this.relief, this.trees, this.rivers);
     this.over.addChild(this.coast, this.names);
 
     // Coastline: boundary between land (1) and water (0) tiles.
@@ -144,13 +145,23 @@ export class MapDecor {
         const s = 1.6 + hash(c) * 0.5;
         g.moveTo(x - s, y).quadraticCurveTo(x, y - s * 1.1, x + s, y).stroke({ width: 0.22, color: MOUNTAIN_INK, alpha: 0.7 });
       } else {
-        // Tree clump: two or three round crowns on trunks.
-        const n = 2 + (hash(c * 5) < 0.5 ? 1 : 0);
+        // Tree clump of pixel sprites (pines in taiga), each with a soft shadow.
+        const n = 2 + (hash(c * 5) < 0.6 ? 1 : 0) + (hash(c * 23) < 0.3 ? 1 : 0);
+        const kind: SpriteName = w.biome[c] === 9 ? "pine" : hash(c * 19) < 0.3 ? "treeSmall" : "tree";
         for (let k = 0; k < n; k++) {
-          const tx = x + (k - (n - 1) / 2) * 1.2;
-          const ty = y + (k % 2) * 0.5;
-          g.rect(tx - 0.12, ty - 0.2, 0.24, 0.8).fill(TREE_DARK);
-          g.circle(tx, ty - 0.7, 0.75).fill(TREE).stroke({ width: 0.15, color: TREE_DARK });
+          const tx = x + (hash(c * 31 + k) - 0.5) * 3;
+          const ty = y + (hash(c * 37 + k) - 0.5) * 2.4;
+          const shadow = new Sprite(spriteTexture(kind));
+          shadow.anchor.set(0.5, 0.9);
+          shadow.position.set(tx + 0.12, ty + 0.1);
+          shadow.scale.set(TREE_PX);
+          shadow.tint = 0x000000;
+          shadow.alpha = 0.22;
+          const tree = new Sprite(spriteTexture(kind));
+          tree.anchor.set(0.5, 0.9);
+          tree.position.set(tx, ty);
+          tree.scale.set(TREE_PX * (0.85 + hash(c * 41 + k) * 0.35));
+          this.trees.addChild(shadow, tree);
         }
       }
     }
@@ -265,8 +276,10 @@ export class MapDecor {
     }
 
     this.relief.visible = pxPerTile >= RELIEF_FROM;
+    this.trees.visible = this.relief.visible;
     // Fade in as you zoom in; step back again at street level so towns read clearly.
     this.relief.alpha = Math.min(1, (pxPerTile - RELIEF_FROM) / 0.8 + 0.2) * (pxPerTile > 10 ? Math.max(0.35, 1 - (pxPerTile - 10) / 20) : 1);
+    this.trees.alpha = this.relief.alpha;
     for (const n of this.mapNames) {
       n.text.visible = pxPerTile >= n.min && pxPerTile <= n.max;
     }

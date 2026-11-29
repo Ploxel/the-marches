@@ -36,6 +36,7 @@ interface Session {
   armies: ArmyLayer;
   borders: BorderLayer;
   decor: MapDecor;
+  territory: Sprite;
 }
 
 async function bootstrap(): Promise<void> {
@@ -48,6 +49,7 @@ async function bootstrap(): Promise<void> {
   await app.init({ background: 0x2c3e4d, resizeTo: window, antialias: true });
   document.querySelector("#app")!.appendChild(app.canvas);
   const terrainTex = Texture.from(bakeTerrain(world, tiles));
+  terrainTex.source.scaleMode = "nearest"; // crisp pixel terrain when zoomed in
   loading?.remove();
 
   let speed = 2; // Paradox speed level 0 (paused) .. 5
@@ -76,7 +78,7 @@ async function bootstrap(): Promise<void> {
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory };
   }
 
   session = newSession(Math.floor(Math.random() * 1e6), world, tiles);
@@ -305,6 +307,8 @@ async function bootstrap(): Promise<void> {
     lastZoomKey = zoomKey;
     if (zoomed || frame % 5 === 0) session.borders.update(camera.scale);
     session.decor.update(camera.scale);
+    // Realm colour steps back when zoomed in so the land and towns show (borders stay).
+    session.territory.alpha = camera.scale <= 2.5 ? 1 : Math.max(0.28, 1 - (camera.scale - 2.5) / 9);
     const tl = camera.screenToTile(0, 0);
     const br = camera.screenToTile(window.innerWidth, window.innerHeight);
     const view = { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };

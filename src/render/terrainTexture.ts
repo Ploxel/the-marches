@@ -21,6 +21,7 @@ const BIOME: RGB[] = [
   [232, 236, 238], // 11 glacier
   [114, 134, 98], // 12 wetland
 ];
+const FOREST_BIOMES = new Set([5, 6, 7, 8, 9, 12]);
 const ROCK: RGB = [150, 140, 126];
 const SNOW: RGB = [236, 236, 232];
 const DEEP: RGB = [52, 78, 104];
@@ -128,7 +129,14 @@ export function bakeTerrain(world: World, tiles: WorldTiles): HTMLCanvasElement 
           c = [c[0] * n, c[1] * n, c[2] * n];
         }
       } else {
-        c = BIOME[world.biome[cell]!] ?? BIOME[4]!;
+        // Pixel patchwork: sample the biome a little off-tile so biome edges
+        // dither into patches, and speckle forests with darker crowns.
+        const jx = Math.min(W - 1, Math.max(0, x + Math.round((hash(i * 13) - 0.5) * 4)));
+        const jy = Math.min(H - 1, Math.max(0, y + Math.round((hash(i * 17) - 0.5) * 4)));
+        const jc = tiles.cell[jy * W + jx]!;
+        const biome = world.water[jc] ? world.biome[cell]! : world.biome[jc]!;
+        c = BIOME[biome] ?? BIOME[4]!;
+        if (FOREST_BIOMES.has(biome) && hash(i * 29) < 0.35) c = [c[0] * 0.84, c[1] * 0.86, c[2] * 0.84];
         if (h > 55) c = mix(c, ROCK, Math.min(1, (h - 55) / 25));
         if (h > 82) c = mix(c, SNOW, Math.min(1, (h - 82) / 10));
         // Hillshade: light from the north-west, stronger on high ground.
