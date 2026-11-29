@@ -67,6 +67,20 @@ Plans:
 
 **UI hint**: yes
 
+### Phase 01.1: Crownage-style look and feel (INSERTED)
+
+**Goal:** The sandbox looks and plays like a real browser territory game — Crownage's look and essence (medieval realms on a pixel map, jewel-tone translucent realms, rotated serif names, bottom control bar) built on OpenFront's proven techniques (single-texture map, wave attacks, logistic population). Rebuilt with our own code after the Phase 1 playtest ("se ve fatal").
+**Requirements**: GRID-01, EXP-01, EXP-02, EXP-03, ECON-01, ECON-02, ECON-03, AI-01, AI-02, UI-01, UI-02 (re-delivered at the new quality bar)
+**Depends on:** Phase 1
+**Canonical refs:** `Planning/Crownage - referencia de diseño.md`, `Planning/OpenFront - referencia de diseño.md`, `.planning/phases/01.1-crownage-style-look-and-feel/01.1-CONTEXT.md`
+**Success Criteria** (what must be TRUE):
+  1. A full-screen, procedurally generated map (~200×130 tiles: sea, coast, plains, grass, forest, hills, mountains with relief shading, rivers) renders as a single texture with smooth wheel zoom to cursor and pan.
+  2. The player picks a starting location; realms show as translucent jewel-tone fills with crisp borders, and each realm's name is drawn in serif capitals rotated along its territory with its population below.
+  3. Tapping enemy or open land launches an attack that advances as a visible wave along the whole shared front, costing troops per tile by terrain and defence; dragging sends a wave aimed at a point; the attack % slider sets how many troops go.
+  4. Population grows logistically toward a cap set by land and settlements; gold accrues and buys new settlements; AI kingdoms expand, fight each other and the player, and minor polities hold their ground until conquered.
+  5. The HUD matches Crownage's layout: realm card + leaderboard (top-left), hover card (top-center), clock (top-right), control bar (bottom-center), event feed — and a match ends with a legible victory/defeat screen.
+**Plans:** executed inline (live browser iteration), summary in 01.1-SUMMARY.md
+
 ### Phase 2: Fief Construction + Vassalage
 
 **Goal**: Players can build a physical fief layer cell-by-cell on their own territory, and rulers can enter binding feudal contracts with each other — two independently-buildable systems that both sit directly on Phase 1's tile grid and Realm/Ruler split with no changes to Phase 1 systems.
