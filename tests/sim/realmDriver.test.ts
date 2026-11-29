@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { decideAiIntents } from "../../src/sim/ai/realmDriver";
+import { decideAiIntents, updateAttitude } from "../../src/sim/ai/realmDriver";
+import { AI_TUNING } from "../../src/sim/ai/aiTuning";
 import type { GameState, Tile } from "../../src/sim/state/GameState";
 import type { Realm } from "../../src/sim/state/components/Realm";
 import type { EntityId } from "../../src/sim/state/EntityId";
@@ -103,5 +104,24 @@ describe("decideAiIntents", () => {
     for (const intent of intents) {
       expect(intent.kind).toBe("BroadAttack");
     }
+  });
+});
+
+describe("updateAttitude", () => {
+  it('returns attackResetsToHostile on "attacked", regardless of the current value', () => {
+    expect(updateAttitude(0, "attacked")).toBe(AI_TUNING.attitude.attackResetsToHostile);
+    expect(updateAttitude(300, "attacked")).toBe(AI_TUNING.attitude.attackResetsToHostile);
+  });
+
+  it('returns current + sustainedPeacePerTurnBonus on "turnPassedPeaceful"', () => {
+    expect(updateAttitude(0, "turnPassedPeaceful")).toBe(1);
+  });
+
+  it("caps accrual at attitudeMax, never exceeding it", () => {
+    expect(updateAttitude(499, "turnPassedPeaceful")).toBe(500);
+  });
+
+  it("recovers from the hostile floor normally, one point per tick, no special-case re-floor", () => {
+    expect(updateAttitude(-500, "turnPassedPeaceful")).toBe(-499);
   });
 });
