@@ -12,6 +12,8 @@ import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
 import { countyName } from "../sim/game/counties";
 import { TRAITS, UNITS } from "../sim/game/units";
+import { cbLabel, opinion, sideOf, warsOf, warscore } from "../sim/game/diplomacy";
+import { relationText } from "./panels";
 
 export interface HudHandlers {
   onSpeed(speed: number): void;
@@ -24,6 +26,8 @@ export interface HudHandlers {
   onSplit(): void;
   onBattle(): void;
   onRestart(): void;
+  onDiplomacy(): void;
+  onOpenWar(war: number): void;
 }
 
 const STATE_TEXT: Record<string, string> = {
@@ -62,6 +66,11 @@ export function initHud(h: HudHandlers): void {
     h.onAssignCommander(Number(sel.dataset.army), Number(sel.value));
   });
   $("restartBtn").addEventListener("click", () => h.onRestart());
+  $("diploBtn").addEventListener("click", () => h.onDiplomacy());
+  $("attackList").addEventListener("pointerdown", (e) => {
+    const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-war]");
+    if (chip) h.onOpenWar(Number(chip.dataset.war));
+  });
   $("lbToggle").addEventListener("click", () => {
     lbOpen = !lbOpen;
     $("leaderboard").classList.toggle("hidden", !lbOpen);
@@ -190,10 +199,23 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
   }
 
   // Settlers under way
-  $("attackList").innerHTML = state.claims
+  // Wars (click to open) and settlers under way
+  const wars = warsOf(state, player.id);
+  $("diploInfo").textContent = wars.length ? `${wars.length} war${wars.length > 1 ? "s" : ""}` : "at peace";
+  const warChips = wars.map((w) => {
+    const mySide = sideOf(w, player.id);
+    const v = warscore(state, w) * (mySide === 0 ? 1 : -1);
+    const foe = state.realms[mySide === 0 ? w.defender : w.attacker]!;
+    const fill = Math.min(50, Math.abs(v) / 2);
+    const style = v >= 0 ? `left:50%;width:${fill}%;background:#86b46c` : `left:${50 - fill}%;width:${fill}%;background:#d0573f`;
+    const bar = `<div class="wsBar"><div class="wsFill" style="${style}"></div><div class="wsMid"></div></div>`;
+    return `<span class="atk war" data-war="${w.id}" title="${cbLabel(state, w.cb)} — click for details"><span class="swatch" style="background:${hex(foe.color)}"></span>⚔ ${foe.name} ${bar}<b>${v >= 0 ? "+" : ""}${Math.round(v)}</b></span>`;
+  });
+  const claims = state.claims
     .filter((c) => c.realm === player.id)
-    .map((c) => `<span class="atk">⛺ ${countyName(state, c.county)} · ${c.daysLeft}d</span>`)
-    .join("");
+    .map((c) => `<span class="atk">⛺ ${countyName(state, c.county)} · ${c.daysLeft}d</span>`);
+  const strip = warChips.join("") + claims.join("");
+  if ($("attackList").innerHTML !== strip) $("attackList").innerHTML = strip;
 
   // Event feed (newest on top)
   if (state.events.length > feedSeen) {
@@ -260,7 +282,12 @@ export function renderHover(state: GameState, county: number): void {
     return;
   }
   const kind = realm.kind === "minor" ? "Minor polity" : realm.kind === "player" ? "Your kingdom" : "Kingdom";
-  const att = realm.kind === "kingdom" ? ` · <b>${realm.attitude >= 20 ? "Friendly" : realm.attitude <= -20 ? "Hostile" : "Wary"}</b>` : "";
+  const occ = state.counties[county]!.occupier;
+  const occText = occ ? `<span style="color:var(--red)">Occupied by ${state.realms[occ]!.name}</span>` : "";
+  const att =
+    owner !== state.playerId && state.realms[state.playerId]?.alive
+      ? ` · <b>${relationText(state, owner)}</b> · opinion ${Math.round(opinion(state, owner, state.playerId))}`
+      : "";
   $("hoverStats").innerHTML =
-    `<span>${realm.name} · ${kind}${att}</span><span>${terrain}</span><span>Land <b>${landPct(state, realm.area)}</b></span>`;
+    `<span>${realm.name} · ${kind}${att}</span><span>${terrain}</span><span>Land <b>${landPct(state, realm.area)}</b></span>${occText}`;
 }

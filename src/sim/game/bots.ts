@@ -1,7 +1,7 @@
-// AI (D-20, D-30, D-47, Phase 01.35): kingdoms colonise unclaimed counties,
-// invest (regiments, buildings), and wage war with armies on the county
-// graph — defend first, then march on the nearest county of a grudge target
-// or the weakest neighbour. Minor polities only defend.
+// AI (D-20, D-30, D-47, D-62): kingdoms colonise unclaimed counties, invest
+// (settlements, regiments, buildings), sign pacts with friends and declare
+// wars with a casus belli. At war their armies liberate occupied land, then
+// march on the war goal and other enemy counties. Minor polities only defend.
 import { UPKEEP_PER_MAN, maxTroops } from "./economy";
 import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garrison, maxArmies, mergeArmies, orderMove, raiseArmy } from "./armies";
 import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentsOfRealm, startBuilding } from "./actions";
@@ -9,7 +9,8 @@ import { countiesOf, levyCap } from "./counties";
 import { bestFreeCommander } from "./characters";
 import { borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim } from "./territory";
 import { BUILDINGS, UNITS } from "./units";
-import type { Army, BuildingId, GameState, Realm, RegimentType } from "./types";
+import { allies, casusBelli, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
+import type { Army, BuildingId, CasusBelli, GameState, Realm, RegimentType } from "./types";
 
 export const BOT_THINK_INTERVAL = 6; // days
 const WAR_LEVY_READY = 0.5;
@@ -83,52 +84,6 @@ function invest(state: GameState, realm: Realm): void {
   }
 }
 
-/** Minor polities: call up every levy when invaded, chase the invader, stand down after. */
-function minorDefend(state: GameState, realm: Realm): void {
-  const invader = state.armies.find((e) => e.owner !== realm.id && e.state !== "routed" && state.countyOwner[e.county] === realm.id);
-  const mine = armiesOf(state, realm.id);
-  if (invader && !mine.length && realm.capital >= 0) {
-    raiseArmy(state, realm.id, realm.capital, { levyShare: 1, regiments: [], commander: bestFreeCommander(state, realm.id), emergency: true });
-    return;
-  }
-  for (const army of mine) {
-    if (army.state !== "idle") continue;
-    if (invader) orderMove(state, army, invader.county);
-    else if (!disbandArmy(state, army) && realm.capital >= 0) orderMove(state, army, realm.capital);
-  }
-}
-
-function pickWarTarget(state: GameState, realm: Realm, borders: Map<number, number>): number {
-  let worst = 0;
-  let worstGrudge = 20;
-  for (const [k, v] of Object.entries(realm.grudges)) {
-    const id = +k;
-    if (v > worstGrudge && borders.has(id) && state.realms[id]?.alive && !(id === state.playerId && state.tick < PLAYER_GRACE_DAYS)) {
-      worst = id;
-      worstGrudge = v;
-    }
-  }
-  if (worst) return worst;
-  const myStrength = realm.troops + availableLevies(state, realm.id);
-  let best = 0;
-  let bestScore = 1.1;
-  for (const [id] of borders) {
-    if (id === 0) continue;
-    // A newly founded player realm gets two years of grace.
-    if (id === state.playerId && state.tick < PLAYER_GRACE_DAYS) continue;
-    const other = state.realms[id]!;
-    if (!other.alive) continue;
-    let score = myStrength / Math.max(other.troops * 0.3 + availableLevies(state, id), 100);
-    if (other.kind === "minor") score *= 1.4;
-    if (id === state.playerId) score *= 1 + Math.max(0, -realm.attitude) / 100 - Math.max(0, realm.attitude) / 250;
-    if (score > bestScore) {
-      bestScore = score;
-      best = id;
-    }
-  }
-  return best;
-}
-
 function nearestCountyOf(state: GameState, realmId: number, from: number): number {
   let best = -1;
   let bestD = Infinity;
@@ -142,7 +97,106 @@ function nearestCountyOf(state: GameState, realmId: number, from: number): numbe
   return best;
 }
 
-function commandArmies(state: GameState, realm: Realm, target: number): void {
+/** Realms at war with `realm` (either side of any of its wars). */
+function enemiesOf(state: GameState, realm: number): Set<number> {
+  const out = new Set<number>();
+  for (const w of warsOf(state, realm)) for (const e of sideOf(w, realm) === 0 ? w.defenders : w.attackers) out.add(e);
+  return out;
+}
+
+/** Minor polities: call up every levy when an enemy invades, chase it, stand down after. */
+function minorDefend(state: GameState, realm: Realm): void {
+  const enemies = enemiesOf(state, realm.id);
+  const invader = state.armies.find((e) => enemies.has(e.owner) && e.state !== "routed" && state.countyOwner[e.county] === realm.id);
+  const mine = armiesOf(state, realm.id);
+  if (invader && !mine.length && realm.capital >= 0) {
+    raiseArmy(state, realm.id, realm.capital, { levyShare: 1, regiments: [], commander: bestFreeCommander(state, realm.id), emergency: true });
+    return;
+  }
+  for (const army of mine) {
+    if (army.state !== "idle") continue;
+    if (invader) orderMove(state, army, invader.county);
+    else if (!disbandArmy(state, army) && realm.capital >= 0) orderMove(state, army, realm.capital);
+  }
+}
+
+/** A stable 0.3..1 temperament per realm: how hungry for land it is. */
+const expansionism = (id: number) => 0.3 + 0.7 * ((id * 0.6180339887) % 1);
+
+/**
+ * D-62: a kingdom at peace weighs each neighbour —
+ * 0.45·military advantage + 0.30·hostility + 0.25·expansionism — and declares
+ * above 0.55 (subjugating minors, or a border war for its best county).
+ */
+function considerWar(state: GameState, realm: Realm): void {
+  if (warsOf(state, realm.id).length || maxTroops(realm, state) <= 0) return;
+  if (state.rng() > 0.2) return; // roughly monthly, staggered
+  const mine = Math.max(100, realmStrength(state, realm.id) + availableLevies(state, realm.id));
+  let best: { target: number; cb: CasusBelli; score: number } | null = null;
+  for (const [id] of borderingRealms(state, realm.id)) {
+    if (!id || (id === state.playerId && state.tick < PLAYER_GRACE_DAYS)) continue;
+    if (declareBlocker(state, realm.id, id)) continue;
+    const theirs = Math.max(
+      100,
+      realmStrength(state, id) + availableLevies(state, id) + allies(state, id).reduce((s, a) => s + realmStrength(state, a), 0),
+    );
+    const military = Math.max(0, Math.min(1, (mine / theirs - 0.8) / 1.7));
+    const hostility = Math.max(0, Math.min(1, -opinion(state, realm.id, id) / 60));
+    const score = 0.45 * military + 0.3 * hostility + 0.25 * expansionism(realm.id);
+    if (score <= 0.55 || (best && score <= best.score)) continue;
+    const cbs = casusBelli(state, realm.id, id);
+    let cb: CasusBelli | undefined = cbs.find((c) => c.kind === "subjugate");
+    if (!cb) {
+      let bestF = -Infinity;
+      for (const c of cbs) {
+        if (c.kind !== "border") continue;
+        const k = state.counties[c.county]!;
+        const f = state.geo.counties[c.county]!.fertility + k.development * 2 + k.holdings.length * 30;
+        if (f > bestF) {
+          bestF = f;
+          cb = c;
+        }
+      }
+    }
+    if (cb) best = { target: id, cb, score };
+  }
+  if (best) declareWar(state, realm.id, best.target, best.cb);
+}
+
+/** D-60: kingdoms that like each other sign non-aggression pacts, then alliances. */
+function considerPacts(state: GameState, realm: Realm): void {
+  if (state.rng() > 0.04) return;
+  const near = borderingRealms(state, realm.id);
+  for (const other of state.realms) {
+    if (!other?.alive || other.kind !== "kingdom" || other.id === realm.id || other.id === state.playerId) continue;
+    const id = other.id;
+    const both = Math.min(opinion(state, realm.id, id), opinion(state, id, realm.id));
+    // Neighbours sign non-aggression pacts; anyone sharing an enemy may ally.
+    const kind = !pactBetween(state, realm.id, id, "alliance") && both >= 20 ? "alliance" : near.has(id) && !pactBetween(state, realm.id, id) && both >= -10 ? "nap" : null;
+    if (kind && !pactBlocker(state, realm.id, id, kind)) {
+      proposePact(state, realm.id, id, kind);
+      return;
+    }
+  }
+}
+
+/** Where should our armies go? Liberate our land first, then the war goal, then any enemy county. */
+function warTargets(state: GameState, realm: Realm): { county: number; weight: number }[] {
+  const out: { county: number; weight: number }[] = [];
+  const enemies = enemiesOf(state, realm.id);
+  if (!enemies.size) return out;
+  const goals = new Set<number>();
+  for (const w of warsOf(state, realm.id)) if (sideOf(w, realm.id) === 0) for (const c of w.goal) goals.add(c);
+  for (let c = 0; c < state.countyOwner.length; c++) {
+    const owner = state.countyOwner[c]!;
+    const occ = state.counties[c]!.occupier;
+    if (owner === realm.id && occ && enemies.has(occ)) out.push({ county: c, weight: 0.4 });
+    else if (enemies.has(owner) && !(occ && !enemies.has(occ))) out.push({ county: c, weight: goals.has(c) ? 0.5 : 1 });
+  }
+  return out;
+}
+
+function commandArmies(state: GameState, realm: Realm): void {
   // D-54: merge idle armies standing together; storm sieges when overwhelming.
   for (const a of armiesOf(state, realm.id)) {
     if (a.state === "siege" && !assaultBlocker(state, a) && a.siege >= 0.5 && a.size >= garrison(state, a.county) * 5) assault(state, a);
@@ -156,8 +210,9 @@ function commandArmies(state: GameState, realm: Realm, target: number): void {
   const mine = armiesOf(state, realm.id).filter((a) => a.state !== "routed" && a.state !== "battle" && a.state !== "gathering");
   if (!mine.length) return;
   const own = countiesOfRealm(state, realm.id);
+  const enemies = enemiesOf(state, realm.id);
   const threats: Army[] = state.armies.filter(
-    (e) => e.owner !== realm.id && e.state !== "routed" && own.some((c) => countyDistance(state, c, e.county) <= THREAT_RANGE),
+    (e) => enemies.has(e.owner) && e.state !== "routed" && own.some((c) => countyDistance(state, c, e.county) <= THREAT_RANGE),
   );
   const free = mine.filter((a) => a.state !== "siege");
   for (const threat of threats) {
@@ -166,26 +221,33 @@ function commandArmies(state: GameState, realm: Realm, target: number): void {
     const army = free.shift()!;
     if (army.size > threat.size * 0.6) orderMove(state, army, threat.county);
   }
+  const targets = warTargets(state, realm);
   for (const army of free) {
     if (army.state !== "idle") continue;
-    if (target) {
-      const goal = nearestCountyOf(state, target, army.county);
-      if (goal >= 0) orderMove(state, army, goal);
+    if (targets.length) {
+      const ranked = targets
+        .map((t) => ({ c: t.county, d: countyDistance(state, army.county, t.county) * t.weight }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 4);
+      for (const t of ranked) if (orderMove(state, army, t.c)) break;
     } else if (state.countyOwner[army.county] !== realm.id && realm.capital >= 0) {
       orderMove(state, army, realm.capital);
+    } else if (!enemies.size && !army.regiments.length && state.rng() < 0.15) {
+      disbandArmy(state, army); // peace: send the levies home now and then
     }
   }
 }
 
-/** D-35, D-47: CK3-style call-ups from county levies plus home regiments. */
-function mobilise(state: GameState, realm: Realm, target: number): void {
+/** D-35, D-47: CK3-style call-ups from county levies plus home regiments — for wars and emergencies. */
+function mobilise(state: GameState, realm: Realm): void {
   if (realm.capital < 0) return;
   const count = armiesOf(state, realm.id).length;
   const levies = availableLevies(state, realm.id);
   const levyCapTotal = countiesOf(state, realm.id).reduce((s, c) => s + levyCap(state, c), 0);
   const regiments = homeRegimentIds(state, realm.id);
   const commander = bestFreeCommander(state, realm.id);
-  const invader = state.armies.find((e) => e.owner !== realm.id && e.state !== "routed" && state.countyOwner[e.county] === realm.id);
+  const enemies = enemiesOf(state, realm.id);
+  const invader = state.armies.find((e) => enemies.has(e.owner) && e.state !== "routed" && state.countyOwner[e.county] === realm.id);
   if (invader && count < maxArmies(realm) + 1 && levies + regiments.length * 100 > 150) {
     const at = nearestCountyOf(state, realm.id, invader.county);
     raiseArmy(state, realm.id, at, { levyShare: EMERGENCY_LEVY_SHARE, regiments, commander, emergency: true });
@@ -194,10 +256,11 @@ function mobilise(state: GameState, realm: Realm, target: number): void {
   if (count >= maxArmies(realm)) return;
   const affordable = (share: number) =>
     realm.upkeep + levies * share * UPKEEP_PER_MAN <= Math.max(realm.income, 1) * MAX_UPKEEP_SHARE || realm.gold > 300;
-  const wantsWar = target && levies > levyCapTotal * WAR_LEVY_READY && affordable(WAR_LEVY_SHARE);
-  const wantsStanding = count === 0 && state.tick > 120 && (regiments.length > 0 || levies > 300) && affordable(STANDING_LEVY_SHARE);
+  const wantsWar = enemies.size > 0 && levies > levyCapTotal * WAR_LEVY_READY && affordable(WAR_LEVY_SHARE);
+  const wantsStanding = count === 0 && state.tick > 120 && regiments.length > 0 && affordable(STANDING_LEVY_SHARE);
   if (!wantsWar && !wantsStanding) return;
-  const rally = target ? nearestCountyOf(state, realm.id, state.realms[target]!.capital >= 0 ? state.realms[target]!.capital : realm.capital) : realm.capital;
+  const front = warTargets(state, realm)[0]?.county;
+  const rally = front !== undefined ? nearestCountyOf(state, realm.id, front) : realm.capital;
   raiseArmy(state, realm.id, rally >= 0 ? rally : realm.capital, {
     levyShare: wantsWar ? WAR_LEVY_SHARE : STANDING_LEVY_SHARE,
     regiments,
@@ -213,10 +276,10 @@ export function botThink(state: GameState, realm: Realm): void {
   }
   realm.attitude = Math.min(60, realm.attitude + 1);
   invest(state, realm);
-  const borders = borderingRealms(state, realm.id);
-  const target = maxTroops(realm, state) > 0 ? pickWarTarget(state, realm, borders) : 0;
-  mobilise(state, realm, target);
-  commandArmies(state, realm, target);
+  considerPacts(state, realm);
+  considerWar(state, realm);
+  mobilise(state, realm);
+  commandArmies(state, realm);
 }
 
 export function botsTick(state: GameState): void {

@@ -29,6 +29,7 @@ export class TerritoryOverlay {
   private offset: Int32Array;
   private countyTiles: Int32Array;
   private claimSig = "";
+  private occupied = new Int32Array(0);
 
   constructor(private state: GameState, tiles: WorldTiles) {
     const { width: W, height: H } = state.world;
@@ -74,6 +75,14 @@ export class TerritoryOverlay {
       for (const part of [this.claimSig, sig]) for (const k of part.split(",")) if (k) changed.push(+k.split(":")[0]!);
       this.claimSig = sig;
     }
+    // Occupations (D-57) change without ownership changes: diff them.
+    if (this.occupied.length !== this.state.counties.length) this.occupied = new Int32Array(this.state.counties.length);
+    for (const c of this.state.counties) {
+      if (this.occupied[c.id] !== c.occupier) {
+        this.occupied[c.id] = c.occupier;
+        changed.push(c.id);
+      }
+    }
     if (changed.length) {
       const todo = new Set<number>();
       for (const c of changed) {
@@ -103,6 +112,8 @@ export class TerritoryOverlay {
       ? realm.kind === "minor" ? MINOR_FILL_ALPHA : realm.kind === "player" ? PLAYER_FILL_ALPHA : KINGDOM_FILL_ALPHA
       : 0;
     const fillAlpha = base + (owner && owner === this.hovered ? HOVER_BOOST : 0);
+    const occ = state.counties[county]!.occupier;
+    const occRgb = occ && realm ? rgb(state.realms[occ]!.color) : null;
     const tc = this.tileCounty;
     const co = state.countyOwner;
     // Distance (in tiles, up to BAND) to the nearest tile of another owner:
@@ -123,7 +134,13 @@ export class TerritoryOverlay {
         }
       }
       const p = i * 4;
-      if (realm && band) {
+      if (occRgb && (x - y + 9999) % 7 < 3) {
+        // Occupied: bold stripes in the occupier's colour over the owner's fill.
+        data[p] = occRgb[0];
+        data[p + 1] = occRgb[1];
+        data[p + 2] = occRgb[2];
+        data[p + 3] = band ? 210 : 150;
+      } else if (realm && band) {
         const t = band / BAND; // 1 at the border, fading inward
         data[p] = r * (1 - 0.18 * t);
         data[p + 1] = g * (1 - 0.18 * t);

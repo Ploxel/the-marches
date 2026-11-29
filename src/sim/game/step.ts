@@ -9,6 +9,7 @@ import { buyRegiment, convertHolding, foundHolding, militaryTick, startBuilding 
 import { countiesTick, countyName } from "./counties";
 import { charactersTick } from "./characters";
 import { claimsTick, startClaim } from "./territory";
+import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./diplomacy";
 import type { Command, GameState } from "./types";
 import { VICTORY_SHARE } from "./types";
 
@@ -63,6 +64,20 @@ function applyCommand(state: GameState, cmd: Command): void {
       if (army) splitArmy(state, army);
       return;
     }
+    case "declareWar":
+      if (playing && !(cmd.target === state.playerId)) declareWar(state, player.id, cmd.target, cmd.cb);
+      return;
+    case "peace": {
+      const war = state.wars.find((w) => w.id === cmd.war);
+      if (war) makePeace(state, war, player.id, cmd.offer);
+      return;
+    }
+    case "proposePact":
+      if (playing) proposePact(state, player.id, cmd.target, cmd.pact);
+      return;
+    case "breakPact":
+      if (playing) breakPact(state, player.id, cmd.target);
+      return;
     case "assignCommander": {
       const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
       if (army) assignCommander(state, army, cmd.character);
@@ -111,6 +126,7 @@ export function step(state: GameState): void {
     }
   });
   armiesTick(state);
+  diplomacyTick(state);
   countiesTick(state);
   militaryTick(state);
   charactersTick(state);

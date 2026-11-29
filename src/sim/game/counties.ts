@@ -28,7 +28,7 @@ export function holdingStats(county: County) {
 }
 
 export function createCountyData(id: number, kind: HoldingKind, development: number): County {
-  return { id, kind, holdings: [], development, control: 100, buildings: [], construction: null, levies: 0 };
+  return { id, kind, holdings: [], occupier: 0, development, control: 100, buildings: [], construction: null, levies: 0 };
 }
 
 export function countiesOf(state: GameState, realmId: number): County[] {
@@ -68,6 +68,7 @@ export function refreshPopWeights(state: GameState): void {
 }
 
 export function levyCap(state: GameState, county: County): number {
+  if (county.occupier) return 0;
   const barracks = county.buildings.includes("barracks") ? 1.5 : 1;
   return countyPopulation(state, county) * LEVY_RATE * (county.control / 100) * holdingStats(county).levy * barracks * (1 + county.development / 200);
 }
@@ -91,6 +92,7 @@ export function countiesTick(state: GameState): void {
   for (const a of state.armies) {
     const owner = state.countyOwner[a.county]!;
     if (owner && a.owner !== owner) enemyIn.add(a.county);
+    if (state.counties[a.county]!.occupier) enemyIn.add(a.county);
     if (a.owner === owner) ownIn.add(a.county);
   }
   holdingsTick(state, enemyIn);

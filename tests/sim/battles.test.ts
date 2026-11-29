@@ -2,12 +2,13 @@ import { describe, expect, test } from "vitest";
 import { step } from "../../src/sim/game/step";
 import { assault, assaultBlocker, garrison, mergeArmies, raiseArmy, splitArmy, supplyLimit } from "../../src/sim/game/armies";
 import { advantageTotal } from "../../src/sim/game/battles";
-import { started, nearestCountyOfKind } from "./helpers";
+import { forceWar, started, nearestCountyOfKind } from "./helpers";
 import type { GameState } from "../../src/sim/game/types";
 
 function twoArmies(state: GameState, mine: number, theirs: number) {
   const p = state.realms[state.playerId]!;
   const enemy = state.realms.find((r) => r?.kind === "kingdom" && r.alive)!;
+  forceWar(state, enemy.id, p.id);
   for (const c of state.counties) c.levies = 0;
   state.counties[p.capital]!.levies = mine;
   state.counties[enemy.capital]!.levies = theirs;
@@ -84,10 +85,11 @@ describe("supply and sieges", () => {
     expect(small.size).toBeCloseTo(s0, 0);
   });
 
-  test("assault needs a breach, then takes the county at a price", () => {
+  test("assault needs a breach, then occupies the county at a price", () => {
     const state = started(31, true);
     const p = state.realms[state.playerId]!;
     const goal = nearestCountyOfKind(state, "minor");
+    forceWar(state, p.id, state.countyOwner[goal]!, [goal]);
     for (const c of state.counties) c.levies = 0;
     state.counties[p.capital]!.levies = 6000;
     const army = raiseArmy(state, p.id, p.capital, { levyShare: 1, regiments: [], commander: 0 })!;
@@ -103,7 +105,7 @@ describe("supply and sieges", () => {
     const before = army.size;
     const gar = garrison(state, goal);
     expect(assault(state, army)).toBe(true);
-    expect(state.countyOwner[goal]).toBe(p.id);
+    expect(state.counties[goal]!.occupier).toBe(p.id);
     expect(before - army.size).toBeGreaterThan(gar);
   });
 

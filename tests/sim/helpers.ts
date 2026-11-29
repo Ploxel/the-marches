@@ -1,5 +1,5 @@
 import { createGame, spawnBlocker, spawnPlayer } from "../../src/sim/game/createGame";
-import type { GameState } from "../../src/sim/game/types";
+import type { GameState, War } from "../../src/sim/game/types";
 import { loadTestWorld } from "../worldFixture";
 
 /** A started match on the real Avantrere world. */
@@ -31,4 +31,21 @@ export function nearestCountyOfKind(state: GameState, kind: "minor" | "kingdom")
     }
   }
   return best;
+}
+
+/** Put two realms at war directly (tests that need fighting without the declaration rules). */
+export function forceWar(state: GameState, attacker: number, defender: number, goal: number[] = []): War {
+  const war: War = {
+    id: state.nextWarId++,
+    attacker,
+    defender,
+    attackers: [attacker],
+    defenders: [defender],
+    cb: { kind: "subjugate" },
+    goal,
+    startTick: state.tick,
+    battleScore: 0,
+  };
+  state.wars.push(war);
+  return war;
 }

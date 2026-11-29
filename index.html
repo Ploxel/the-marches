@@ -133,6 +133,16 @@
       .spBtn:hover:not(:disabled) { border-color: var(--gold); }
       .spBtn:disabled { opacity: 0.4; cursor: default; }
       .spBtn.wide { width: 100%; margin-top: 6px; }
+      .spBtn.danger { background: rgba(208,87,63,0.18); border-color: rgba(208,87,63,0.6); }
+      .spBtn.realmRow { align-items: flex-start; text-align: left; }
+      .spWarn { border-left: 3px solid var(--red); padding: 5px 8px; margin: 6px 0; font-size: 12px; background: rgba(208,87,63,0.12); }
+      .wsBar { position: relative; height: 8px; background: rgba(255,255,255,0.08); border-radius: 4px; margin: 4px 0 6px; overflow: hidden; }
+      .wsFill { position: absolute; top: 0; bottom: 0; }
+      .wsMid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--ink); opacity: 0.6; }
+      .atk.war { cursor: pointer; pointer-events: auto; border: 1px solid rgba(208,87,63,0.6); border-radius: 4px; padding: 1px 6px; }
+      .atk.war:hover { border-color: var(--gold); }
+      .atk.war .wsBar { width: 54px; margin: 0; height: 6px; }
+      #diploBtn { background: #4f5d6e; color: #fff3e6; }
       .spBtn.primary { background: #c8553d; color: #fff3e6; font-family: var(--serif); font-size: 14px; padding: 8px; }
       .spCheck { display: flex; gap: 6px; align-items: center; }
       #raiseLevy { width: 100%; accent-color: var(--gold); }
@@ -226,6 +236,7 @@
       </div>
       <button id="raiseBtn" class="actionBtn" type="button">Raise army<small id="raiseInfo">0/1</small></button>
       <button id="maaBtn" class="actionBtn" type="button">Men-at-arms<small id="maaInfo">0/2</small></button>
+      <button id="diploBtn" class="actionBtn" type="button">Diplomacy<small id="diploInfo">at peace</small></button>
     </div>
 
     <div id="armyPanel" class="panel hidden">

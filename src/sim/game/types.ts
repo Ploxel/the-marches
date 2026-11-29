@@ -58,6 +58,8 @@ export interface County {
   kind: HoldingKind;
   /** Settlements in the county; none = rural land. */
   holdings: Holding[];
+  /** Realm occupying this county in a war (D-57), 0 if none. */
+  occupier: number;
   development: number; // 0..100
   control: number; // 0..100
   buildings: BuildingId[];
@@ -131,6 +133,41 @@ export interface BattleReport {
   notes: string[];
 }
 
+/** D-56: why a war is fought. */
+export type CasusBelli = { kind: "border"; county: number } | { kind: "subjugate" };
+
+/** D-55..D-59: a declared war between two sides. */
+export interface War {
+  id: number;
+  attacker: number;
+  defender: number;
+  attackers: number[];
+  defenders: number[];
+  cb: CasusBelli;
+  /** Counties that change hands if the attacker wins. */
+  goal: number[];
+  startTick: number;
+  /** Accumulated battle score, positive favours the attacker. */
+  battleScore: number;
+}
+
+export type PactKind = "nap" | "alliance";
+
+export interface Pact {
+  a: number;
+  b: number;
+  kind: PactKind;
+  until: number;
+}
+
+export interface Truce {
+  a: number;
+  b: number;
+  until: number;
+}
+
+export type PeaceKind = "white" | "enforce" | "surrender";
+
 export type BattlePhase = "maneuver" | "main" | "pursuit";
 
 /** One named factor of a side's advantage (D-50), for the battle panel. */
@@ -169,7 +206,11 @@ export type Command =
   | { kind: "assignCommander"; army: number; character: number }
   | { kind: "assault"; army: number }
   | { kind: "merge"; army: number; into: number }
-  | { kind: "split"; army: number };
+  | { kind: "split"; army: number }
+  | { kind: "declareWar"; target: number; cb: CasusBelli }
+  | { kind: "peace"; war: number; offer: PeaceKind }
+  | { kind: "proposePact"; target: number; pact: PactKind }
+  | { kind: "breakPact"; target: number };
 
 export type GameEventKind = "conquest" | "attacked" | "eliminated" | "settled" | "info";
 
@@ -207,6 +248,12 @@ export interface GameState {
   nextBattleId: number;
   /** Recent finished battles (newest last), for reports. */
   reports: BattleReport[];
+  wars: War[];
+  nextWarId: number;
+  pacts: Pact[];
+  truces: Truce[];
+  /** Tick each realm last declared a war (aggression memory, D-61). */
+  lastAggression: Record<number, number>;
   regiments: Regiment[];
   nextRegimentId: number;
   characters: Character[];

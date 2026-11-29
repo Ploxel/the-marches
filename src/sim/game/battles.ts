@@ -9,6 +9,7 @@ import { treasuryCombatFactor } from "./economy";
 import { characterById, commanderFate } from "./characters";
 import { applyGroupLoss, applyLosses, groupsOf, recountArmy, type Group } from "./armyUnits";
 import { countyName } from "./counties";
+import { atWar, recordBattle } from "./diplomacy";
 import type { AdvantageFactor, Army, Battle, GameState } from "./types";
 
 const MANEUVER_DAYS = 3;
@@ -137,13 +138,13 @@ function startBattles(state: GameState): void {
   for (const a of free) {
     if (a.battle) continue;
     // Reinforce an ongoing battle in this county.
-    const ongoing = state.battles.find((b) => b.county === a.county && b.owners.includes(a.owner));
+    const ongoing = state.battles.find((b) => b.county === a.county && b.owners.includes(a.owner) && atWar(state, b.owners[0], b.owners[1]));
     if (ongoing) {
       a.battle = ongoing.id;
       a.state = "battle";
       continue;
     }
-    const foe = free.find((b) => b !== a && !b.battle && b.county === a.county && b.owner !== a.owner);
+    const foe = free.find((b) => b !== a && !b.battle && b.county === a.county && b.owner !== a.owner && atWar(state, a.owner, b.owner));
     if (!foe) continue;
     // The army that is moving (or arrived later) attacks; the settled one defends.
     const attacker = a.path.length || a.state === "moving" ? a : foe.path.length ? foe : a;
@@ -218,6 +219,7 @@ function endBattle(state: GameState, b: Battle): void {
   if (loserSide !== null) {
     const winner = b.owners[1 - loserSide]!;
     const loser = b.owners[loserSide]!;
+    recordBattle(state, winner, loser, b.losses[1 - loserSide]!, b.losses[loserSide]!, Math.max(b.startMen[0], b.startMen[1]));
     const victim = state.realms[loser]!;
     victim.grudges[winner] = (victim.grudges[winner] ?? 0) + 50;
     if (b.owners.includes(state.playerId)) {

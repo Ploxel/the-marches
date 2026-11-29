@@ -49,7 +49,7 @@ export function domainLimit(state: GameState, realm: Realm): number {
 
 export function countyTax(state: GameState, county: County, fillHint?: number): number {
   const realm = state.realms[state.countyOwner[county.id]!];
-  if (!realm) return 0;
+  if (!realm || county.occupier) return 0; // occupied: the enemy takes it (D-57)
   const pop = countyPopulation(state, county);
   const fill = fillHint ?? Math.min(1, realm.troops / Math.max(1, maxTroops(realm, state)));
   const market = county.buildings.includes("market") ? 1.35 : 1;
@@ -57,14 +57,9 @@ export function countyTax(state: GameState, county: County, fillHint?: number): 
     (1 + county.development / 50) * (county.control / 100) * holdingStats(county).tax * market;
 }
 
-/** True while the realm has armies abroad or enemy armies on its land (D-34). */
+/** True while the realm is in any declared war (D-34, D-55). */
 export function atWar(state: GameState, realm: Realm): boolean {
-  for (const a of state.armies) {
-    const landOwner = state.countyOwner[a.county];
-    if (a.owner === realm.id && landOwner !== realm.id) return true;
-    if (a.owner !== realm.id && landOwner === realm.id) return true;
-  }
-  return false;
+  return state.wars.some((w) => w.attackers.includes(realm.id) || w.defenders.includes(realm.id));
 }
 
 /** Troops gained this day (can be negative above the cap). */

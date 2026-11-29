@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { step } from "../../src/sim/game/step";
 import { disbandArmy, findPath, orderMove, raiseArmy } from "../../src/sim/game/armies";
-import { started, nearestCountyOfKind } from "./helpers";
+import { endWar } from "../../src/sim/game/diplomacy";
+import { forceWar, started, nearestCountyOfKind } from "./helpers";
 
 describe("armies on the county graph", () => {
   test("raising draws levies from counties and regiments from home", () => {
@@ -29,18 +30,23 @@ describe("armies on the county graph", () => {
     expect(knight.army).toBe(0);
   });
 
-  test("an army marches across counties and takes a minor county by siege", () => {
+  test("an army marches across counties, occupies a minor county by siege, and peace hands it over", () => {
     const state = started(21, true);
     const p = state.realms[state.playerId]!;
     const goal = nearestCountyOfKind(state, "minor");
     expect(goal).toBeGreaterThanOrEqual(0);
-    expect(findPath(state, p.capital, goal)).not.toBeNull();
+    const war = forceWar(state, p.id, state.countyOwner[goal]!, [goal]);
+    expect(findPath(state, p.capital, goal, p.id)).not.toBeNull();
     state.counties[p.capital]!.levies = 3000;
     const army = raiseArmy(state, p.id, p.capital, { levyShare: 1, regiments: [], commander: 0 })!;
     expect(orderMove(state, army, goal)).toBe(true);
     const before = p.counties;
-    for (let t = 0; t < 1500 && state.countyOwner[goal] !== p.id; t++) step(state);
+    for (let t = 0; t < 1500 && state.counties[goal]!.occupier !== p.id; t++) step(state);
+    expect(state.counties[goal]!.occupier).toBe(p.id);
+    expect(state.countyOwner[goal]).not.toBe(p.id); // occupied, not yet ours
+    endWar(state, war, 0);
     expect(state.countyOwner[goal]).toBe(p.id);
+    expect(state.counties[goal]!.occupier).toBe(0);
     expect(p.counties).toBeGreaterThan(before);
   });
 
@@ -50,6 +56,7 @@ describe("armies on the county graph", () => {
     const enemy = state.realms.find((r) => r?.kind === "kingdom" && r.alive)!;
     state.counties[p.capital]!.levies = 3000;
     state.counties[enemy.capital]!.levies = 1000;
+    forceWar(state, p.id, enemy.id);
     const a = raiseArmy(state, p.id, p.capital, { levyShare: 1, regiments: [], commander: 0 })!;
     const b = raiseArmy(state, enemy.id, enemy.capital, { levyShare: 1, regiments: [], commander: 0 })!;
     b.county = a.county;
@@ -63,6 +70,7 @@ describe("armies on the county graph", () => {
       const state = started(21, true);
       const p = state.realms[state.playerId]!;
       const enemy = state.realms.find((r) => r?.kind === "kingdom" && r.alive)!;
+      forceWar(state, p.id, enemy.id);
       state.regiments = [{ id: 900, owner: enemy.id, type: "heavyCavalry", size: 100, army: 0 }];
       for (const c of state.counties) c.levies = 0;
       if (spears) {

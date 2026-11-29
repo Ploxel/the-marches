@@ -6,11 +6,12 @@
 // slowly, or by costly assault. Armies in one county can merge or split.
 import { Terrain } from "../world/terrain";
 import { MinHeap } from "./heap";
-import { countiesOf, countyName, holdingStats, onCountyCaptured } from "./counties";
+import { countiesOf, countyName, holdingStats } from "./counties";
 import { characterById } from "./characters";
 import { applyLosses, recountArmy, regimentsOf } from "./armyUnits";
 
-import { countiesOfRealm, countyDistance, eliminate, setCountyOwner } from "./territory";
+import { countiesOfRealm, countyDistance } from "./territory";
+import { canEnter, hostileHeld, setMarchHome } from "./diplomacy";
 import { battlesTick, setRouter } from "./battles";
 import type { Army, GameState, Realm } from "./types";
 
@@ -44,8 +45,10 @@ export function marchDays(state: GameState, a: number, b: number): number {
   return (km / MARCH_KM_PER_DAY) * (MOVE_COST[countyTerrain(state, b)] ?? 1);
 }
 
-export function findPath(state: GameState, from: number, to: number): number[] | null {
+/** A* over the county graph. With a realm id, only counties it may enter are used (D-55). */
+export function findPath(state: GameState, from: number, to: number, realm = 0): number[] | null {
   if (from === to) return [];
+  if (realm && !canEnter(state, realm, to)) return null;
   const n = state.geo.count;
   const g = new Float32Array(n).fill(Infinity);
   const came = new Int32Array(n).fill(-1);
@@ -61,6 +64,7 @@ export function findPath(state: GameState, from: number, to: number): number[] |
     const cur = open.pop()!;
     if (cur === to) break;
     for (const nb of state.geo.counties[cur]!.neighbors) {
+      if (realm && !canEnter(state, realm, nb)) continue;
       const cost = g[cur]! + marchDays(state, cur, nb);
       if (cost < g[nb]!) {
         g[nb] = cost;
@@ -148,7 +152,7 @@ export function raiseArmy(state: GameState, realmId: number, rally: number, opts
 
 export function orderMove(state: GameState, army: Army, county: number): boolean {
   if (army.state === "routed" || army.battle) return false;
-  const path = findPath(state, army.county, county);
+  const path = findPath(state, army.county, county, army.owner);
   if (!path) return false;
   army.path = path;
   army.progress = 0;
@@ -273,6 +277,17 @@ function rout(state: GameState, army: Army): void {
 }
 setRouter(rout);
 
+// After a peace, armies left in former enemy land walk home (passage is allowed for that).
+setMarchHome((state, owner, id) => {
+  const army = state.armies.find((a) => a.id === id && a.owner === owner);
+  if (!army || army.battle) return;
+  const home = nearestOwnCounty(state, army);
+  army.path = home >= 0 ? findPath(state, army.county, home) ?? [] : [];
+  army.progress = 0;
+  army.siege = 0;
+  army.state = army.path.length ? "moving" : "idle";
+});
+
 // ---------- supply (D-51) ----------
 
 export function supplyLimit(state: GameState, county: number, owner: number): number {
@@ -361,23 +376,31 @@ export function assault(state: GameState, army: Army): boolean {
   return true;
 }
 
-function captureCounty(state: GameState, army: Army, verb = "takes"): void {
+/** D-57: a finished siege occupies the county (or liberates our own); land changes hands only at peace. */
+function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   const county = army.county;
+  const data = state.counties[county]!;
+  const attacker = state.realms[army.owner]!;
+  if (state.countyOwner[county] === army.owner) {
+    const was = data.occupier ? state.realms[data.occupier]!.name : "the enemy";
+    data.occupier = 0;
+    if (army.owner === state.playerId) state.events.push({ tick: state.tick, kind: "conquest", text: `${countyName(state, county)} is liberated from ${was}.`, realm: army.owner });
+    return;
+  }
   const defenderId = state.countyOwner[county]!;
   const defender = state.realms[defenderId]!;
-  const attacker = state.realms[army.owner]!;
-  setCountyOwner(state, county, army.owner);
-  onCountyCaptured(state.counties[county]!);
-  defender.troops *= 0.92;
+  data.occupier = army.owner;
+  data.levies = 0;
+  defender.troops *= 0.97;
   defender.grudges[army.owner] = (defender.grudges[army.owner] ?? 0) + 80;
   if (defender.kind === "kingdom" && army.owner === state.playerId) defender.attitude = Math.max(-100, defender.attitude - 25);
-  state.events.push({
+  // Only the player's own fronts reach the feed; the war panels show the rest.
+  if (army.owner === state.playerId || defenderId === state.playerId) state.events.push({
     tick: state.tick,
     kind: army.owner === state.playerId ? "conquest" : defenderId === state.playerId ? "attacked" : "info",
     text: `${attacker.name} ${verb} ${countyName(state, county)} from ${defender.name}.`,
     realm: army.owner,
   });
-  if (defender.counties === 0 && defender.alive) eliminate(state, defender, army.owner);
 }
 
 function speedOf(state: GameState, army: Army): number {
@@ -416,7 +439,7 @@ export function armiesTick(state: GameState): void {
     if (army.state === "idle" && owner === army.owner) army.morale = Math.min(1, army.morale + 0.01);
 
     // Siege: progress scales with the army's size against the garrison.
-    if (owner && owner !== army.owner && !army.path.length) {
+    if (hostileHeld(state, army.owner, army.county) && !army.path.length) {
       army.state = "siege";
       const besiegers = menIn(state, army.county, army.owner);
       const strength = Math.max(0.25, Math.min(1.5, besiegers / (3 * garrison(state, army.county))));

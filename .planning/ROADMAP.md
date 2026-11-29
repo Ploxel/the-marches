@@ -22,7 +22,7 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 - [x] **Phase 01.35: Single world map at scale (INSERTED)** - User's Azgaar map (~7,500 × 4,200 km) imported as a fixed asset; ~1,000 dynamic counties; county-level ownership and province-graph movement
 - [ ] **Phase 01.36: Visual polish — borders and growing cities (INSERTED)** - Smooth vector realm/county borders, soft territory fill, settlements that grow with population
 - [ ] **Phase 01.4: CK3 battles and war (INSERTED)** - Battle phases, supply/attrition, fort sieges, merge/split
-- [ ] **Phase 01.5: Diplomacy (INSERTED)** - Casus belli, war score, peace, pacts, alliances
+- [x] **Phase 01.5: Diplomacy (INSERTED)** - Casus belli, war score, peace, pacts, alliances
 - [ ] **Phase 2: Fief Construction + Vassalage** - AoE-style buildable grid layer and feudal vassalage contracts, built in parallel on Phase 1 primitives
 - [ ] **Phase 3: Recruitment & Veterancy + Heraldry** - Local troop recruitment with veteran progression, plus knighthood-gated heraldry
 - [ ] **Phase 4: Streaming Logistics Economy** - Foxhole-style physical resource transport that replaces Phase 1's single-gold economy module wholesale
@@ -151,7 +151,7 @@ Plans:
   3. Wars end through peace offers (land transfer, white peace) driven by war score
   4. AI attitude (D-08) drives AI diplomatic choices
 
-**Plans:** TBD (run /gsd-plan-phase 01.5)
+**Plans:** executed inline — see `phases/01.5-diplomacy/01.5-CONTEXT.md` and `01.5-SUMMARY.md` (first pass complete 2026-11-29)
 
 > Provinces/buildings and vassals are Phase 2; characters and dynasties are Phase 6 — the user wants all Paradox layers, in the order armies → diplomacy → Phase 2 → onward.
 

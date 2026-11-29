@@ -6,7 +6,8 @@ import "@fontsource/marcellus-sc/400.css";
 import { Application, Container, Sprite, Texture } from "pixi.js";
 import { createGame, spawnBlocker } from "./sim/game/createGame";
 import { applyCommands, step } from "./sim/game/step";
-import { armiesOf, maxArmies } from "./sim/game/armies";
+import { armiesOf, findPath, maxArmies } from "./sim/game/armies";
+import { canEnter } from "./sim/game/diplomacy";
 import { SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
 import type { GameState, HoldingKind } from "./sim/game/types";
 import { HOLDING_MIN_SPACING, holdingBlocker } from "./sim/game/actions";
@@ -20,7 +21,7 @@ import { Camera } from "./render/camera";
 import { ArmyLayer } from "./render/armyLayer";
 import { BorderLayer, extractEdges } from "./render/borders";
 import { MapDecor } from "./render/mapDecor";
-import { closePanel, initPanels, openBattle, openCounty, openMenAtArms, openRaise, renderPanels } from "./ui/panels";
+import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
 import { initHud, renderBattleReport, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
 const WORLD_URL = "/world/avantrere";
@@ -105,6 +106,8 @@ async function bootstrap(): Promise<void> {
     onSpeed: (s) => (speed = s),
     onRaise: () => openRaiseNear(-1),
     onMenAtArms: () => openMenAtArms(),
+    onDiplomacy: () => openDiplomacy(),
+    onOpenWar: (war) => openWar(war),
     onAssault: () => {
       const sel = session.armies.selected;
       if (sel) session.state.commands.push({ kind: "assault", army: sel });
@@ -357,12 +360,22 @@ async function bootstrap(): Promise<void> {
       return;
     }
     let sent = 0;
+    let blocked = 0;
     for (const army of armies) {
       if (army.state === "routed" || army.battle) continue;
+      if (army.county !== county && !findPath(s, army.county, county, army.owner)) {
+        blocked++;
+        continue;
+      }
       s.commands.push({ kind: "move", army: army.id, county });
       sent++;
     }
-    if (!sent) showToast("Those armies are fighting or fleeing and won't take orders.");
+    if (blocked && !sent) {
+      const owner = s.realms[s.countyOwner[county]!];
+      showToast(owner && !canEnter(s, s.playerId, county)
+        ? `No military access to ${owner.name} — declare war (Diplomacy) or ally with them first.`
+        : "No road there: neutral realms block the way.");
+    } else if (!sent) showToast("Those armies are fighting or fleeing and won't take orders.");
     else session.markers.pulse(county, true, performance.now(), session.camera.scale);
   }
 
