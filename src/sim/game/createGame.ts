@@ -90,6 +90,8 @@ export function createGame(options: Partial<GameOptions> = {}): GameState {
     playerId: 1,
     attacks: [],
     nextAttackId: 1,
+    armies: [],
+    nextArmyId: 1,
     commands: [],
     changed: [],
     events: [],

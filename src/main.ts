@@ -6,7 +6,7 @@ import { Application, Container, Sprite, Texture } from "pixi.js";
 import { createGame, spawnBlocker } from "./sim/game/createGame";
 import { sharesBorder } from "./sim/game/conquest";
 import { settleBlocker } from "./sim/game/economy";
-import { step } from "./sim/game/step";
+import { applyCommands, step } from "./sim/game/step";
 import { isLand } from "./sim/map/generateMap";
 import { TICKS_PER_SECOND, type GameState } from "./sim/game/types";
 import { bakeTerrain } from "./render/terrainTexture";
@@ -14,6 +14,8 @@ import { TerritoryOverlay } from "./render/territoryOverlay";
 import { RealmLabels } from "./render/labels";
 import { Markers } from "./render/markers";
 import { Camera } from "./render/camera";
+import { ArmyLayer } from "./render/armyLayer";
+import { armiesOf, maxArmies } from "./sim/game/armies";
 import { initHud, renderHover, renderHud, resetHud, setRatioDisplay, setSpeedDisplay, showToast } from "./ui/hud";
 
 const STEP_MS = 1000 / TICKS_PER_SECOND;
@@ -27,6 +29,7 @@ interface Session {
   labels: RealmLabels;
   markers: Markers;
   camera: Camera;
+  armies: ArmyLayer;
 }
 
 async function bootstrap(): Promise<void> {
@@ -58,14 +61,15 @@ async function bootstrap(): Promise<void> {
     territory.height = state.map.height;
     const labels = new RealmLabels(state);
     const markers = new Markers(state);
-    world.addChild(terrain, territory, markers.settlements, labels.container, markers.feedback);
+    const armies = new ArmyLayer(state);
+    world.addChild(terrain, territory, markers.settlements, labels.container, armies.paths, armies.container, markers.feedback);
     app.stage.addChild(world);
     const camera = new Camera(world, state.map.width, state.map.height);
     camera.fit();
     labels.relayout();
     markers.redrawSettlements();
     resetHud();
-    return { state, world, overlay, overlayTex, labels, markers, camera };
+    return { state, world, overlay, overlayTex, labels, markers, camera, armies };
   }
 
   session = newSession(Math.floor(Math.random() * 1e6));
@@ -77,6 +81,11 @@ async function bootstrap(): Promise<void> {
     onSettleToggle: () => {
       settleMode = !settleMode;
       if (settleMode) showToast("Click your own land to found a settlement. Esc to cancel.");
+    },
+    onRaise: () => raiseArmyNear(-1),
+    onDisband: () => {
+      const sel = session.armies.selected;
+      if (sel) session.state.commands.push({ kind: "disband", army: sel });
     },
     onRestart: () => {
       settleMode = false;
@@ -110,6 +119,22 @@ async function bootstrap(): Promise<void> {
       ratio = Math.min(1, Math.max(0.05, Math.round((ratio + (e.key === "y" ? 0.1 : -0.1)) * 20) / 20));
       setRatioDisplay(ratio);
     }
+    if (e.key === "r") raiseArmyNear(lastHoverTile);
+    if (e.key === "Delete" || e.key === "x") {
+      const sel = session.armies.selected;
+      if (sel) session.state.commands.push({ kind: "disband", army: sel });
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const mine = armiesOf(session.state, session.state.playerId);
+      if (mine.length) {
+        const k = mine.findIndex((a) => a.id === session.armies.selected);
+        const next = mine[(k + 1) % mine.length]!;
+        session.armies.selected = next.id;
+        const p = session.armies.position(next);
+        session.camera.centerOn(p.x, p.y);
+      }
+    }
     if (e.key === "c" && session.state.realms[session.state.playerId]!.alive) {
       const cap = session.state.realms[session.state.playerId]!.settlements[0];
       if (cap !== undefined) session.camera.centerOn((cap % session.state.map.width) + 0.5, Math.floor(cap / session.state.map.width) + 0.5);
@@ -137,6 +162,7 @@ async function bootstrap(): Promise<void> {
   canvas.addEventListener("pointermove", (e) => {
     const s = session.state;
     const hover = tileAt(e.clientX, e.clientY);
+    lastHoverTile = hover;
     const hoverOwner = hover >= 0 ? s.owner[hover]! : 0;
     session.overlay.setHovered(hoverOwner);
     renderHover(s, hoverOwner);
@@ -164,8 +190,77 @@ async function bootstrap(): Promise<void> {
       if (tile >= 0) directedAttack(tile);
       return;
     }
-    if (!d.moved && d.button === 0 && tile >= 0) click(tile);
+    if (d.moved || tile < 0) return;
+    if (d.button === 2) {
+      orderSelected(tile);
+      return;
+    }
+    if (d.button !== 0) return;
+    const { x, y } = session.camera.screenToTile(e.clientX, e.clientY);
+    const picked = session.armies.pick(x, y, session.camera.scale);
+    const pickedArmy = session.state.armies.find((a) => a.id === picked);
+    if (pickedArmy && pickedArmy.owner === session.state.playerId) {
+      session.armies.selected = picked;
+      return;
+    }
+    if (session.armies.selected) {
+      session.armies.selected = 0; // click away deselects (Paradox habit)
+      return;
+    }
+    click(tile);
   });
+
+  function orderSelected(tile: number): void {
+    const s = session.state;
+    const army = s.armies.find((a) => a.id === session.armies.selected);
+    if (!army) {
+      showToast("Select one of your armies first (click it, or Tab).");
+      return;
+    }
+    if (!isLand(s.map.terrain[tile]!)) {
+      session.markers.pulse(tile, false, performance.now());
+      showToast("Armies march over land only.");
+      return;
+    }
+    if (army.state === "routed") {
+      showToast("That army is fleeing and won't take orders.");
+      return;
+    }
+    s.commands.push({ kind: "move", army: army.id, tile });
+    session.markers.pulse(tile, true, performance.now());
+  }
+
+  function playerSettlementNear(tile: number): number | undefined {
+    const s = session.state;
+    const w = s.map.width;
+    const list = s.realms[s.playerId]!.settlements;
+    if (tile < 0) return list[0];
+    return [...list].sort(
+      (a, b) =>
+        Math.hypot((a % w) - (tile % w), ((a / w) | 0) - ((tile / w) | 0)) -
+        Math.hypot((b % w) - (tile % w), ((b / w) | 0) - ((tile / w) | 0)),
+    )[0];
+  }
+
+  function raiseArmyNear(tile: number): void {
+    const s = session.state;
+    const p = s.realms[s.playerId]!;
+    if (s.phase !== "play") return;
+    if (armiesOf(s, p.id).length >= maxArmies(p)) {
+      showToast(`Army limit reached (${maxArmies(p)}) — found more settlements to field more.`);
+      return;
+    }
+    const at = playerSettlementNear(tile);
+    if (at === undefined) return;
+    if (p.troops * ratio < 24) {
+      showToast("Not enough men — raise the attack % or wait for your population to grow.");
+      return;
+    }
+    s.commands.push({ kind: "raise", tile: at, ratio });
+    pendingSelectRaise = true;
+  }
+  let pendingSelectRaise = false;
+  let lastHoverTile = -1;
 
   function attackOwner(tile: number, focus: number): void {
     const s = session.state;
@@ -176,6 +271,11 @@ async function bootstrap(): Promise<void> {
       focus = tile;
     }
     const name = target ? s.realms[target]!.name : "open land";
+    if (target !== 0) {
+      session.markers.pulse(tile, false, performance.now());
+      showToast(`Waves only claim open land — raise an army (R) and right-click to march on ${name}.`);
+      return;
+    }
     if (!sharesBorder(s, s.playerId, target)) {
       session.markers.pulse(tile, false, performance.now());
       showToast(`You don't border ${name} yet.`);
@@ -237,12 +337,19 @@ async function bootstrap(): Promise<void> {
     const dt = Math.min(ticker.deltaMS, 250);
     camera.update(dt / 1000);
     acc += dt * speed;
-    // Spawn commands must apply even while the clock is paused.
-    if (state.phase === "spawn" && state.commands.length) step(state);
+    // Orders apply immediately, even while paused.
+    if (state.commands.length) applyCommands(state);
     while (acc >= STEP_MS) {
       acc -= STEP_MS;
       if (state.phase !== "over") step(state);
     }
+    if (pendingSelectRaise && state.commands.length === 0) {
+      pendingSelectRaise = false;
+      const mine = armiesOf(state, state.playerId);
+      const newest = mine[mine.length - 1];
+      if (newest) session.armies.selected = newest.id;
+    }
+    session.armies.update(camera.scale, dt / 1000);
     if (overlay.update()) overlayTex.source.update();
     frame++;
     if (frame % 12 === 0) {
@@ -254,7 +361,7 @@ async function bootstrap(): Promise<void> {
     hudAcc += dt;
     if (hudAcc > 150) {
       hudAcc = 0;
-      renderHud(state, ratio, settleMode);
+      renderHud(state, ratio, settleMode, session.armies.selected);
     }
     canvas.style.cursor = settleMode ? "copy" : state.phase === "spawn" ? "crosshair" : "default";
   });

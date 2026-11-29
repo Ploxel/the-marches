@@ -35,10 +35,32 @@ export interface Attack {
   focus: number;
 }
 
+export type ArmyState = "idle" | "moving" | "battle" | "siege" | "routed";
+
+/** A Paradox-style army stack (D-22). */
+export interface Army {
+  id: number;
+  owner: number;
+  tile: number;
+  /** 0..1 progress toward path[0]. */
+  progress: number;
+  path: number[];
+  size: number;
+  morale: number;
+  state: ArmyState;
+  /** Ticks spent besieging the settlement it stands on. */
+  siege: number;
+  /** Enemy army id while in battle. */
+  foe: number;
+}
+
 export type Command =
   | { kind: "spawn"; tile: number }
   | { kind: "attack"; target: number; tile: number; ratio: number; focus: number }
-  | { kind: "settle"; tile: number };
+  | { kind: "settle"; tile: number }
+  | { kind: "raise"; tile: number; ratio: number }
+  | { kind: "move"; army: number; tile: number }
+  | { kind: "disband"; army: number };
 
 export type GameEventKind = "conquest" | "attacked" | "eliminated" | "settled" | "info";
 
@@ -68,6 +90,8 @@ export interface GameState {
   playerId: number;
   attacks: Attack[];
   nextAttackId: number;
+  armies: Army[];
+  nextArmyId: number;
   commands: Command[];
   /** Tiles whose owner changed since the renderer last drained this list. */
   changed: number[];

@@ -17,7 +17,8 @@
         font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
         color-scheme: dark;
       }
-      html, body { margin: 0; padding: 0; background: #2c3e4d; color: var(--ink); overflow: hidden; }
+      html, body { margin: 0; padding: 0; background: #2c3e4d; color: var(--ink); overflow: hidden; user-select: none; -webkit-user-select: none; }
+      .actionBtn { white-space: nowrap; }
       #app { position: fixed; inset: 0; }
       #app canvas { display: block; }
       .panel {
@@ -83,13 +84,27 @@
       #popRate { color: var(--green); }
       #attackFill { background: linear-gradient(#d0573f, #9e3b28); }
       #ratioSlider { width: 190px; accent-color: var(--red); margin: 0; }
-      #settleBtn {
+      .actionBtn {
         font-family: var(--serif); letter-spacing: 0.05em; font-size: 14px; color: #1b150e; background: var(--gold);
         border: none; border-radius: 5px; padding: 9px 14px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px;
       }
-      #settleBtn small { font-family: "Segoe UI", sans-serif; font-size: 11px; font-weight: 700; opacity: 0.75; }
-      #settleBtn:disabled { background: #5d533f; color: #a99c84; cursor: default; }
+      .actionBtn small { font-family: "Segoe UI", sans-serif; font-size: 11px; font-weight: 700; opacity: 0.75; }
+      .actionBtn:disabled { background: #5d533f; color: #a99c84; cursor: default; }
       #settleBtn.active { outline: 2px solid #fff3c4; }
+      #raiseBtn { background: #c8553d; color: #fff3e6; }
+      #raiseBtn:disabled { background: #5d453b; color: #a99c84; }
+
+      /* Bottom-left: selected army */
+      #armyPanel { left: 12px; bottom: 12px; width: 210px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+      #armyHead { display: flex; gap: 10px; align-items: center; }
+      #armyName { font-size: 15px; }
+      #armyState { color: var(--muted); font-size: 11px; }
+      .armyRow { display: flex; justify-content: space-between; align-items: center; color: var(--muted); }
+      .armyRow b { color: var(--ink); }
+      .bar.small { width: 110px; height: 8px; }
+      #armyMorale { background: linear-gradient(#e2b04a, #b9862c); }
+      #armyHint { color: var(--muted); font-size: 11px; }
+      #disbandBtn { background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 5px; cursor: pointer; font-size: 12px; }
 
       /* Above the bar: live attacks */
       #attackList { bottom: 92px; left: 50%; transform: translateX(-50%); padding: 5px 10px; display: flex; gap: 10px; font-size: 12px; }
@@ -163,7 +178,22 @@
         <span class="statLabel">ATTACK — <span id="ratioText">25%</span> · <span id="attackTroops">0</span> troops</span>
         <input id="ratioSlider" type="range" min="5" max="100" step="5" value="25" />
       </div>
-      <button id="settleBtn" type="button">Found settlement<small id="settleCost">750</small></button>
+      <button id="raiseBtn" class="actionBtn" type="button">Raise army<small id="raiseInfo">0/1</small></button>
+      <button id="settleBtn" class="actionBtn" type="button">Found settlement<small id="settleCost">750</small></button>
+    </div>
+
+    <div id="armyPanel" class="panel hidden">
+      <div id="armyHead">
+        <div id="armyBanner" class="banner"></div>
+        <div>
+          <div id="armyName" class="serif">Army</div>
+          <div id="armyState"></div>
+        </div>
+      </div>
+      <div class="armyRow"><span>Men</span><b id="armyMen">0</b></div>
+      <div class="armyRow"><span>Morale</span><div class="bar small"><div id="armyMorale" class="barFill"></div></div></div>
+      <div id="armyHint">Right-click to march · X disband on own land</div>
+      <button id="disbandBtn" type="button">Disband</button>
     </div>
 
     <div id="feed" class="panel"></div>

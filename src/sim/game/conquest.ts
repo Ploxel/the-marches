@@ -134,7 +134,8 @@ export function launchAttack(
   focus = -1,
 ): boolean {
   const attacker = state.realms[attackerId]!;
-  if (target === attackerId || troops < 1 || troops > attacker.troops) return false;
+  // D-28: waves only colonise open land; realms are taken with armies.
+  if (target !== 0 || troops < 1 || troops > attacker.troops) return false;
   if (target !== 0 && !state.realms[target]?.alive) return false;
   if (!sharesBorder(state, attackerId, target)) return false;
   attacker.troops -= troops;
@@ -183,13 +184,14 @@ function endAttack(state: GameState, attack: Attack, refund: boolean): void {
   state.attacks = state.attacks.filter((a) => a !== attack);
 }
 
-function eliminate(state: GameState, realm: Realm, by: number): void {
+export function eliminate(state: GameState, realm: Realm, by: number): void {
   realm.alive = false;
   realm.troops = 0;
+  realm.settlements = [];
   for (const a of [...state.attacks]) {
     if (a.attacker === realm.id || a.target === realm.id) endAttack(state, a, a.target === realm.id);
   }
-  const conqueror = state.realms[by];
+  const conqueror = by ? state.realms[by] : undefined;
   state.events.push({
     tick: state.tick,
     kind: "eliminated",

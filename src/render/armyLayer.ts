@@ -1,0 +1,146 @@
+// Army chits (D-22): a banner-coloured counter with its size beneath, kept
+// at a constant on-screen size whatever the zoom, glided between tiles.
+// Selected army shows a ring and its marching path; battles get crossed
+// swords, sieges a progress arc, routed armies fade.
+import { Container, Graphics, Text, TextStyle } from "pixi.js";
+import { siegeProgress } from "../sim/game/armies";
+import type { Army, GameState } from "../sim/game/types";
+import { formatCount } from "./labels";
+
+const INK = 0x1d150d;
+const PARCHMENT = 0xf3e9d2;
+const CHIT_W = 30;
+const CHIT_H = 22;
+
+const sizeStyle = new TextStyle({
+  fontFamily: "Marcellus SC",
+  fontSize: 13,
+  fill: PARCHMENT,
+  stroke: { color: INK, width: 3 },
+});
+
+interface Chit {
+  root: Container;
+  body: Graphics;
+  overlay: Graphics;
+  label: Text;
+  x: number;
+  y: number;
+}
+
+export class ArmyLayer {
+  readonly container = new Container();
+  readonly paths = new Graphics();
+  private chits = new Map<number, Chit>();
+  selected = 0;
+
+  constructor(private state: GameState) {
+    this.container.eventMode = "none";
+    this.paths.eventMode = "none";
+  }
+
+  /** Interpolated tile-space centre of an army. */
+  position(army: Army): { x: number; y: number } {
+    const w = this.state.map.width;
+    const ax = (army.tile % w) + 0.5;
+    const ay = ((army.tile / w) | 0) + 0.5;
+    const next = army.path[0];
+    if (next === undefined || army.progress <= 0) return { x: ax, y: ay };
+    const bx = (next % w) + 0.5;
+    const by = ((next / w) | 0) + 0.5;
+    return { x: ax + (bx - ax) * army.progress, y: ay + (by - ay) * army.progress };
+  }
+
+  private chitFor(army: Army): Chit {
+    let c = this.chits.get(army.id);
+    if (!c) {
+      const root = new Container();
+      const body = new Graphics();
+      const color = this.state.realms[army.owner]!.color;
+      body.roundRect(-CHIT_W / 2, -CHIT_H / 2, CHIT_W, CHIT_H, 3).fill(color).stroke({ width: 2, color: INK });
+      // Pennant stripe and a simple sword glyph.
+      body.rect(-CHIT_W / 2 + 2, -CHIT_H / 2 + 2, 5, CHIT_H - 4).fill({ color: INK, alpha: 0.35 });
+      body.moveTo(-3, 6).lineTo(8, -6).stroke({ width: 2.2, color: PARCHMENT });
+      body.moveTo(-1, 0).lineTo(4, 4).stroke({ width: 2, color: PARCHMENT });
+      const overlay = new Graphics();
+      const label = new Text({ text: "", style: sizeStyle, resolution: 2 });
+      label.anchor.set(0.5, 0);
+      label.position.set(0, CHIT_H / 2 + 1);
+      root.addChild(overlay, body, label);
+      this.container.addChild(root);
+      const p = this.position(army);
+      c = { root, body, overlay, label, x: p.x, y: p.y };
+      this.chits.set(army.id, c);
+    }
+    return c;
+  }
+
+  /** Screen-space hit test; returns the army id or 0. */
+  pick(tileX: number, tileY: number, pxPerTile: number): number {
+    let best = 0;
+    let bestD = (CHIT_W * 0.7) / pxPerTile;
+    for (const army of this.state.armies) {
+      const c = this.chits.get(army.id);
+      if (!c) continue;
+      const d = Math.hypot(c.x - tileX, c.y - tileY);
+      if (d < bestD) {
+        bestD = d;
+        best = army.id;
+      }
+    }
+    return best;
+  }
+
+  update(pxPerTile: number, dt: number): void {
+    const live = new Set<number>();
+    const k = 1 - Math.exp(-dt * 12);
+    const inv = 1 / pxPerTile;
+    for (const army of this.state.armies) {
+      live.add(army.id);
+      const c = this.chitFor(army);
+      const p = this.position(army);
+      c.x += (p.x - c.x) * k;
+      c.y += (p.y - c.y) * k;
+      c.root.position.set(c.x, c.y);
+      c.root.scale.set(inv);
+      c.root.alpha = army.state === "routed" ? 0.5 : 1;
+      const text = formatCount(army.size);
+      if (c.label.text !== text) c.label.text = text;
+
+      const o = c.overlay;
+      o.clear();
+      if (army.id === this.selected) {
+        o.roundRect(-CHIT_W / 2 - 4, -CHIT_H / 2 - 4, CHIT_W + 8, CHIT_H + 8, 5).stroke({ width: 2.5, color: 0xf5c84c });
+      }
+      if (army.state === "battle") {
+        o.moveTo(-9, -CHIT_H / 2 - 16).lineTo(9, -CHIT_H / 2 - 2).stroke({ width: 3, color: 0xe0453a });
+        o.moveTo(9, -CHIT_H / 2 - 16).lineTo(-9, -CHIT_H / 2 - 2).stroke({ width: 3, color: 0xe0453a });
+      }
+      if (army.state === "siege") {
+        const prog = Math.min(1, siegeProgress(this.state, army));
+        o.circle(0, -CHIT_H / 2 - 9, 7).stroke({ width: 2.5, color: INK, alpha: 0.6 });
+        o.arc(0, -CHIT_H / 2 - 9, 7, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2).stroke({ width: 2.5, color: 0xf5c84c });
+      }
+    }
+    for (const [id, c] of this.chits) {
+      if (!live.has(id)) {
+        c.root.destroy({ children: true });
+        this.chits.delete(id);
+      }
+    }
+    if (this.selected && !live.has(this.selected)) this.selected = 0;
+
+    // Marching path of the selected army.
+    this.paths.clear();
+    const sel = this.state.armies.find((a) => a.id === this.selected);
+    if (sel && sel.path.length) {
+      const w = this.state.map.width;
+      const start = this.position(sel);
+      this.paths.moveTo(start.x, start.y);
+      for (const t of sel.path) this.paths.lineTo((t % w) + 0.5, ((t / w) | 0) + 0.5);
+      this.paths.stroke({ width: 2.5 * inv, color: 0xf5c84c, alpha: 0.85 });
+      const last = sel.path[sel.path.length - 1]!;
+      this.paths.circle((last % w) + 0.5, ((last / w) | 0) + 0.5, 5 * inv).fill({ color: 0xf5c84c, alpha: 0.9 });
+    }
+  }
+}

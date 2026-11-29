@@ -4,13 +4,24 @@
 import { goldPerSecond, maxTroops, settlementCost, troopGrowth } from "../sim/game/economy";
 import { TICKS_PER_SECOND, type GameState } from "../sim/game/types";
 import { formatCount } from "../render/labels";
+import { armiesOf, maxArmies } from "../sim/game/armies";
 
 export interface HudHandlers {
   onSpeed(speed: number): void;
   onRatio(ratio: number): void;
   onSettleToggle(): void;
+  onRaise(): void;
+  onDisband(): void;
   onRestart(): void;
 }
+
+const STATE_TEXT: Record<string, string> = {
+  idle: "Holding position",
+  moving: "On the march",
+  battle: "In battle!",
+  siege: "Besieging",
+  routed: "Routed — fleeing home",
+};
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
@@ -30,6 +41,8 @@ export function initHud(h: HudHandlers): void {
   const slider = $<HTMLInputElement>("ratioSlider");
   slider.addEventListener("input", () => h.onRatio(Number(slider.value) / 100));
   $("settleBtn").addEventListener("click", () => h.onSettleToggle());
+  $("raiseBtn").addEventListener("click", () => h.onRaise());
+  $("disbandBtn").addEventListener("click", () => h.onDisband());
   $("restartBtn").addEventListener("click", () => h.onRestart());
   $("lbToggle").addEventListener("click", () => {
     lbOpen = !lbOpen;
@@ -68,7 +81,7 @@ function clock(tick: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export function renderHud(state: GameState, ratio: number, settleMode: boolean): void {
+export function renderHud(state: GameState, ratio: number, settleMode: boolean, selectedArmy = 0): void {
   const player = state.realms[state.playerId]!;
   const land = state.map.landCount;
 
@@ -113,6 +126,23 @@ export function renderHud(state: GameState, ratio: number, settleMode: boolean):
   const btn = $<HTMLButtonElement>("settleBtn");
   btn.disabled = state.phase !== "play" || player.gold < cost;
   btn.classList.toggle("active", settleMode);
+  const fielded = armiesOf(state, player.id).length;
+  const cap2 = maxArmies(player);
+  $("raiseInfo").textContent = `${fielded}/${cap2} armies`;
+  $("raiseBtn").title = `Raise ${formatCount(Math.floor(player.troops * ratio))} men at your nearest settlement (R)`;
+  $<HTMLButtonElement>("raiseBtn").disabled = state.phase !== "play" || fielded >= cap2;
+
+  // Selected army
+  const army = state.armies.find((a) => a.id === selectedArmy);
+  $("armyPanel").classList.toggle("hidden", !army);
+  if (army) {
+    const owner = state.realms[army.owner]!;
+    $("armyBanner").style.background = hex(owner.color);
+    $("armyName").textContent = `Army of ${owner.name}`;
+    $("armyState").textContent = STATE_TEXT[army.state] ?? army.state;
+    $("armyMen").textContent = formatCount(army.size);
+    $("armyMorale").style.width = `${Math.round(army.morale * 100)}%`;
+  }
 
   // Live attacks
   const mine = state.attacks.filter((a) => a.attacker === player.id || a.target === player.id);

@@ -16,6 +16,9 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 1: Grid Sandbox Core** - Playable grid+economy+combat+AI loop with computed ownership, Realm/Ruler split, pluggable combat resolver, isolated economy module, and the Intent→Command→Execution pipeline, all on one fixed tick (completed 2026-11-29)
+- [x] **Phase 01.1: Crownage-style look and feel (INSERTED)** - Procedural continent, texture render, wave conquest, Crownage HUD (first pass 2026-11-29)
+- [ ] **Phase 01.2: Map armies (INSERTED)** - Paradox-style army stacks: raise, march, battle, siege, occupy
+- [ ] **Phase 01.3: Diplomacy (INSERTED)** - Declared wars, pacts, alliances, peace deals
 - [ ] **Phase 2: Fief Construction + Vassalage** - AoE-style buildable grid layer and feudal vassalage contracts, built in parallel on Phase 1 primitives
 - [ ] **Phase 3: Recruitment & Veterancy + Heraldry** - Local troop recruitment with veteran progression, plus knighthood-gated heraldry
 - [ ] **Phase 4: Streaming Logistics Economy** - Foxhole-style physical resource transport that replaces Phase 1's single-gold economy module wholesale
@@ -80,6 +83,38 @@ Plans:
   4. Population grows logistically toward a cap set by land and settlements; gold accrues and buys new settlements; AI kingdoms expand, fight each other and the player, and minor polities hold their ground until conquered.
   5. The HUD matches Crownage's layout: realm card + leaderboard (top-left), hover card (top-center), clock (top-right), control bar (bottom-center), event feed — and a match ends with a legible victory/defeat screen.
 **Plans:** executed inline (live browser iteration), summary in 01.1-SUMMARY.md
+
+### Phase 01.2: Map armies (INSERTED)
+
+**Goal:** War against realms is fought by visible armies (Paradox-style stacks) that are raised from population at settlements, march across the map, fight battles when they meet, besiege settlements and occupy land — while expansion into unclaimed land stays a cheap colonisation wave.
+**Requirements**: EXP-01, EXP-02, AI-01, UI-01
+**Depends on:** Phase 01.1
+**Canonical refs:** `.planning/phases/01.2-map-armies/01.2-CONTEXT.md`
+**Success Criteria** (what must be TRUE):
+
+  1. Player raises an army at a settlement from population; it appears on the map as a token with its size
+  2. Selecting an army and right-clicking moves it along a land path; it occupies enemy tiles it passes and around it
+  3. Two hostile armies on adjacent tiles fight a battle that resolves over several ticks with visible losses; the loser retreats or is destroyed
+  4. An army sitting on an enemy settlement besieges it and takes it after a delay; taking the capital collapses the defender's hold on nearby land
+  5. AI kingdoms raise, move and fight with armies, and defend their settlements
+
+**Plans:** executed inline (live browser iteration), summary in 01.2-SUMMARY.md
+
+### Phase 01.3: Diplomacy (INSERTED)
+
+**Goal:** Wars are declared against a specific realm and end in negotiated peace; pacts and alliances shape who fights whom (Paradox-style), instead of attacking anyone at any time.
+**Requirements**: AI-02, UI-02
+**Depends on:** Phase 01.2
+**Success Criteria** (what must be TRUE):
+
+  1. Attacking a realm's land or armies requires being at war with it; declaring war is an explicit action with a visible state
+  2. Player and AI can propose and accept non-aggression pacts and alliances; allies join defensive wars
+  3. Wars end through peace offers (land transfer, white peace) driven by war score
+  4. AI attitude (D-08) drives AI diplomatic choices
+
+**Plans:** TBD (run /gsd-plan-phase 01.3)
+
+> Provinces/buildings and vassals are Phase 2; characters and dynasties are Phase 6 — the user wants all Paradox layers, in the order armies → diplomacy → Phase 2 → onward.
 
 ### Phase 2: Fief Construction + Vassalage
 

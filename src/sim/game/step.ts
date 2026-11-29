@@ -4,6 +4,7 @@
 import { conquestTick, launchAttack } from "./conquest";
 import { spawnPlayer } from "./createGame";
 import { botsTick } from "./bots";
+import { armiesTick, disbandArmy, orderMove, raiseArmy } from "./armies";
 import { economyTick, settleBlocker, settlementCost } from "./economy";
 import type { Command, GameState } from "./types";
 import { VICTORY_SHARE } from "./types";
@@ -18,6 +19,21 @@ function applyCommand(state: GameState, cmd: Command): void {
       if (state.phase !== "play" || !player.alive) return;
       const ratio = Math.min(1, Math.max(0.01, cmd.ratio));
       launchAttack(state, player.id, cmd.target, Math.floor(player.troops * ratio), cmd.focus);
+      return;
+    }
+    case "raise": {
+      if (state.phase !== "play") return;
+      raiseArmy(state, player.id, cmd.tile, player.troops * Math.min(1, Math.max(0.05, cmd.ratio)));
+      return;
+    }
+    case "move": {
+      const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
+      if (army) orderMove(state, army, cmd.tile);
+      return;
+    }
+    case "disband": {
+      const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
+      if (army) disbandArmy(state, army);
       return;
     }
     case "settle": {
@@ -54,13 +70,19 @@ function checkEnd(state: GameState): void {
   }
 }
 
-export function step(state: GameState): void {
+/** Apply queued player commands (also called while paused, Paradox-style). */
+export function applyCommands(state: GameState): void {
   const cmds = state.commands.splice(0);
   for (const cmd of cmds) applyCommand(state, cmd);
+}
+
+export function step(state: GameState): void {
+  applyCommands(state);
   if (state.phase !== "play") return;
   state.tick++;
   botsTick(state);
   conquestTick(state);
+  armiesTick(state);
   economyTick(state);
   checkEnd(state);
 }
