@@ -53,3 +53,18 @@ export function decideAiIntents(realm: Realm, state: GameState, tuning = AI_TUNI
 
   return intents;
 }
+
+// AI-02's continuous signed attitude scalar (D-08). Pure — does not read or
+// write GameState.attitudes itself; the caller (01-06's systems-glue plan)
+// applies the returned value when resolving a ResolveAttitudeContact
+// Execution. "attacked" models the at-war signal as an instantaneous
+// hostile-reset event rather than a sustained per-tick penalty, since no
+// persistent war-state flag exists yet (see aiTuning.ts's atWarPenalty note).
+export function updateAttitude(
+  current: number,
+  event: "attacked" | "turnPassedPeaceful",
+  tuning = AI_TUNING,
+): number {
+  if (event === "attacked") return tuning.attitude.attackResetsToHostile;
+  return Math.min(tuning.attitudeMax, current + tuning.attitude.sustainedPeacePerTurnBonus);
+}
