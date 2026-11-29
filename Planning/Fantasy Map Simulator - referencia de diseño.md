@@ -25,6 +25,27 @@ Simulador político/histórico en Unity. Reloj con fecha real tipo "d.C." corrie
 - **Fase 3 (Reclutamiento/generales)**: comandante de guerra con nombre propio, vinculado a un Personaje — confirma que el sistema de generales estilo CK3 que planteó el usuario es viable y ya está hecho en un juego real del género.
 - **Fase 6 (Mortalidad/sucesión, MORT-01)**: tabla tipada "Gobernantes anteriores" (tipo sucesión + causa de fin) + Crónica visual (fortuna del territorio, fronteras año a año, hechos clave) son un patrón de datos/UI directamente reutilizable.
 
+## Nota técnica: dos builds en la misma carpeta de Steam
+El juego ships **dos ejecutables** bajo `...\FantasyMapSimulator\`: la build vieja nativa Unity/IL2CPP en la raíz (`FantasyMapSimulator.exe`, `GameAssembly.dll`, `UnityPlayer.dll`) y una **reescritura en Electron + PixiJS** dentro de `v2\` (`v2\fantasymapsimulator.exe`, `v2\resources\app.asar`) — confirmada por `steamAppId: 3035500` idéntico en ambas y por el changelog ("el mapa pasa a basarse en píxeles", 18 nov 2026). La exploración de UI de más arriba y los hallazgos de código de abajo son sobre la build v2 (Electron+PixiJS), la que está activa ahora mismo.
+
+## Hallazgos de código (análisis estático de `v2\resources\app.asar`, vía sesión lateral con aprobación explícita del usuario)
+
+**Arquitectura confirmada en un juego real shippeado — valida directamente nuestra propia investigación de `research/ARCHITECTURE.md`:**
+- La simulación corre en un **Web Worker** separado del render, con un sistema de **Intents** (`INTENT_TYPES`) y estado de ejército explícito (`ARMY_ORDER`/`ARMY_STATE`: idle/moving/engaging/siege/reorganizing/dead) — el mismo patrón Intent→Command→Execution + separación sim/render que recomendamos para SIM-01/SIM-02.
+- PRNG con semilla (`alea`) pasado como "stream" nombrado por subsistema (no un RNG global único) + aritmética float32 explícita (`Math.fround`) en todo el scoring de IA — mismo problema de determinismo cross-CPU que tenemos nosotros, resuelto de forma similar a lo que propone nuestra investigación.
+
+**Directamente aplicable a AI-01/AI-02 — con números de referencia concretos:**
+- **Afinidad entre naciones como suma de términos nombrados** (no un único score oscuro): `borderPenalty: -25`, `noBorderBonus: +25`, `inWarPenalty: -500`, `allianceBonus: +30`, `truceBonus: +100` (con tope de repetición), `cultureBonus: +15`, `superpowerPenalty: -100`, etc. Patrón legible y depurable — portable tal cual a la estructura de AI-02 (el escalar sigue siendo un único número, pero construido como suma de causas nombradas en vez de un contador opaco).
+- **Decisión de declarar guerra**: `evaluateAiWeight(attackerStrength, defenderStrength, affinity, expansionism, isAmbitious)` = ventaja militar + sesgo de hostilidad (afinidad negativa) + sesgo de expansionismo + sesgo de ambición, recortado a [0,1], comparado contra un umbral `declareWeightThreshold: 0.55`. Esto es casi literalmente la heurística "codiciosa pero cautelosa" que ya decidimos para AI-01 — ahora con una forma concreta (suma de sesgos ponderados → recorte [0,1] → umbral) que podemos replicar o adaptar.
+- **Reglas de fin de guerra**: `victorScoreThreshold: 50`, `annexDominanceRatio: 3`, `vassalizeAdvantage: 0.65` (con tope de 14 provincias vasallizables).
+
+**Para fases futuras:**
+- **Fase 2 (vasallaje)**: vasallaje con `casusBelli: "vassal-revolt"` (los vasallos se pueden rebelar) + comercio especial vasallo-señor — modelo más maduro que el que teníamos previsto.
+- **Fase 6 (sucesión/mortalidad)**: sistema de familias con patriarca/heredero/matrimonio `PATRILINEAL`/`MATRILINEAL` + herencia femenina configurable — más rico de lo planeado, mirar en detalle cuando lleguemos a esa fase.
+- **Fase 4 (economía/logística)**: comercio **por categorías de bienes** (no un oro único) con rutas de caravana entre naciones y reglas de superávit de exportación — más cercano al modelo Foxhole que al oro único de Crownage. Esto es una señal fuerte para cuando planifiquemos LOGI-01/02: el "sistema de comercio nuevo" del changelog que no pudimos ver por UI resultó ser justo esto.
+
+No se confirmó el coste en oro por tropa/leva en este análisis de código (no apareció en los greps hechos — puede estar en otro módulo del bundle). Todo lo anterior salió de análisis estático (grep) sobre una copia extraída del `app.asar` real en un scratchpad, sin ejecutar ni modificar nada del juego.
+
 ## Huecos de esta nota (no explorado)
 - Sistema de comercio nuevo (mencionado en el changelog, no se encontró pestaña dedicada en el dossier de estado explorado — puede estar en Territorio o Población).
 - Parámetros de "Generar mapa" (generación de mundo): no se llegó a abrir el panel.

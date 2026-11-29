@@ -70,6 +70,8 @@ Revised after studying Fantasy Map Simulator (user-requested additional research
 
 **User's choice:** Continuous signed scalar — supersedes the earlier 3-category decision.
 
+**Follow-up (code-level validation):** A parallel session the user ran separately extracted and statically analyzed Fantasy Map Simulator's actual v2 (Electron+PixiJS) build code (`app.asar`, with the user's explicit approval) and confirmed: affinity is built as a sum of named terms (not one opaque counter), and war-declaration uses a weighted-bias formula clipped to [0,1] against a fixed threshold. Verified as the same game (matching Steam App ID 3035500 in both the extracted `package.json` and the computer-use access grant) and the same build the UI study above was performed on (the root folder ships two builds: an old native Unity/IL2CPP one and this new Electron+PixiJS one in `v2\`). This refined D-07 and D-08 with concrete reference formula shapes — see `Planning/Fantasy Map Simulator - referencia de diseño.md` "Hallazgos de código" section.
+
 ---
 
 ## Match end condition (UI-02)
