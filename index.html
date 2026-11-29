@@ -62,7 +62,7 @@
 
       /* Top-right: clock + speed */
       #clockPanel { top: 12px; right: 12px; padding: 6px 8px; display: flex; gap: 6px; align-items: center; }
-      #clock { font-size: 15px; min-width: 52px; text-align: center; }
+      #clock { font-size: 15px; min-width: 150px; text-align: center; }
       .speedBtn {
         background: rgba(255,255,255,0.05); border: 1px solid var(--panel-edge); color: var(--muted);
         border-radius: 4px; font: 600 12px/1 "Segoe UI", sans-serif; padding: 5px 7px; cursor: pointer;
@@ -95,7 +95,7 @@
       #raiseBtn:disabled { background: #5d453b; color: #a99c84; }
 
       /* Bottom-left: selected army */
-      #armyPanel { left: 12px; bottom: 12px; width: 210px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+      #armyPanel { left: 12px; bottom: 100px; width: 210px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
       #armyHead { display: flex; gap: 10px; align-items: center; }
       #armyName { font-size: 15px; }
       #armyState { color: var(--muted); font-size: 11px; }
@@ -156,17 +156,19 @@
     </div>
 
     <div id="clockPanel" class="panel">
-      <span id="clock" class="serif">0:00</span>
-      <button class="speedBtn" data-speed="0" type="button">❚❚</button>
-      <button class="speedBtn on" data-speed="1" type="button">1×</button>
-      <button class="speedBtn" data-speed="2" type="button">2×</button>
-      <button class="speedBtn" data-speed="4" type="button">4×</button>
+      <span id="clock" class="serif">1 January 1100</span>
+      <button class="speedBtn" data-speed="0" type="button" title="Pause (Space)">❚❚</button>
+      <button class="speedBtn" data-speed="1" type="button" title="Speed 1 (key 1)">1</button>
+      <button class="speedBtn on" data-speed="2" type="button" title="Speed 2 (key 2)">2</button>
+      <button class="speedBtn" data-speed="3" type="button" title="Speed 3 (key 3)">3</button>
+      <button class="speedBtn" data-speed="4" type="button" title="Speed 4 (key 4)">4</button>
+      <button class="speedBtn" data-speed="5" type="button" title="Speed 5 (key 5)">5</button>
     </div>
 
     <div id="attackList" class="panel"></div>
 
     <div id="controlBar" class="panel">
-      <div class="stat">
+      <div class="stat" id="goldStat">
         <span class="statLabel">GOLD</span>
         <span><span id="goldValue" class="statValue">0</span><span id="goldRate" class="rate"></span></span>
       </div>
@@ -191,6 +193,7 @@
         </div>
       </div>
       <div class="armyRow"><span>Men</span><b id="armyMen">0</b></div>
+      <div class="armyRow"><span>Upkeep</span><b id="armyUpkeep">0</b></div>
       <div class="armyRow"><span>Morale</span><div class="bar small"><div id="armyMorale" class="barFill"></div></div></div>
       <div id="armyHint">Right-click to march · X disband on own land</div>
       <button id="disbandBtn" type="button">Disband</button>

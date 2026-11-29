@@ -8,7 +8,8 @@ import { sharesBorder } from "./sim/game/conquest";
 import { settleBlocker } from "./sim/game/economy";
 import { applyCommands, step } from "./sim/game/step";
 import { isLand } from "./sim/map/generateMap";
-import { TICKS_PER_SECOND, type GameState } from "./sim/game/types";
+import type { GameState } from "./sim/game/types";
+import { SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
 import { bakeTerrain } from "./render/terrainTexture";
 import { TerritoryOverlay } from "./render/territoryOverlay";
 import { RealmLabels } from "./render/labels";
@@ -18,7 +19,6 @@ import { ArmyLayer } from "./render/armyLayer";
 import { armiesOf, maxArmies } from "./sim/game/armies";
 import { initHud, renderHover, renderHud, resetHud, setRatioDisplay, setSpeedDisplay, showToast } from "./ui/hud";
 
-const STEP_MS = 1000 / TICKS_PER_SECOND;
 const DRAG_THRESHOLD_PX = 6;
 
 interface Session {
@@ -38,7 +38,7 @@ async function bootstrap(): Promise<void> {
   await app.init({ background: 0x2c3e4d, resizeTo: window, antialias: true });
   document.querySelector("#app")!.appendChild(app.canvas);
 
-  let speed = 1;
+  let speed = 2; // Paradox speed level 0 (paused) .. 5
   let ratio = 0.25;
   let settleMode = false;
   let session: Session;
@@ -101,7 +101,7 @@ async function bootstrap(): Promise<void> {
     session.camera.wheel(e);
   }, { passive: false });
   window.addEventListener("resize", () => session.camera.onResize());
-  let lastSpeed = 1;
+  let lastSpeed = 2;
   window.addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement) return;
     if (e.key === "Escape") settleMode = false;
@@ -111,8 +111,12 @@ async function bootstrap(): Promise<void> {
       speed = speed > 0 ? 0 : lastSpeed;
       setSpeedDisplay(speed);
     }
-    if (["1", "2", "3"].includes(e.key)) {
-      speed = [1, 2, 4][Number(e.key) - 1]!;
+    if (["1", "2", "3", "4", "5"].includes(e.key)) {
+      speed = Number(e.key);
+      setSpeedDisplay(speed);
+    }
+    if (e.key === "+" || e.key === "-") {
+      speed = Math.min(5, Math.max(1, (speed || lastSpeed) + (e.key === "+" ? 1 : -1)));
       setSpeedDisplay(speed);
     }
     if (e.key === "t" || e.key === "y") {
@@ -336,13 +340,16 @@ async function bootstrap(): Promise<void> {
     const { state, overlay, overlayTex, labels, markers, camera } = session;
     const dt = Math.min(ticker.deltaMS, 250);
     camera.update(dt / 1000);
-    acc += dt * speed;
+    // One tick = one day; speed sets days per real second.
+    acc += (dt / 1000) * SPEED_DAYS_PER_SECOND[speed]!;
     // Orders apply immediately, even while paused.
     if (state.commands.length) applyCommands(state);
-    while (acc >= STEP_MS) {
-      acc -= STEP_MS;
+    let days = 0;
+    while (acc >= 1 && days++ < 8) {
+      acc -= 1;
       if (state.phase !== "over") step(state);
     }
+    acc = Math.min(acc, 2); // never bank a backlog of days after a stall
     if (pendingSelectRaise && state.commands.length === 0) {
       pendingSelectRaise = false;
       const mine = armiesOf(state, state.playerId);

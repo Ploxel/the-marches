@@ -5,6 +5,7 @@
 import { Terrain, isLand } from "../map/generateMap";
 import { eliminate, setOwner, defenderDensity } from "./conquest";
 import { MinHeap } from "./heap";
+import { treasuryCombatFactor } from "./economy";
 import type { Army, GameState, Realm } from "./types";
 
 const MOVE_COST: Record<number, number> = {
@@ -87,10 +88,10 @@ export function armiesOf(state: GameState, realmId: number): Army[] {
 }
 
 /** D-23: raise `men` at one of the realm's settlements. */
-export function raiseArmy(state: GameState, realmId: number, tile: number, men: number): Army | null {
+export function raiseArmy(state: GameState, realmId: number, tile: number, men: number, emergency = false): Army | null {
   const realm = state.realms[realmId]!;
   if (!realm.alive || !realm.settlements.includes(tile)) return null;
-  if (armiesOf(state, realmId).length >= maxArmies(realm)) return null;
+  if (armiesOf(state, realmId).length >= maxArmies(realm) + (emergency ? 1 : 0)) return null;
   men = Math.floor(Math.min(men, realm.troops));
   if (men < MIN_ARMY * 2) return null;
   realm.troops -= men;
@@ -190,8 +191,10 @@ function fightBattles(state: GameState): void {
     done.add(b.id);
     const defA = DEFENCE_BONUS[state.map.terrain[a.tile]!] ?? 1;
     const defB = DEFENCE_BONUS[state.map.terrain[b.tile]!] ?? 1;
-    const lossA = (b.size * CASUALTY_RATE * (0.75 + state.rng() * 0.5) * (0.5 + b.morale * 0.5)) / defA;
-    const lossB = (a.size * CASUALTY_RATE * (0.75 + state.rng() * 0.5) * (0.5 + a.morale * 0.5)) / defB;
+    const goldA = treasuryCombatFactor(state.realms[a.owner]!);
+    const goldB = treasuryCombatFactor(state.realms[b.owner]!);
+    const lossA = (b.size * CASUALTY_RATE * goldB * (0.75 + state.rng() * 0.5) * (0.5 + b.morale * 0.5)) / defA;
+    const lossB = (a.size * CASUALTY_RATE * goldA * (0.75 + state.rng() * 0.5) * (0.5 + a.morale * 0.5)) / defB;
     const sizeA = a.size;
     const sizeB = b.size;
     a.size = Math.max(0, a.size - lossA);

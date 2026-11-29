@@ -48,8 +48,17 @@ export function neighbors4(state: GameState, i: number): number[] {
 export function setOwner(state: GameState, tile: number, owner: number): void {
   const prev = state.owner[tile]!;
   if (prev === owner) return;
-  if (prev) state.realms[prev]!.tiles--;
-  if (owner) state.realms[owner]!.tiles++;
+  const f = state.map.fertility[tile]!;
+  if (prev) {
+    const r = state.realms[prev]!;
+    r.tiles--;
+    r.fertility -= f;
+  }
+  if (owner) {
+    const r = state.realms[owner]!;
+    r.tiles++;
+    r.fertility += f;
+  }
   state.owner[tile] = owner;
   state.changed.push(tile);
 }

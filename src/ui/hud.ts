@@ -1,8 +1,9 @@
 // DOM HUD in Crownage's layout: realm card + leaderboard (top-left), hover
 // card (top-centre), clock/speed (top-right), control bar (bottom-centre),
 // live attacks above it, event feed (bottom-right), toasts and end screen.
-import { goldPerSecond, maxTroops, settlementCost, troopGrowth } from "../sim/game/economy";
-import { TICKS_PER_SECOND, type GameState } from "../sim/game/types";
+import { armyUpkeep, atWar, maxTroops, settlementCost, troopGrowth } from "../sim/game/economy";
+import type { GameState } from "../sim/game/types";
+import { DAYS_PER_MONTH, formatDate } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
 import { armiesOf, maxArmies } from "../sim/game/armies";
 
@@ -76,17 +77,14 @@ export function showToast(message: string): void {
   toastTimer = setTimeout(() => t.classList.add("hidden"), 2200);
 }
 
-function clock(tick: number): string {
-  const s = Math.floor(tick / TICKS_PER_SECOND);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
+const signed = (n: number) => (n >= 0 ? `+${n.toFixed(1)}` : n.toFixed(1));
 
 export function renderHud(state: GameState, ratio: number, settleMode: boolean, selectedArmy = 0): void {
   const player = state.realms[state.playerId]!;
   const land = state.map.landCount;
 
   $("spawnToast").classList.toggle("hidden", state.phase !== "spawn");
-  $("clock").textContent = clock(state.tick);
+  $("clock").textContent = formatDate(state.tick);
 
   // Realm card + leaderboard
   $("realmBanner").style.background = hex(player.color);
@@ -114,11 +112,19 @@ export function renderHud(state: GameState, ratio: number, settleMode: boolean, 
   $("controlBar").classList.toggle("hidden", !player.alive);
   const cap = maxTroops(player);
   $("goldValue").textContent = formatCount(Math.floor(player.gold));
-  $("goldRate").textContent = player.alive ? `+${goldPerSecond(player).toFixed(1)}/s` : "";
+  const net = player.income - player.upkeep;
+  $("goldRate").textContent = player.alive ? `${signed(net)}/mo` : "";
+  $("goldRate").style.color = net < 0 ? "var(--red)" : "";
+  $("goldValue").style.color = player.gold < 0 ? "var(--red)" : "";
+  $("goldStat").title =
+    `Income ${player.income.toFixed(1)}/month (tax + land, admin efficiency)\n` +
+    `Army upkeep −${player.upkeep.toFixed(1)}/month (more far from your settlements)\n` +
+    (player.gold < 0 ? "In debt: armies lose morale and desert, fight at ×0.9" : "Solvent: armies fight at ×1.1");
   $("popFill").style.width = `${Math.min(100, (player.troops / cap) * 100)}%`;
   $("popText").textContent = `${formatCount(player.troops)} / ${formatCount(cap)}`;
-  const growth = player.alive ? troopGrowth(player) * TICKS_PER_SECOND : 0;
-  $("popRate").textContent = growth >= 0 ? `+${formatCount(growth)}/s` : `${formatCount(growth)}/s`;
+  const war = player.alive && atWar(state, player);
+  const growth = player.alive ? troopGrowth(player, war) * DAYS_PER_MONTH : 0;
+  $("popRate").textContent = `${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo${war ? " · war" : ""}`;
   $("ratioText").textContent = `${Math.round(ratio * 100)}%`;
   $("attackTroops").textContent = formatCount(Math.floor(player.troops * ratio));
   const cost = settlementCost(player);
@@ -141,6 +147,7 @@ export function renderHud(state: GameState, ratio: number, settleMode: boolean, 
     $("armyName").textContent = `Army of ${owner.name}`;
     $("armyState").textContent = STATE_TEXT[army.state] ?? army.state;
     $("armyMen").textContent = formatCount(army.size);
+    $("armyUpkeep").textContent = `${armyUpkeep(state, army).toFixed(1)} gold/mo`;
     $("armyMorale").style.width = `${Math.round(army.morale * 100)}%`;
   }
 

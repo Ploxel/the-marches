@@ -26,6 +26,37 @@ export interface MapData {
   landCount: number;
   /** Elevation above which mountains get snow caps. */
   peakLevel: number;
+  /** Per-tile fertility (D-31): feeds population caps and land income. */
+  fertility: Float32Array;
+}
+
+const TERRAIN_FERTILITY: Record<number, number> = {
+  [Terrain.Sand]: 0.45,
+  [Terrain.Plains]: 1.0,
+  [Terrain.Grassland]: 1.2,
+  [Terrain.Forest]: 0.7,
+  [Terrain.Hills]: 0.5,
+  [Terrain.Mountains]: 0.15,
+};
+
+function computeFertility(terrain: Uint8Array, river: Uint8Array, w: number, h: number): Float32Array {
+  const out = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const t = terrain[i]!;
+    if (!isLand(t)) continue;
+    let f = TERRAIN_FERTILITY[t] ?? 0.5;
+    if (river[i]) f += 0.6;
+    const x = i % w;
+    const y = (i / w) | 0;
+    const coastal =
+      (x > 0 && !isLand(terrain[i - 1]!)) ||
+      (x < w - 1 && !isLand(terrain[i + 1]!)) ||
+      (y > 0 && !isLand(terrain[i - w]!)) ||
+      (y < h - 1 && !isLand(terrain[i + w]!));
+    if (coastal) f += 0.2;
+    out[i] = f;
+  }
+  return out;
 }
 
 export const SEA_LEVEL = 0.4;
@@ -101,7 +132,16 @@ export function generateMap(width: number, height: number, seed: number): MapDat
 
   let landCount = 0;
   for (let i = 0; i < n; i++) if (isLand(terrain[i]!)) landCount++;
-  return { width, height, terrain, elevation, river, landCount, peakLevel: landQ(0.975) };
+  return {
+    width,
+    height,
+    terrain,
+    elevation,
+    river,
+    landCount,
+    peakLevel: landQ(0.975),
+    fertility: computeFertility(terrain, river, width, height),
+  };
 }
 
 // Drop land specks: they can't be reached without fleets and look noisy.

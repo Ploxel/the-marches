@@ -46,6 +46,17 @@ El juego ships **dos ejecutables** bajo `...\FantasyMapSimulator\`: la build vie
 
 No se confirmó el coste en oro por tropa/leva en este análisis de código (no apareció en los greps hechos — puede estar en otro módulo del bundle). Todo lo anterior salió de análisis estático (grep) sobre una copia extraída del `app.asar` real en un scratchpad, sin ejecutar ni modificar nada del juego.
 
+## Economía y reclutamiento (2º análisis del worker de simulación, 2026-11-29)
+Leído en `sim-worker-*.js` del `app.asar` v2 (código legible, no minificado). Solo ideas y números de referencia; nuestra implementación es propia.
+- **Población por provincia** con tope según bioma (cada celda aporta un tope distinto según su tipo), crecimiento multiplicativo lento (×1.002/mes) que en guerra baja (×0.97), suelo mínimo del 30 % del tope, y comida producida/consumida con reservas.
+- **Ingreso por provincia** = impuesto por persona (≈0.001/hab) + recursos de la provincia × lo lleno que esté (pob/tope) × multiplicador de densidad (acotado 0.5–2), × (1 − corrupción por baja estabilidad), × eficiencia administrativa (a partir de 10 provincias, penaliza hasta −50 % según la parte del mapa que controlas), × gobernadores/cargos.
+- **Anti-acumulación**: si el oro supera ~5 meses de ingresos, los ingresos bajan progresivamente hasta el 10 % y luego el 5 %. La deuda se limita a ~15 meses de ingresos.
+- **Mantenimiento de ejércitos** solo cuando atacan o se reorganizan: gratis en territorio propio cerca del centro, crece con la distancia al núcleo y en territorio enemigo se cobra por distancia a la frontera propia más cercana; en el mar es una tarifa fija alta.
+- **El oro afecta al combate**: con oro positivo eficacia ×1.1, en deuda ×0.9 (acotado 0.8–1.2).
+- **Reclutamiento de la IA**: cada provincia puede mantener un ejército regular (límite ≈ 2/3 del número de provincias), de tamaño proporcional a su población respecto a la mediana del mundo, y descontándolo de esa población. Además hay **movilización de emergencia** (4–7 ejércitos de golpe, con probabilidad y enfriamiento) cuando hay un frente con el enemigo en el núcleo, y se desmovilizan en paz.
+
+**Cómo lo aplicamos en The Marches (fase 1.2, pase de economía):** tope de población por fertilidad del terreno, ingreso = impuesto por población + rendimiento de la tierra escalado por ocupación y eficiencia administrativa, freno a acumular oro, mantenimiento de ejércitos por tamaño y distancia de suministro, deuda que desmoraliza y hace desertar, bonus/malus de combate por oro, crecimiento reducido en guerra, y una IA que recluta por asentamiento y moviliza de emergencia.
+
 ## Huecos de esta nota (no explorado)
 - Sistema de comercio nuevo (mencionado en el changelog, no se encontró pestaña dedicada en el dossier de estado explorado — puede estar en Territorio o Población).
 - Parámetros de "Generar mapa" (generación de mundo): no se llegó a abrir el panel.

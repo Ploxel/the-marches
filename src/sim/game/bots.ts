@@ -3,15 +3,18 @@
 // threatened settlements first, then march on the nearest settlement of a
 // grudge target or the weakest neighbour. Minor polities never attack.
 import { borderingOwners, defenderDensity, launchAttack } from "./conquest";
-import { maxTroops, settleBlocker, settlementCost } from "./economy";
+import { UPKEEP_PER_MAN, maxTroops, settleBlocker, settlementCost } from "./economy";
 import { armiesOf, maxArmies, orderMove, raiseArmy } from "./armies";
 import type { Army, GameState, Realm } from "./types";
 
 export const BOT_THINK_INTERVAL = 6; // ticks (0.6 s)
 const SAVE_SHARE_EXPAND = 0.18;
 const EXPAND_RATIO = 0.3;
-const RAISE_SHARE = 0.55;
-const RAISE_RATIO = 0.5;
+const RAISE_SHARE = 0.35;
+const RAISE_RATIO = 0.4;
+const STANDING_SHARE = 0.5; // peacetime: keep one army once this full
+const MAX_UPKEEP_SHARE = 0.85; // of income, for voluntary raises
+const EMERGENCY_RATIO = 0.6;
 const THREAT_RANGE = 10;
 
 function trySettle(state: GameState, realm: Realm): void {
@@ -94,6 +97,37 @@ function commandArmies(state: GameState, realm: Realm, target: number): void {
   }
 }
 
+function nearestSettlementTo(state: GameState, realm: Realm, tile: number): number | undefined {
+  return [...realm.settlements].sort((a, b) => dist(state, a, tile) - dist(state, b, tile))[0];
+}
+
+/** D-35: raise readily when affordable; levy in an emergency regardless. */
+function mobilise(state: GameState, realm: Realm, target: number, cap: number): void {
+  if (!realm.settlements.length) return;
+  const count = armiesOf(state, realm.id).length;
+
+  // Emergency levy: an enemy army stands on our land.
+  const invader = state.armies.find(
+    (e) => e.owner !== realm.id && e.state !== "routed" && state.owner[e.tile] === realm.id,
+  );
+  if (invader && count < maxArmies(realm) + 1 && realm.troops > 200) {
+    const at = nearestSettlementTo(state, realm, invader.tile)!;
+    raiseArmy(state, realm.id, at, realm.troops * EMERGENCY_RATIO, true);
+    return;
+  }
+
+  if (count >= maxArmies(realm)) return;
+  const men = realm.troops * (target ? RAISE_RATIO : 0.3);
+  const affordable = realm.upkeep + men * UPKEEP_PER_MAN <= Math.max(realm.income, 1) * MAX_UPKEEP_SHARE || realm.gold > 300;
+  if (!affordable) return;
+  const wantsWar = target && realm.troops > cap * RAISE_SHARE;
+  // A standing army from the first year on, even while colonising.
+  const wantsStanding = count === 0 && (realm.troops > cap * STANDING_SHARE || (state.tick > 120 && realm.troops > cap * 0.25));
+  if (!wantsWar && !wantsStanding) return;
+  const goal = target ? (state.realms[target]!.settlements[0] ?? realm.settlements[0]!) : realm.settlements[0]!;
+  raiseArmy(state, realm.id, nearestSettlementTo(state, realm, goal)!, men);
+}
+
 export function botThink(state: GameState, realm: Realm): void {
   for (const k of Object.keys(realm.grudges)) {
     const v = realm.grudges[+k]! * 0.92;
@@ -108,17 +142,7 @@ export function botThink(state: GameState, realm: Realm): void {
   const borders = borderingOwners(state, realm.id);
   const target = pickWarTarget(state, realm, borders);
 
-  // Raise an army when strong and there is someone to fight.
-  if (
-    target &&
-    realm.settlements.length &&
-    armiesOf(state, realm.id).length < maxArmies(realm) &&
-    realm.troops > cap * RAISE_SHARE
-  ) {
-    const goal = state.realms[target]!.settlements[0] ?? realm.settlements[0]!;
-    const base = [...realm.settlements].sort((a, b) => dist(state, a, goal) - dist(state, b, goal))[0]!;
-    raiseArmy(state, realm.id, base, realm.troops * RAISE_RATIO);
-  }
+  mobilise(state, realm, target, cap);
 
   commandArmies(state, realm, target);
 

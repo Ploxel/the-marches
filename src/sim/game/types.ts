@@ -16,6 +16,11 @@ export interface Realm {
   troops: number;
   gold: number;
   tiles: number;
+  /** Sum of owned tiles' fertility (D-31), kept in step by setOwner. */
+  fertility: number;
+  /** Last tick's gold flows per second, for the HUD and AI (D-32, D-33). */
+  income: number;
+  upkeep: number;
   /** Tile indices of founded settlements (first one is the capital). */
   settlements: number[];
   /** AI only: attitude toward the player, -100..100 (D-08). */
@@ -100,5 +105,4 @@ export interface GameState {
   rng: () => number;
 }
 
-export const TICKS_PER_SECOND = 10;
 export const VICTORY_SHARE = 0.8;
