@@ -41,7 +41,7 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 Plans:
 **Wave 1**
 
-- [ ] 01-01-PLAN.md — Project scaffold & tooling (Vite+TS+PixiJS+Vitest, import-boundary test, package legitimacy checkpoint)
+- [x] 01-01-PLAN.md — Project scaffold & tooling (Vite+TS+PixiJS+Vitest, import-boundary test, package legitimacy checkpoint)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -140,7 +140,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Grid Sandbox Core | 0/8 | Planned | - |
+| 1. Grid Sandbox Core | 1/8 | In Progress|  |
 | 2. Fief Construction + Vassalage | 0/TBD | Not started | - |
 | 3. Recruitment & Veterancy + Heraldry | 0/TBD | Not started | - |
 | 4. Streaming Logistics Economy | 0/TBD | Not started | - |

@@ -646,17 +646,19 @@ test("sim/ never imports render/ or ui/", () => {
 | A5 | D-07/D-08's Fantasy Map Simulator reference constants, ported into `aiTuning.ts`, will need retuning rather than being shippable as-is | Code Examples §AI Driver, Pitfall 5 | Already flagged as expected by CONTEXT.md itself (D-07/D-08 explicitly say "not locked constants") — risk is low since this is already anticipated, included here only so the planner schedules a playtest-and-tune task rather than treating Phase 1 as "done" the moment the formula compiles |
 | A6 | Dominance threshold (~70%), gold-per-tile curve, and terrain modifier table values are correctly scoped as Claude's Discretion (per CONTEXT.md) rather than needing a locked decision before planning | MVP/Code Examples | Low — CONTEXT.md explicitly delegates these; flagged only to ensure the planner doesn't block on them |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Does the per-owned-tile influence-source model (Pattern 5) match what the user/discuss-phase actually intended by "trivial single-source influence function"?**
    - What we know: CONTEXT.md and FEATURES.md both describe "one source per realm = capital" as the Phase 1 simplification; neither document explicitly addresses how that reconciles with EXP-01's adjacency-gated attack requirement.
    - What's unclear: Whether the user would prefer an even simpler model (e.g., literal capital-only Voronoi partition, with attacks only able to shift the *outcome* by changing a realm's effective capital strength rather than adding new sources) — this would be simpler to implement but behaves differently (no permanent "captured tile" concept; territory could theoretically recede without being attacked, which may or may not match the intended feel).
    - Recommendation: Proceed with Pattern 5 (per-owned-tile sources) as the default — it's the closer match to "captured tiles stay captured" which is how every reference game (Crownage, OpenFront) actually feels, and it's explicitly designed to generalize to castles/towers later. Flag for a 2-minute confirmation during plan-check rather than blocking research completion on it.
+   - RESOLVED: Pattern 5 (per-owned-tile influence sources) was adopted as specified -- implemented in territorySystem (01-04-PLAN.md).
 
 2. **Exact tile size / grid dimensions for the "new, small, simple" map (D-02)?**
    - What we know: D-02 locks "small" and "not derived from Eryndor/Azgaar," square grid (D-01).
    - What's unclear: No specific dimensions (e.g., 20×20? 30×30?) or exact number of starting realms (2-4 per AI-01, but Phase 1's own match setup isn't pinned to a specific number).
    - Recommendation: Planner should pick a concrete default (e.g., 24×24 with 1 player + 3 AI realms, capitals placed with roughly even spacing) and treat it as a Claude's-Discretion implementation detail, not a blocker — consistent with how CONTEXT.md already treats similar numeric choices (dominance threshold, gold curve).
+   - RESOLVED: 24x24 grid with 1 player + 3 AI realms was adopted as the concrete default -- implemented in 01-07-PLAN.md.
 
 ## Environment Availability
 
