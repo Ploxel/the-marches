@@ -53,7 +53,7 @@ describe("squareGrid", () => {
       makeTile({ x: 1, y: 0 }, REALM_A),
       makeTile({ x: 5, y: 5 }, REALM_A),
     ];
-    const result = sharedBorderTiles(tiles, REALM_A, { x: 1, y: 1 });
+    const result = sharedBorderTiles(tiles, REALM_A, { x: 2, y: 0 });
     expect(result).toEqual([makeTile({ x: 1, y: 0 }, REALM_A)]);
 
     const noneResult = sharedBorderTiles(tiles, REALM_A, { x: 20, y: 20 });
