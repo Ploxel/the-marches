@@ -35,7 +35,7 @@ export function resolveCombat(input: CombatInput): CombatOutcome {
   const attackerWins = attackPower > defensePower;
   return {
     attackerWins,
-    attackerLosses: Math.round(defensePower * 0.3),
+    attackerLosses: Math.min(input.attackerTroops, Math.round(defensePower * 0.3)),
     defenderLosses: attackerWins ? input.defenderTroops : Math.round(attackPower * 0.3),
   };
 }
