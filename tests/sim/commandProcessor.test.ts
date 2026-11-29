@@ -145,4 +145,32 @@ describe("CommandProcessor.resolve", () => {
       }),
     ).toEqual(NO_OP);
   });
+
+  it("CR-01: BroadAttack targeting a tile already owned by the attacking realm returns NO_OP even though it is adjacent to another owned tile", () => {
+    // Mirrors the real-world shape: an interior tile of a realm's own
+    // contiguous territory has a same-realm neighbor, so sharedBorderTiles
+    // alone would be non-empty for it.
+    const tiles = [makeTile(0, 0, REALM_A), makeTile(1, 0, REALM_A)];
+    const state = makeState(tiles);
+    const execution = resolve(state, {
+      kind: "BroadAttack",
+      realmId: REALM_A,
+      targetTile: { x: 1, y: 0 },
+      commitPct: 50,
+    });
+    expect(execution).toEqual(NO_OP);
+  });
+
+  it("CR-01: DirectedOffensive from an owned tile into another owned, adjacent tile returns NO_OP (no self-attack)", () => {
+    const tiles = [makeTile(0, 0, REALM_A), makeTile(1, 0, REALM_A)];
+    const state = makeState(tiles);
+    const execution = resolve(state, {
+      kind: "DirectedOffensive",
+      realmId: REALM_A,
+      fromTile: { x: 0, y: 0 },
+      targetTile: { x: 1, y: 0 },
+      commitPct: 30,
+    });
+    expect(execution).toEqual(NO_OP);
+  });
 });

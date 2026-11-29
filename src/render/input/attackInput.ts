@@ -54,6 +54,10 @@ function findTile(state: GameState, coord: TileCoord) {
   );
 }
 
+function isOwnTile(state: GameState, realmId: GameState["playerRealmId"], coord: TileCoord): boolean {
+  return findTile(state, coord)?.owner === realmId;
+}
+
 // PixiJS v8 has no built-in dashed-stroke helper on the public Graphics API
 // (01-RESEARCH.md Pattern 7 confirms only solid strokes are documented) — a
 // hand-rolled series of short moveTo/lineTo segments is the simplest way to
@@ -155,6 +159,10 @@ export function wireAttackInput(
     // Broad Attack — tap any tile adjacent to the player's territory.
     sprite.on("pointertap", () => {
       if (isMatchOver()) return;
+      if (isOwnTile(state, playerRealmId, coord)) {
+        showInvalid(coord);
+        return;
+      }
       const border = sharedBorderTiles(state.tiles, playerRealmId, coord);
       if (border.length === 0) {
         showInvalid(coord);
@@ -186,6 +194,11 @@ export function wireAttackInput(
       if (isMatchOver()) return;
 
       if (!isAdjacent(origin, coord)) {
+        showInvalid(coord);
+        return;
+      }
+
+      if (isOwnTile(state, playerRealmId, coord)) {
         showInvalid(coord);
         return;
       }

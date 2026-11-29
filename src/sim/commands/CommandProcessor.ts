@@ -54,6 +54,7 @@ function ownsTile(tiles: Tile[], realmId: EntityId, coord: TileCoord): boolean {
 export function resolve(state: GameState, intent: Intent): Execution {
   if (isBroadAttack(intent)) {
     if (!isValidCommitPct(intent.commitPct)) return NO_OP;
+    if (ownsTile(state.tiles, intent.realmId, intent.targetTile)) return NO_OP;
     const border = sharedBorderTiles(state.tiles, intent.realmId, intent.targetTile);
     if (border.length === 0) return NO_OP;
     return {
@@ -69,6 +70,7 @@ export function resolve(state: GameState, intent: Intent): Execution {
     if (!isValidCommitPct(intent.commitPct)) return NO_OP;
     if (!isAdjacent(intent.fromTile, intent.targetTile)) return NO_OP;
     if (!ownsTile(state.tiles, intent.realmId, intent.fromTile)) return NO_OP;
+    if (ownsTile(state.tiles, intent.realmId, intent.targetTile)) return NO_OP;
     return {
       kind: "ResolveDirectedOffensive",
       realmId: intent.realmId,
