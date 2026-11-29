@@ -17,7 +17,7 @@ Committed scope for milestone v2.0. Phase 1 is the first playable sandbox slice;
 
 ### EXP — Expansion & Combat (Phase 1)
 
-- [ ] **EXP-01**: Player can commit troops to attack an adjacent neutral or enemy-owned tile
+- [x] **EXP-01**: Player can commit troops to attack an adjacent neutral or enemy-owned tile
 - [x] **EXP-02**: Combat resolves via a single pluggable resolver function (troop count × shared border length × terrain modifier), shared by all realms and reusable by a future tactical sub-map
 - [x] **EXP-03**: Terrain type on a tile modifies attack speed and defense in combat resolution
 
@@ -36,7 +36,7 @@ Committed scope for milestone v2.0. Phase 1 is the first playable sandbox slice;
 ### UI — Interface & Session (Phase 1)
 
 - [ ] **UI-01**: Player can see a minimal HUD: map view, own realm's gold/population, and a troop-commit control for attacking a tile
-- [ ] **UI-02**: A match ends when a realm reaches a dominance threshold or all rivals are eliminated, producing a legible outcome for playtesting
+- [x] **UI-02**: A match ends when a realm reaches a dominance threshold or all rivals are eliminated, producing a legible outcome for playtesting
 
 ### FIEF — Fief Construction (Phase 2)
 
@@ -107,7 +107,7 @@ Explicitly excluded from v2.0 (may be revisited in a future milestone, not this 
 | GRID-03 | Phase 1 | Pending |
 | SIM-01 | Phase 1 | Complete |
 | SIM-02 | Phase 1 | Complete |
-| EXP-01 | Phase 1 | Pending |
+| EXP-01 | Phase 1 | Complete |
 | EXP-02 | Phase 1 | Complete |
 | EXP-03 | Phase 1 | Complete |
 | ECON-01 | Phase 1 | Complete |
@@ -117,7 +117,7 @@ Explicitly excluded from v2.0 (may be revisited in a future milestone, not this 
 | AI-01 | Phase 1 | Complete |
 | AI-02 | Phase 1 | Complete |
 | UI-01 | Phase 1 | Pending |
-| UI-02 | Phase 1 | Pending |
+| UI-02 | Phase 1 | Complete |
 | FIEF-01 | Phase 2 | Pending |
 | FIEF-02 | Phase 2 | Pending |
 | VASS-01 | Phase 2 | Pending |

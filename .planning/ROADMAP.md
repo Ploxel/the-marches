@@ -55,7 +55,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 01-06-PLAN.md — Systems pipeline & fixed tick loop (economySystem/combatSystem/endConditionSystem/tick.ts wiring, SIM-01/EXP-01/UI-02 end to end)
+- [x] 01-06-PLAN.md — Systems pipeline & fixed tick loop (economySystem/combatSystem/endConditionSystem/tick.ts wiring, SIM-01/EXP-01/UI-02 end to end)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
@@ -140,7 +140,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Grid Sandbox Core | 5/8 | In Progress|  |
+| 1. Grid Sandbox Core | 6/8 | In Progress|  |
 | 2. Fief Construction + Vassalage | 0/TBD | Not started | - |
 | 3. Recruitment & Veterancy + Heraldry | 0/TBD | Not started | - |
 | 4. Streaming Logistics Economy | 0/TBD | Not started | - |
