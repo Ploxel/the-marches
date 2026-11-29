@@ -26,4 +26,15 @@ Let the match run a few minutes without attacking a given AI realm, including ti
 
 ## Gaps
 
-None yet — awaiting first test pass.
+First human pass (2026-11-29): "No funciona nada". Live playtest in the browser found six real defects that automated verification (16/16 must-haves, 66/66 tests) could not see. All fixed in commits `8983b5a` and `edfbd6a`; 75/75 tests, build clean.
+
+| # | Gap | Root cause | Fix |
+|---|-----|-----------|-----|
+| G-1 | Player can't see or aim at their own territory | `#hud` overlay covered the top ~200px of the canvas on every window size; player capital at (2,2) sat under it | Map fitted into a world container laid out below a compact one-row HUD; error toast moved to the bottom |
+| G-2 | AI never expands; map stays static | Max AI score for neutral land was 0.475 < 0.55 threshold; hostility read the target's attitude entry instead of the AI's own | Rebalanced weights + per-category expansionism; hostility = AI's attitude toward the player; one best target per AI every 3 ticks, ranked for compact round growth |
+| G-3 | Gold falls to −∞ | Paid troops raised every tick while affordable but unsustainable; no desertion | Raise only when net income after upkeep stays ≥ 0.25; paid troops desert while gold < 0 |
+| G-4 | Enemy tiles near a capital can't be taken | Capture source (strength 1) tied the capital's ambient radius-1 influence; stability tie-break kept the defender | Captures use a strength-2, radius-0 source (flips exactly one tile) |
+| G-5 | Expanding into neutral land is free | Neutral defender troops = 0 | Terrain-based settling garrison (plains 2 / forest 3 / hills 4), paid in troops |
+| G-6 | No feedback on army size; realm tokens invisible | HUD showed no army; token fill = territory fill | HUD shows ARMY and TERRITORY %; tokens outlined; 1px tile grid gaps; clear messages for own-tile and zero-troop attacks |
+
+Tests 1–4 above still need the user's own pass on the fixed build.
