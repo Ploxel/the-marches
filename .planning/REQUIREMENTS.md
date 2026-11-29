@@ -30,8 +30,8 @@ Committed scope for milestone v2.0. Phase 1 is the first playable sandbox slice;
 
 ### AI — AI Opponents (Phase 1)
 
-- [ ] **AI-01**: 2–4 AI-controlled realms expand using a greedy, risk-aware border-scoring heuristic (prefer connected, valuable, low-risk tiles over reckless overextension)
-- [ ] **AI-02**: Each AI realm tracks an attitude score toward the player (hostile/neutral/friendly) that improves with sustained non-aggression/trade and resets to hostile immediately on attack
+- [x] **AI-01**: 2–4 AI-controlled realms expand using a greedy, risk-aware border-scoring heuristic (prefer connected, valuable, low-risk tiles over reckless overextension)
+- [x] **AI-02**: Each AI realm tracks an attitude score toward the player (hostile/neutral/friendly) that improves with sustained non-aggression/trade and resets to hostile immediately on attack
 
 ### UI — Interface & Session (Phase 1)
 
@@ -114,8 +114,8 @@ Explicitly excluded from v2.0 (may be revisited in a future milestone, not this 
 | ECON-02 | Phase 1 | Complete |
 | ECON-03 | Phase 1 | Complete |
 | ECON-04 | Phase 1 | Complete |
-| AI-01 | Phase 1 | Pending |
-| AI-02 | Phase 1 | Pending |
+| AI-01 | Phase 1 | Complete |
+| AI-02 | Phase 1 | Complete |
 | UI-01 | Phase 1 | Pending |
 | UI-02 | Phase 1 | Pending |
 | FIEF-01 | Phase 2 | Pending |
