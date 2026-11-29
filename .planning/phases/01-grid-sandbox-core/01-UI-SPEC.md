@@ -23,6 +23,8 @@ created: 2026-11-29
 | Icon library | none — Phase 1 HUD scope is 3 text labels (Gold / Population / Commit %) plus the attitude-score list; not enough surface to justify a dependency. Revisit only if a later phase's HUD grows materially (default, re-affirms CLAUDE.md's "no audio/icon-weight libraries at this HUD scale" spirit). |
 | Font | System font stack: `-apple-system, "Segoe UI", Roboto, system-ui, sans-serif` (default — zero network font fetch, consistent with REQUIREMENTS.md's explicit Out-of-Scope "Polished art/shader work... flat colored tiles/icons for this milestone") |
 
+**Visual hierarchy:** the PixiJS canvas (tile grid + realm/army tokens) is the primary focal point and occupies the dominant share of the viewport; the HUD bar is intentionally subdued chrome around it. This is the executor-facing restatement of the Color section's 60/30/10 split below — the canvas reads through the 60% dominant background and the Game World Palette, never through HUD-chrome color.
+
 ---
 
 ## Spacing Scale
