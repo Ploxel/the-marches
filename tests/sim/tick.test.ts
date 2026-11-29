@@ -29,7 +29,7 @@ function buildScenario(): { state: GameState; intentQueue: IntentQueue } {
     width: 5,
     height: 5,
     realms: new Map([
-      [REALM_A, makeRealm(REALM_A, 0, 0, 10)],
+      [REALM_A, makeRealm(REALM_A, 0, 0, 1)],
       [REALM_B, makeRealm(REALM_B, 0, 0, 1)],
     ]),
     rulers: new Map(),
