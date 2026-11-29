@@ -21,7 +21,7 @@
 import { Container, Graphics, Sprite, Text, TextStyle } from "pixi.js";
 import { spriteTexture, type SpriteName } from "./pixelArt";
 import { countyPopulation } from "../sim/game/counties";
-import type { GameState } from "../sim/game/types";
+import type { GameState, Holding } from "../sim/game/types";
 import type { WorldTiles } from "../sim/world/world";
 import { formatCount } from "./labels";
 
@@ -94,15 +94,20 @@ export class Markers {
   private names = new Container();
   private nameTexts = new Map<number, Text>();
   private layouts = new Map<number, Layout>();
+  /** All settlement positions (built or building), for road planning. */
+  private sites: { id: number; x: number; y: number }[] = [];
+  private siteSig = "";
   private chimneys: number[] = []; // x, y pairs of smoking houses on screen
   readonly feedback = new Graphics();
+  /** Placement ghost: where a new settlement would stand and its spacing ring. */
+  private ghostG = new Graphics();
   private signature = "";
   private pulseUntil = 0;
 
   constructor(private state: GameState, private tiles: WorldTiles) {
     this.settlements.eventMode = "none";
     this.feedback.eventMode = "none";
-    this.settlements.addChild(this.ground, this.spriteLayer, this.top, this.smoke, this.names);
+    this.settlements.addChild(this.ground, this.spriteLayer, this.top, this.smoke, this.names, this.ghostG);
   }
 
   private isLand(x: number, y: number): boolean {
@@ -119,19 +124,30 @@ export class Markers {
     return { x: this.state.world.cx[s]!, y: this.state.world.cy[s]! };
   }
 
-  /** The county's fixed town plan: ribbons along roads to neighbours, plus infill. */
-  private layout(c: number): Layout {
-    const cached = this.layouts.get(c);
+  private origin(h: Holding): { x: number; y: number } {
+    return { x: this.state.world.cx[h.cell]!, y: this.state.world.cy[h.cell]! };
+  }
+
+  /** A settlement's fixed town plan: ribbons along the roads to the nearest other settlements, plus infill. */
+  private layout(h: Holding): Layout {
+    const cached = this.layouts.get(h.id);
     if (cached) return cached;
-    const r = rng(c + 101);
-    const o = this.seat(c);
-    const roads = this.state.geo.counties[c]!.neighbors
-      .map((nb) => {
-        const t = this.seat(nb);
-        return { a: Math.atan2(t.y - o.y, t.x - o.x), len: Math.hypot(t.x - o.x, t.y - o.y) };
-      })
+    const r = rng(h.id * 7 + 101);
+    const o = this.origin(h);
+    let roads = this.sites
+      .filter((s) => s.id !== h.id)
+      .map((s) => ({ a: Math.atan2(s.y - o.y, s.x - o.x), len: Math.hypot(s.x - o.x, s.y - o.y) }))
+      .filter((s) => s.len < 90)
       .sort((p, q) => p.len - q.len)
-      .slice(0, 5);
+      .slice(0, 4);
+    // No settlement nearby yet: roads head toward the neighbouring counties.
+    if (roads.length < 2) {
+      const county = this.state.geo.cellCounty[h.cell]!;
+      roads = roads.concat(this.state.geo.counties[county]!.neighbors.slice(0, 3).map((nb) => {
+        const t2 = this.seat(nb);
+        return { a: Math.atan2(t2.y - o.y, t2.x - o.x), len: Math.hypot(t2.x - o.x, t2.y - o.y) };
+      }));
+    }
     if (!roads.length) roads.push({ a: r() * Math.PI * 2, len: 10 });
     const plots: Plot[] = [];
     const taken = new Set<number>();
@@ -181,14 +197,14 @@ export class Markers {
       return { a, r: r(), w: 0.7 + r() * 0.8, h: 0.35 + r() * 0.3, rot: a + (r() - 0.5) * 0.6, color: FIELDS[Math.floor(r() * FIELDS.length)]! };
     });
     const layout = { plots: plots.slice(0, MAX_PLOTS), roads, fieldSeeds };
-    this.layouts.set(c, layout);
+    this.layouts.set(h.id, layout);
     return layout;
   }
 
   /** Farthest revealed house in each of 16 directions → the town's outline. */
-  private outline(c: number, n: number): { pts: number[]; extent: number } {
-    const L = this.layout(c);
-    const o = this.seat(c);
+  private outline(h: Holding, n: number): { pts: number[]; extent: number } {
+    const L = this.layout(h);
+    const o = this.origin(h);
     const reach = new Array(16).fill(0.35);
     let extent = 0.35;
     for (let k = 0; k < n && k < L.plots.length; k++) {
@@ -220,17 +236,17 @@ export class Markers {
     ];
   }
 
-  private drawTown(c: number, pop: number, lod: number, pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null): void {
+  private drawTown(c: number, h: Holding, principal: boolean, pop: number, lod: number, pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null): void {
     const { state } = this;
     const county = state.counties[c]!;
     const realm = state.realms[state.countyOwner[c]!]!;
-    const capital = realm.capital === c;
+    const capital = realm.capital === c && principal;
     const tier = settlementTier(pop);
-    const o = this.seat(c);
+    const o = this.origin(h);
     const has = (b: string) => county.buildings.includes(b as never);
     const n = houseCount(pop, county.buildings.length) + (capital ? 6 : 0);
-    const L = this.layout(c);
-    const { pts, extent } = this.outline(c, n);
+    const L = this.layout(h);
+    const { pts, extent } = this.outline(h, n);
     const ground = this.ground;
 
     if (lod === 0) {
@@ -287,7 +303,7 @@ export class Markers {
 
     // Walls hug the inner town (built walls, or any city): thick grey with a lit top.
     if (has("walls") || tier >= 3) {
-      const inner = this.outline(c, Math.floor(n * 0.55)).pts;
+      const inner = this.outline(h, Math.floor(n * 0.55)).pts;
       this.top.poly(inner).stroke({ width: Math.max(0.16, 2.6 / pxPerTile), color: 0x6f7378, join: "round" });
       this.top.poly(inner).stroke({ width: Math.max(0.07, 1.1 / pxPerTile), color: 0xb8bcc2, join: "round" });
     }
@@ -359,16 +375,26 @@ export class Markers {
     const lod = pxPerTile < LOD1 ? 0 : pxPerTile < LOD2 ? 1 : 2;
     const pops: number[] = [];
     let sig = `${lod}|`;
+    let siteSig = "";
     for (let c = 0; c < state.countyOwner.length; c++) {
       const owner = state.countyOwner[c]!;
-      if (!owner) {
+      const county = state.counties[c]!;
+      for (const h of county.holdings) siteSig += `${h.id},`;
+      if (!owner || !county.holdings.length) {
         pops.push(0);
         continue;
       }
-      const county = state.counties[c]!;
       const pop = countyPopulation(state, county);
       pops.push(pop);
-      sig += `${c}:${owner}:${houseCount(pop, county.buildings.length)}:${county.kind.charAt(0)}${county.buildings.length},`;
+      sig += `${c}:${owner}:${houseCount(pop, county.buildings.length)}:${county.kind.charAt(0)}${county.buildings.length}:${county.holdings.map((h) => (h.daysLeft > 0 ? "b" : h.kind.charAt(0))).join("")},`;
+    }
+    // New settlements change everyone's roads: rebuild the plans.
+    if (siteSig !== this.siteSig) {
+      this.siteSig = siteSig;
+      this.layouts.clear();
+      this.sites = [];
+      for (const county of state.counties) for (const h of county.holdings) this.sites.push({ id: h.id, ...this.origin(h) });
+      sig += `s${siteSig.length}`;
     }
     sig += `z${Math.round(Math.log2(pxPerTile) * 3)}`;
     // Near detail depends on what is on screen: rebuild when the view moves a lot.
@@ -386,30 +412,58 @@ export class Markers {
     const live = new Set<number>();
     for (let c = 0; c < state.countyOwner.length; c++) {
       const owner = state.countyOwner[c]!;
-      if (!owner) continue;
-      this.drawTown(c, pops[c]!, lod, pxPerTile, pad);
-      const tier = settlementTier(pops[c]!);
-      const capital = state.realms[owner]!.capital === c;
-      if ((lod === 2 && (tier >= 1 || capital)) || (lod === 1 && (tier >= 3 || capital))) {
-        live.add(c);
-        let t = this.nameTexts.get(c);
-        if (!t) {
-          t = new Text({ text: "", style: nameStyle, resolution: 2 });
-          t.anchor.set(0.5, 0);
-          this.names.addChild(t);
-          this.nameTexts.set(c, t);
+      const county = state.counties[c]!;
+      if (!owner || !county.holdings.length) continue;
+      const built = county.holdings.filter((h) => h.daysLeft <= 0);
+      // Population lives mostly in the principal settlement.
+      const weights = built.map((_, k) => (k === 0 ? 1 : 0.55));
+      const wsum = weights.reduce((a, b) => a + b, 0) || 1;
+      for (const h of county.holdings) {
+        if (h.daysLeft > 0) {
+          this.drawSite(h, lod, pxPerTile);
+          continue;
         }
-        const name = state.geo.counties[c]!.name;
-        const label = tier >= 2 ? `${name} · ${formatCount(pops[c]!)}` : name;
-        if (t.text !== label) t.text = label;
-        const o = this.seat(c);
-        t.position.set(o.x, o.y + 0.5);
-        t.visible = true;
+        const k = built.indexOf(h);
+        const pop = (pops[c]! * weights[k]!) / wsum;
+        const principal = k === 0;
+        this.drawTown(c, h, principal, pop, lod, pxPerTile, pad);
+        const tier = settlementTier(pop);
+        const capital = principal && state.realms[owner]!.capital === c;
+        if ((lod === 2 && (tier >= 1 || capital)) || (lod === 1 && (tier >= 3 || capital))) {
+          live.add(h.id);
+          let t = this.nameTexts.get(h.id);
+          if (!t) {
+            t = new Text({ text: "", style: nameStyle, resolution: 2 });
+            t.anchor.set(0.5, 0);
+            this.names.addChild(t);
+            this.nameTexts.set(h.id, t);
+          }
+          const label = tier >= 2 ? `${h.name} · ${formatCount(pop)}` : h.name;
+          if (t.text !== label) t.text = label;
+          const o = this.origin(h);
+          t.position.set(o.x, o.y + 0.5);
+          t.visible = true;
+        }
       }
     }
-    for (const [c, t] of this.nameTexts) if (!live.has(c)) t.visible = false;
+    for (const [id, t] of this.nameTexts) if (!live.has(id)) t.visible = false;
     for (let i = this.used; i < this.pool.length; i++) this.pool[i]!.visible = false;
     this.scaleNames(pxPerTile);
+  }
+
+  /** A settlement under construction: a staked plot with scaffolding. */
+  private drawSite(h: Holding, lod: number, pxPerTile: number): void {
+    const o = this.origin(h);
+    const g = this.ground;
+    const progress = 1 - h.daysLeft / 150;
+    if (lod === 0) {
+      g.circle(o.x, o.y, Math.max(0.8, 3 / pxPerTile)).stroke({ width: 1 / pxPerTile, color: INK, alpha: 0.7 });
+      return;
+    }
+    g.rect(o.x - 0.7, o.y - 0.5, 1.4, 1).fill({ color: 0xc9b48c, alpha: 0.85 }).stroke({ width: Math.max(0.04, 1 / pxPerTile), color: 0x6b5a3e });
+    g.rect(o.x - 0.7, o.y + 0.6, 1.4 * progress, 0.15).fill(0xe2b04a);
+    for (const dx of [-0.45, 0, 0.45]) g.moveTo(o.x + dx, o.y - 0.45).lineTo(o.x + dx, o.y + 0.4);
+    g.moveTo(o.x - 0.6, o.y - 0.1).lineTo(o.x + 0.6, o.y - 0.1).stroke({ width: Math.max(0.05, 1.2 / pxPerTile), color: 0x6b5a3e });
   }
 
   scaleNames(pxPerTile: number): void {
@@ -431,6 +485,18 @@ export class Markers {
         g.circle(x + Math.sin(t * 0.8 + i + k) * 0.05 + phase * 0.12, y - rise, 0.06 + phase * 0.12).fill({ color: 0xeeeae2, alpha: 0.45 * (1 - phase) });
       }
     }
+  }
+
+  ghost(x: number, y: number, ok: boolean, spacing: number, pxPerTile: number): void {
+    const g = this.ghostG;
+    const col = ok ? 0x86b46c : 0xd0573f;
+    g.clear();
+    g.circle(x, y, spacing).fill({ color: col, alpha: 0.08 }).stroke({ width: 2 / pxPerTile, color: col, alpha: 0.8 });
+    g.circle(x, y, Math.max(0.6, 7 / pxPerTile)).fill({ color: col, alpha: 0.9 }).stroke({ width: 1.5 / pxPerTile, color: INK });
+  }
+
+  clearGhost(): void {
+    this.ghostG.clear();
   }
 
   pulse(county: number, ok: boolean, now: number, pxPerTile: number): void {

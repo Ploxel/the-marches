@@ -40,10 +40,24 @@ export type BuildingId = "farms" | "barracks" | "walls" | "market" | "stables";
 export type RegimentType = "spearmen" | "heavyInfantry" | "archers" | "lightCavalry" | "heavyCavalry";
 export type Trait = "Organizer" | "Hill Fighter" | "Forest Fighter" | "Aggressive" | "Cautious";
 
+/** A settlement founded at a chosen spot (Phase 1.4b): city, castle or temple. */
+export interface Holding {
+  id: number;
+  /** Cell it stands on (its map position is the cell centre). */
+  cell: number;
+  kind: HoldingKind;
+  name: string;
+  /** Days of construction left; 0 = standing. */
+  daysLeft: number;
+}
+
 /** Dynamic county data (D-37); geography lives in state.geo.counties[id]. */
 export interface County {
   id: number;
+  /** Kind of the principal (first) holding; meaningless while rural. */
   kind: HoldingKind;
+  /** Settlements in the county; none = rural land. */
+  holdings: Holding[];
   development: number; // 0..100
   control: number; // 0..100
   buildings: BuildingId[];
@@ -104,6 +118,19 @@ export interface Army {
   battle: number;
 }
 
+/** What happened in a finished battle, for the player's battle report. */
+export interface BattleReport {
+  battle: number;
+  tick: number;
+  county: number;
+  owners: [number, number];
+  winner: number;
+  startMen: [number, number];
+  losses: [number, number];
+  days: number;
+  notes: string[];
+}
+
 export type BattlePhase = "maneuver" | "main" | "pursuit";
 
 /** One named factor of a side's advantage (D-50), for the battle panel. */
@@ -138,6 +165,7 @@ export type Command =
   | { kind: "buyRegiment"; type: RegimentType }
   | { kind: "build"; county: number; building: BuildingId }
   | { kind: "convert"; county: number; holding: HoldingKind }
+  | { kind: "foundHolding"; county: number; cell: number; holding: HoldingKind }
   | { kind: "assignCommander"; army: number; character: number }
   | { kind: "assault"; army: number }
   | { kind: "merge"; army: number; into: number }
@@ -169,6 +197,7 @@ export interface GameState {
   /** Owner realm per county (0 = unclaimed). Written only by territory.ts. */
   countyOwner: Uint16Array;
   counties: County[];
+  nextHoldingId: number;
   claims: Claim[];
   realms: Realm[]; // index = id, realms[0] is a placeholder
   playerId: number;
@@ -176,6 +205,8 @@ export interface GameState {
   nextArmyId: number;
   battles: Battle[];
   nextBattleId: number;
+  /** Recent finished battles (newest last), for reports. */
+  reports: BattleReport[];
   regiments: Regiment[];
   nextRegimentId: number;
   characters: Character[];

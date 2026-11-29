@@ -13,15 +13,15 @@ describe("imported world", () => {
     expect(world.landArea * world.kmPerTile ** 2).toBeGreaterThan(8e6);
   });
 
-  test("counties: ~1,000, deterministic, every land cell assigned, adjacency symmetric", () => {
+  test("counties: ~2,000, deterministic, every land cell assigned, adjacency symmetric", () => {
     const { world } = loadTestWorld();
     const t0 = performance.now();
     const a = generateCounties(world, 42);
     const ms = performance.now() - t0;
     const b = generateCounties(world, 42);
     expect(Array.from(a.cellCounty)).toEqual(Array.from(b.cellCounty));
-    expect(a.count).toBeGreaterThan(800);
-    expect(a.count).toBeLessThan(1300);
+    expect(a.count).toBeGreaterThan(1700);
+    expect(a.count).toBeLessThan(2400);
     for (let i = 0; i < world.cellCount; i++) {
       if (!world.water[i]) expect(a.cellCounty[i]).toBeGreaterThanOrEqual(0);
     }

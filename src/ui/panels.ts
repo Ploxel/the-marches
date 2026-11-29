@@ -3,9 +3,9 @@
 // time on the right. Static markup is rebuilt only when it changes so
 // buttons and inputs stay usable.
 import { availableLevies, armiesOf, countyTerrain, maxArmies, siegeDaysNeeded } from "../sim/game/armies";
-import { buildBlocker, buyBlocker, regimentCap, regimentsOfRealm } from "../sim/game/actions";
+import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdingCost, regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
-import { countiesOf, countyName, countyPopulation, levyCap } from "../sim/game/counties";
+import { countiesOf, countyName, countyPopulation, holdingStats, levyCap } from "../sim/game/counties";
 import { countyTax, domainLimit } from "../sim/game/economy";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
 import { BUILDINGS, BUILDING_IDS, BUILDING_SLOTS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
@@ -23,8 +23,11 @@ let built = "";
 let issue: Issue = () => undefined;
 let stateRef: GameState | null = null;
 
-export function initPanels(issueCommand: Issue): void {
+let onPlace: (county: number, kind: HoldingKind) => void = () => undefined;
+
+export function initPanels(issueCommand: Issue, placeHolding: (county: number, kind: HoldingKind) => void): void {
   issue = issueCommand;
+  onPlace = placeHolding;
   // pointerdown, not click: the panel may re-render between press and release.
   $("sidePanel").addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
@@ -70,6 +73,9 @@ function onAction(act: string, arg: string): void {
     case "convert":
       if (mode?.kind === "county") issue({ kind: "convert", county: mode.county, holding: arg as HoldingKind });
       break;
+    case "place":
+      if (mode?.kind === "county") onPlace(mode.county, arg as HoldingKind);
+      return;
     case "raiseHere":
       if (mode?.kind === "county") openRaise(mode.county);
       return;
@@ -106,7 +112,7 @@ function renderCounty(state: GameState, id: number): string {
   const owner = ownerId ? state.realms[ownerId]! : null;
   const player = state.realms[state.playerId]!;
   const mine = ownerId === state.playerId;
-  const holding = HOLDINGS[county.kind];
+  const holding = holdingStats(county);
   const terrain = TERRAIN_TEXT[countyTerrain(state, id)] ?? "";
   const km2 = Math.round(geo.area * state.world.kmPerTile ** 2);
   if (!owner) {
@@ -135,6 +141,19 @@ function renderCounty(state: GameState, id: number): string {
     html += `<div class="spRow"><span>Levies</span><b>${formatCount(county.levies)} / ${formatCount(levyCap(state, county))}</b></div>`;
     html += `<div class="spRow"><span>Tax</span><b>${countyTax(state, county).toFixed(1)} gold/mo</b></div>`;
   }
+  // Settlements: founded by hand at a chosen spot.
+  html += `<div class="spSection">Settlements ${county.holdings.length}/${MAX_HOLDINGS_PER_COUNTY}</div>`;
+  html += county.holdings.length
+    ? county.holdings.map((h) => `<div class="spRow"><span>${h.name}</span><b>${h.daysLeft > 0 ? `building · ${h.daysLeft}d` : HOLDINGS[h.kind].label}</b></div>`).join("")
+    : `<div class="spSub">Rural land — no town, castle or temple yet. It yields little until you found one.</div>`;
+  if (mine && county.holdings.length < MAX_HOLDINGS_PER_COUNTY) {
+    const cost = holdingCost(state, player);
+    html += `<div class="spGrid">`;
+    for (const k of ["city", "castle", "temple"] as HoldingKind[]) {
+      html += `<button class="spBtn" data-act="place" data-arg="${k}" ${player.gold < cost ? "disabled" : ""} title="Choose the spot on the map. Tax ×${HOLDINGS[k].tax} · Levies ×${HOLDINGS[k].levy} · Defence ×${HOLDINGS[k].defence}">Found ${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
+    }
+    html += `</div>`;
+  }
   html += `<div class="spSection">Buildings ${county.buildings.length}/${BUILDING_SLOTS}</div>`;
   html += `<div class="spTags">${county.buildings.map((b) => `<span class="tag" title="${BUILDINGS[b].effect}">${BUILDINGS[b].label}</span>`).join("") || `<span class="spSub">None yet</span>`}</div>`;
   if (county.construction) {
@@ -152,13 +171,16 @@ function renderCounty(state: GameState, id: number): string {
       }
       html += `</div>`;
     }
-    html += `<div class="spSection">Holding</div><div class="spGrid">`;
+    if (county.holdings.some((h) => h.daysLeft <= 0)) {
+    html += `<div class="spSection">Convert principal settlement</div><div class="spGrid">`;
     for (const k of Object.keys(HOLDINGS) as HoldingKind[]) {
       if (k === county.kind) continue;
       const h = HOLDINGS[k];
       html += `<button class="spBtn" data-act="convert" data-arg="${k}" ${player.gold < CONVERT_COST ? "disabled" : ""} title="Tax ×${h.tax} · Levies ×${h.levy} · Defence ×${h.defence}">To ${h.label}<small>${CONVERT_COST}g</small></button>`;
     }
-    html += `</div><button class="spBtn wide" data-act="raiseHere">Raise army here</button>`;
+    html += `</div>`;
+    }
+    html += `<button class="spBtn wide" data-act="raiseHere">Raise army here</button>`;
   }
   return html;
 }

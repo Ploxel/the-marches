@@ -6,7 +6,7 @@ import type { BuildingId, GameState, HoldingKind, Realm, RegimentType } from "./
 const REGIMENT_REFILL_PER_DAY = 1;
 
 export function regimentCap(_state: GameState, realm: Realm): number {
-  return 2 + Math.ceil(realm.counties / 2);
+  return 2 + Math.ceil(realm.counties / 4);
 }
 
 export function regimentsOfRealm(state: GameState, realmId: number) {
@@ -29,6 +29,7 @@ export function buyRegiment(state: GameState, realm: Realm, type: RegimentType):
 export function buildBlocker(state: GameState, realm: Realm, county: number, building: BuildingId): string | null {
   const data = state.counties[county];
   if (!data || state.countyOwner[county] !== realm.id) return "Not your county.";
+  if (!data.holdings.some((h) => h.daysLeft <= 0)) return "Found a settlement here first.";
   if (data.construction) return "Already building something here.";
   if (data.buildings.includes(building)) return "Already built.";
   if (data.buildings.length >= BUILDING_SLOTS) return "No free building slots.";
@@ -45,8 +46,10 @@ export function startBuilding(state: GameState, realm: Realm, county: number, bu
 
 export function convertHolding(state: GameState, realm: Realm, county: number, holding: HoldingKind): boolean {
   const data = state.counties[county];
-  if (!data || state.countyOwner[county] !== realm.id || data.kind === holding || realm.gold < CONVERT_COST) return false;
+  const principal = data?.holdings.find((h) => h.daysLeft <= 0);
+  if (!data || !principal || state.countyOwner[county] !== realm.id || principal.kind === holding || realm.gold < CONVERT_COST) return false;
   realm.gold -= CONVERT_COST;
+  principal.kind = holding;
   data.kind = holding;
   return true;
 }
@@ -56,4 +59,94 @@ export function militaryTick(state: GameState): void {
   for (const r of state.regiments) {
     if (!r.army && r.size < REGIMENT_SIZE) r.size = Math.min(REGIMENT_SIZE, r.size + REGIMENT_REFILL_PER_DAY);
   }
+}
+
+// ---------- holdings: settlements founded at a chosen spot ----------
+
+export const HOLDING_MIN_SPACING = 11; // tiles (~45 km) to any other settlement
+export const MAX_HOLDINGS_PER_COUNTY = 3;
+export const HOLDING_DAYS = 150;
+const HOLDING_BASE_COST = 180;
+const HOLDING_COST_GROWTH = 1.12;
+
+const H_PRE = ["Ash", "Brook", "Cold", "Deep", "East", "Fair", "Green", "High", "Iron", "Kings", "Long", "Mill", "North", "Oak", "Red", "Salt", "Stone", "West", "White", "Wolf"];
+const H_SUF = ["ton", "bridge", "ford", "wick", "stead", "burgh", "field", "minster", "cross", "haven", "moor", "dale", "holm", "port", "gate"];
+
+export function holdingsOfRealm(state: GameState, realmId: number): number {
+  let n = 0;
+  for (let c = 0; c < state.countyOwner.length; c++) if (state.countyOwner[c] === realmId) n += state.counties[c]!.holdings.length;
+  return n;
+}
+
+export function holdingCost(state: GameState, realm: Realm): number {
+  return Math.round(HOLDING_BASE_COST * Math.pow(HOLDING_COST_GROWTH, holdingsOfRealm(state, realm.id)));
+}
+
+/** Distance in tiles from `cell` to the nearest settlement of any realm. */
+export function nearestHoldingDistance(state: GameState, cell: number): number {
+  const x = state.world.cx[cell]!;
+  const y = state.world.cy[cell]!;
+  let best = Infinity;
+  for (const c of state.counties) {
+    for (const h of c.holdings) {
+      const d = Math.hypot(state.world.cx[h.cell]! - x, state.world.cy[h.cell]! - y);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+export function holdingBlocker(state: GameState, realm: Realm, county: number, cell: number): string | null {
+  if (state.countyOwner[county] !== realm.id) return "You can only found settlements in your own counties.";
+  if (state.geo.cellCounty[cell] !== county || state.world.water[cell]) return "Pick a spot on land inside this county.";
+  if (state.counties[county]!.holdings.length >= MAX_HOLDINGS_PER_COUNTY) return `At most ${MAX_HOLDINGS_PER_COUNTY} settlements per county.`;
+  if (nearestHoldingDistance(state, cell) < HOLDING_MIN_SPACING) return "Too close to another settlement.";
+  if (realm.gold < holdingCost(state, realm)) return `Not enough gold — need ${holdingCost(state, realm)}.`;
+  return null;
+}
+
+export function foundHolding(state: GameState, realm: Realm, county: number, cell: number, kind: HoldingKind): boolean {
+  if (holdingBlocker(state, realm, county, cell)) return false;
+  realm.gold -= holdingCost(state, realm);
+  const data = state.counties[county]!;
+  const name = data.holdings.length === 0
+    ? state.geo.counties[county]!.name
+    : H_PRE[Math.floor(state.rng() * H_PRE.length)]! + H_SUF[Math.floor(state.rng() * H_SUF.length)]!;
+  data.holdings.push({ id: state.nextHoldingId++, cell, kind, name, daysLeft: HOLDING_DAYS });
+  return true;
+}
+
+/** Daily: construction advances on held, unbesieged counties. */
+export function holdingsTick(state: GameState, besieged: Set<number>): void {
+  for (let c = 0; c < state.countyOwner.length; c++) {
+    const owner = state.countyOwner[c]!;
+    if (!owner || besieged.has(c)) continue;
+    const data = state.counties[c]!;
+    for (const h of data.holdings) {
+      if (h.daysLeft <= 0) continue;
+      if (--h.daysLeft === 0) {
+        if (data.holdings.filter((x) => x.daysLeft <= 0).length === 1) data.kind = h.kind;
+        if (owner === state.playerId) {
+          state.events.push({ tick: state.tick, kind: "settled", text: `${h.name} is founded.`, realm: owner });
+        }
+      }
+    }
+  }
+}
+
+/** Best spot for a new settlement in a county (AI): fertile, by a river or the coast, well spaced. */
+export function bestHoldingCell(state: GameState, county: number): number {
+  const w = state.world;
+  let best = -1;
+  let bestScore = -Infinity;
+  for (const cell of state.geo.counties[county]!.cells) {
+    if (w.water[cell] || w.terrain[cell] === 7) continue;
+    if (nearestHoldingDistance(state, cell) < HOLDING_MIN_SPACING) continue;
+    const score = w.fertility[cell]! * 3 + (w.river[cell] ? 4 : 0) + (w.coast[cell] ? 2.5 : 0) + w.pop[cell]! * 0.3;
+    if (score > bestScore) {
+      bestScore = score;
+      best = cell;
+    }
+  }
+  return best;
 }

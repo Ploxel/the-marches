@@ -139,6 +139,14 @@
       .spTable { width: 100%; border-collapse: collapse; }
       .spTable th { text-align: left; font-size: 10px; color: var(--muted); font-weight: 600; padding: 2px; }
       .spTable td { padding: 3px 2px; border-top: 1px solid rgba(255,255,255,0.05); }
+      #battleReport { left: 50%; top: 70px; transform: translateX(-50%); width: 320px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+      #battleReport .brTitle { font-family: var(--serif); font-size: 18px; letter-spacing: 0.05em; }
+      #battleReport .brWin { color: var(--green); }
+      #battleReport .brLoss { color: var(--red); }
+      #battleReport .brRow { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; color: var(--muted); }
+      #battleReport .brRow b { color: var(--ink); }
+      #battleReport button { align-self: flex-end; background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+      #selBox { position: fixed; z-index: 15; border: 1.5px solid #f5c84c; background: rgba(245, 200, 76, 0.12); pointer-events: none; }
       .armyBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
       .armyBtns button { background: rgba(255,255,255,0.06); border: 1px solid var(--panel-edge); color: var(--ink); border-radius: 4px; padding: 4px; cursor: pointer; font-size: 12px; }
       .armyBtns button:disabled { opacity: 0.35; cursor: default; }
@@ -248,6 +256,8 @@
     </div>
 
     <div id="sidePanel" class="panel hidden"></div>
+    <div id="selBox" class="hidden"></div>
+    <div id="battleReport" class="panel hidden"></div>
 
     <div id="feed" class="panel"></div>
     <div id="spawnToast" class="panel serif">Choose your starting county<small>Click an unclaimed county with room around it. Scroll to zoom, drag to pan.</small></div>

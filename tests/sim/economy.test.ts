@@ -84,9 +84,12 @@ describe("economy", () => {
     const state = started(5);
     const p = state.realms[state.playerId]!;
     const early = grossIncome(state, p);
-    p.gold = 5000;
     p.troops = 5000;
-    for (const nb of state.geo.counties[p.capital]!.neighbors) startClaim(state, p, nb);
+    for (const nb of state.geo.counties[p.capital]!.neighbors) {
+      p.gold = 400;
+      startClaim(state, p, nb);
+    }
+    p.gold = 0;
     for (let t = 0; t < 400; t++) step(state);
     expect(grossIncome(state, p)).toBeGreaterThan(early);
   });

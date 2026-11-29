@@ -49,6 +49,18 @@ describe("phased battles", () => {
   });
 });
 
+describe("retreat", () => {
+  test("an army beaten in its own county falls back and regroups instead of staying routed", () => {
+    const state = started(31, true);
+    // Player defends at home and loses badly.
+    const { a, b } = twoArmies(state, 400, 3000);
+    for (let t = 0; t < 150; t++) step(state);
+    expect(state.armies.includes(a) ? a.state !== "routed" : true).toBe(true);
+    expect(b.battle).toBe(0);
+    expect(state.reports.some((r) => r.owners.includes(state.playerId))).toBe(true);
+  });
+});
+
 describe("supply and sieges", () => {
   test("armies above the supply limit suffer attrition, below it they don't", () => {
     const state = started(31, true);

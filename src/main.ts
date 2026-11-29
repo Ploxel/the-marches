@@ -8,7 +8,8 @@ import { createGame, spawnBlocker } from "./sim/game/createGame";
 import { applyCommands, step } from "./sim/game/step";
 import { armiesOf, maxArmies } from "./sim/game/armies";
 import { SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
-import type { GameState } from "./sim/game/types";
+import type { GameState, HoldingKind } from "./sim/game/types";
+import { HOLDING_MIN_SPACING, holdingBlocker } from "./sim/game/actions";
 import type { World, WorldTiles } from "./sim/world/world";
 import { loadWorld } from "./render/loadWorld";
 import { bakeTerrain } from "./render/terrainTexture";
@@ -20,7 +21,7 @@ import { ArmyLayer } from "./render/armyLayer";
 import { BorderLayer, extractEdges } from "./render/borders";
 import { MapDecor } from "./render/mapDecor";
 import { closePanel, initPanels, openBattle, openCounty, openMenAtArms, openRaise, renderPanels } from "./ui/panels";
-import { initHud, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
+import { initHud, renderBattleReport, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
 const WORLD_URL = "/world/avantrere";
 const DRAG_THRESHOLD_PX = 6;
@@ -86,10 +87,19 @@ async function bootstrap(): Promise<void> {
 
   let pendingSelectRaise = false;
   let hoverCounty = -1;
-  initPanels((cmd) => {
-    session.state.commands.push(cmd);
-    if (cmd.kind === "raise") pendingSelectRaise = true;
-  });
+  let placing: { county: number; kind: HoldingKind } | null = null;
+  let placingWhy: string | null = null;
+  initPanels(
+    (cmd) => {
+      session.state.commands.push(cmd);
+      if (cmd.kind === "raise") pendingSelectRaise = true;
+    },
+    (county, kind) => {
+      placing = { county, kind };
+      closePanel();
+      showToast(`Click where the new ${kind} should stand. Right-click or Esc to cancel.`);
+    },
+  );
 
   initHud({
     onSpeed: (s) => (speed = s),
@@ -100,10 +110,24 @@ async function bootstrap(): Promise<void> {
       if (sel) session.state.commands.push({ kind: "assault", army: sel });
     },
     onMerge: () => {
+      // Merge every selected army (or every army sharing the primary's county) into the primary;
+      // selected armies elsewhere march to join it first.
       const s = session.state;
       const army = s.armies.find((a) => a.id === session.armies.selected);
-      const other = army && s.armies.find((o) => o !== army && o.owner === army.owner && o.county === army.county && !o.battle && o.state !== "routed");
-      if (army && other) s.commands.push({ kind: "merge", army: other.id, into: army.id });
+      if (!army) return;
+      const sel = session.armies.selection.slice(1).map((id) => s.armies.find((a) => a.id === id)).filter((a): a is NonNullable<typeof a> => !!a);
+      const pool = sel.length ? sel : s.armies.filter((o) => o !== army && o.owner === army.owner && o.county === army.county);
+      let marching = 0;
+      for (const o of pool) {
+        if (o.battle || o.state === "routed") continue;
+        if (o.county === army.county) s.commands.push({ kind: "merge", army: o.id, into: army.id });
+        else {
+          s.commands.push({ kind: "move", army: o.id, county: army.county });
+          marching++;
+        }
+      }
+      session.armies.selected = army.id;
+      if (marching) showToast(`${marching} army(ies) marching to join — merge again when they arrive.`);
     },
     onSplit: () => {
       const sel = session.armies.selected;
@@ -138,6 +162,7 @@ async function bootstrap(): Promise<void> {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     const s = session.state;
     if (e.key === "Escape") {
+      if (placing) cancelPlacing();
       closePanel();
       session.armies.selected = 0;
     }
@@ -213,12 +238,28 @@ async function bootstrap(): Promise<void> {
     if (rally >= 0) openRaise(rally);
   }
 
-  type Drag = { button: number; sx: number; sy: number; lastX: number; lastY: number; moved: boolean };
+  // Input, RTS-style: left-drag = box select, left-click = select / inspect,
+  // right-click = march the selection, right- or middle-drag (or WASD) = pan.
+  type Drag = { button: number; sx: number; sy: number; lastX: number; lastY: number; moved: boolean; shift: boolean };
   let drag: Drag | null = null;
+  const selBox = document.getElementById("selBox")!;
+
+  /** Map px → screen px. */
+  const toScreen = (x: number, y: number) => ({ x: session.camera.x + x * session.camera.scale, y: session.camera.y + y * session.camera.scale });
+
+  function cellAt(sx: number, sy: number): number {
+    const { x, y } = session.camera.screenToTile(sx, sy);
+    if (x < 0 || y < 0 || x >= world.width || y >= world.height) return -1;
+    return tiles.cell[Math.floor(y) * world.width + Math.floor(x)]!;
+  }
 
   canvas.addEventListener("pointerdown", (e) => {
-    canvas.setPointerCapture(e.pointerId);
-    drag = { button: e.button, sx: e.clientX, sy: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic or already-released pointer */
+    }
+    drag = { button: e.button, sx: e.clientX, sy: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, shift: e.shiftKey };
   });
 
   canvas.addEventListener("pointermove", (e) => {
@@ -227,10 +268,25 @@ async function bootstrap(): Promise<void> {
     const owner = hoverCounty >= 0 ? s.countyOwner[hoverCounty]! : 0;
     session.overlay.setHovered(owner);
     renderHover(s, hoverCounty);
+    if (placing) {
+      const cell = cellAt(e.clientX, e.clientY);
+      const p = s.realms[s.playerId]!;
+      const why = cell >= 0 ? holdingBlocker(s, p, placing.county, cell) : "Pick a spot on the map.";
+      placingWhy = why;
+      if (cell >= 0) session.markers.ghost(world.cx[cell]!, world.cy[cell]!, !why, HOLDING_MIN_SPACING, session.camera.scale);
+    }
     if (!drag) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > DRAG_THRESHOLD_PX) drag.moved = true;
     if (!drag.moved) return;
-    session.camera.panBy(e.clientX - drag.lastX, e.clientY - drag.lastY);
+    if (drag.button === 0 && !placing) {
+      selBox.classList.remove("hidden");
+      selBox.style.left = `${Math.min(drag.sx, e.clientX)}px`;
+      selBox.style.top = `${Math.min(drag.sy, e.clientY)}px`;
+      selBox.style.width = `${Math.abs(e.clientX - drag.sx)}px`;
+      selBox.style.height = `${Math.abs(e.clientY - drag.sy)}px`;
+    } else {
+      session.camera.panBy(e.clientX - drag.lastX, e.clientY - drag.lastY);
+    }
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
   });
@@ -238,13 +294,33 @@ async function bootstrap(): Promise<void> {
   canvas.addEventListener("pointerup", (e) => {
     const d = drag;
     drag = null;
-    if (!d || d.moved) return;
+    selBox.classList.add("hidden");
+    if (!d) return;
+    const s = session.state;
+    if (d.moved) {
+      if (d.button === 0 && !placing) {
+        const ids = session.armies.inScreenRect(s.playerId, d.sx, d.sy, e.clientX, e.clientY, toScreen);
+        session.armies.selection = d.shift ? [...new Set([...session.armies.selection, ...ids])] : ids;
+        if (ids.length > 1) showToast(`${ids.length} armies selected — right-click to march, Merge to join them.`);
+      }
+      return;
+    }
     const county = countyAt(e.clientX, e.clientY);
     if (d.button === 2) {
-      if (county >= 0) orderSelected(county);
+      if (placing) cancelPlacing();
+      else if (county >= 0) orderSelected(county);
       return;
     }
     if (d.button !== 0) return;
+    if (placing) {
+      const cell = cellAt(e.clientX, e.clientY);
+      if (cell >= 0 && !placingWhy) {
+        s.commands.push({ kind: "foundHolding", county: placing.county, cell, holding: placing.kind });
+        showToast("Builders are on their way.");
+        cancelPlacing();
+      } else showToast(placingWhy ?? "Pick a spot inside the county.");
+      return;
+    }
     const { x, y } = session.camera.screenToTile(e.clientX, e.clientY);
     const battle = session.armies.pickBattle(x, y, session.camera.scale);
     if (battle) {
@@ -252,31 +328,42 @@ async function bootstrap(): Promise<void> {
       return;
     }
     const picked = session.armies.pick(x, y, session.camera.scale);
-    const pickedArmy = session.state.armies.find((a) => a.id === picked);
-    if (pickedArmy && pickedArmy.owner === session.state.playerId) {
-      session.armies.selected = picked;
+    const pickedArmy = s.armies.find((a) => a.id === picked);
+    if (pickedArmy && pickedArmy.owner === s.playerId) {
+      if (d.shift) {
+        const sel = session.armies.selection;
+        session.armies.selection = sel.includes(picked) ? sel.filter((id) => id !== picked) : [...sel, picked];
+      } else session.armies.selected = picked;
       return;
     }
-    if (session.armies.selected) {
-      session.armies.selected = 0; // click away deselects (Paradox habit)
+    if (session.armies.selection.length) {
+      session.armies.selection = []; // click away deselects (Paradox habit)
       return;
     }
     click(county);
   });
 
+  function cancelPlacing(): void {
+    placing = null;
+    placingWhy = null;
+    session.markers.clearGhost();
+  }
+
   function orderSelected(county: number): void {
     const s = session.state;
-    const army = s.armies.find((a) => a.id === session.armies.selected);
-    if (!army) {
-      showToast("Select one of your armies first (click it, or Tab).");
+    const armies = session.armies.selection.map((id) => s.armies.find((a) => a.id === id)).filter((a): a is NonNullable<typeof a> => !!a);
+    if (!armies.length) {
+      showToast("Select your armies first (click, Tab, or drag a box).");
       return;
     }
-    if (army.state === "routed") {
-      showToast("That army is fleeing and won't take orders.");
-      return;
+    let sent = 0;
+    for (const army of armies) {
+      if (army.state === "routed" || army.battle) continue;
+      s.commands.push({ kind: "move", army: army.id, county });
+      sent++;
     }
-    s.commands.push({ kind: "move", army: army.id, county });
-    session.markers.pulse(county, true, performance.now(), session.camera.scale);
+    if (!sent) showToast("Those armies are fighting or fleeing and won't take orders.");
+    else session.markers.pulse(county, true, performance.now(), session.camera.scale);
   }
 
   function click(county: number): void {
@@ -348,6 +435,7 @@ async function bootstrap(): Promise<void> {
     if (hudAcc > 150) {
       hudAcc = 0;
       renderHud(state, session.armies.selected);
+      renderBattleReport(state);
       renderPanels(state);
     }
     canvas.style.cursor = state.phase === "spawn" ? "crosshair" : "default";

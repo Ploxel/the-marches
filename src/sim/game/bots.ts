@@ -4,7 +4,7 @@
 // or the weakest neighbour. Minor polities only defend.
 import { UPKEEP_PER_MAN, maxTroops } from "./economy";
 import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garrison, maxArmies, mergeArmies, orderMove, raiseArmy } from "./armies";
-import { buildBlocker, buyBlocker, buyRegiment, regimentsOfRealm, startBuilding } from "./actions";
+import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentsOfRealm, startBuilding } from "./actions";
 import { countiesOf, levyCap } from "./counties";
 import { bestFreeCommander } from "./characters";
 import { borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim } from "./territory";
@@ -46,10 +46,26 @@ function tryClaim(state: GameState, realm: Realm): boolean {
   return best >= 0 && startClaim(state, realm, best);
 }
 
+/** Found a settlement in the most developed rural county, at its best spot. */
+function tryFoundHolding(state: GameState, realm: Realm, reserve: number): boolean {
+  if (realm.gold < holdingCost(state, realm) + reserve) return false;
+  const rural = countiesOf(state, realm.id)
+    .filter((c) => c.holdings.length === 0)
+    .sort((a, b) => b.development - a.development);
+  for (const c of rural.slice(0, 4)) {
+    const cell = bestHoldingCell(state, c.id);
+    if (cell >= 0 && !holdingBlocker(state, realm, c.id, cell)) {
+      return foundHolding(state, realm, c.id, cell, state.rng() < 0.55 ? "castle" : state.rng() < 0.7 ? "city" : "temple");
+    }
+  }
+  return false;
+}
+
 /** D-47: spend gold — new counties first, then men-at-arms, then buildings. */
 function invest(state: GameState, realm: Realm): void {
   const reserve = 120;
   if (tryClaim(state, realm)) return;
+  if (tryFoundHolding(state, realm, reserve)) return;
   const owned = regimentsOfRealm(state, realm.id).length;
   const next = AI_BUY_ORDER[owned % AI_BUY_ORDER.length]!;
   const affordableUpkeep = realm.upkeep + UNITS[next].upkeep <= realm.income * MAX_UPKEEP_SHARE;

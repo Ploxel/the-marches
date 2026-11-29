@@ -6,10 +6,10 @@
 // slowly, or by costly assault. Armies in one county can merge or split.
 import { Terrain } from "../world/terrain";
 import { MinHeap } from "./heap";
-import { countiesOf, countyName, onCountyCaptured } from "./counties";
+import { countiesOf, countyName, holdingStats, onCountyCaptured } from "./counties";
 import { characterById } from "./characters";
 import { applyLosses, recountArmy, regimentsOf } from "./armyUnits";
-import { HOLDINGS } from "./units";
+
 import { countiesOfRealm, countyDistance, eliminate, setCountyOwner } from "./territory";
 import { battlesTick, setRouter } from "./battles";
 import type { Army, GameState, Realm } from "./types";
@@ -32,7 +32,7 @@ const ASSAULT_MIN_PROGRESS = 0.3;
 const ATTRITION_PER_DAY = 0.004; // of men above the supply limit
 
 export function maxArmies(realm: Realm): number {
-  return Math.min(8, 1 + Math.floor(realm.counties / 8));
+  return Math.min(8, 1 + Math.floor(realm.counties / 14));
 }
 
 export function countyTerrain(state: GameState, county: number): number {
@@ -250,14 +250,26 @@ function nearestOwnCounty(state: GameState, army: Army): number {
   return best;
 }
 
+/** Retreat after defeat: to the nearest own county; if beaten at home, fall back one county away from the enemy. */
 function rout(state: GameState, army: Army): void {
   army.state = "routed";
   army.battle = 0;
   army.siege = 0;
-  const home = nearestOwnCounty(state, army);
-  army.path = home >= 0 ? findPath(state, army.county, home) ?? [] : [];
   army.progress = 0;
-  if (!army.path.length && state.countyOwner[army.county] !== army.owner) applyLosses(state, army, army.size);
+  let home = nearestOwnCounty(state, army);
+  if (home === army.county) {
+    const enemyHere = (c: number) => state.armies.some((e) => e.county === c && e.owner !== army.owner && e.size > 0);
+    home = state.geo.counties[army.county]!.neighbors.find((nb) => state.countyOwner[nb] === army.owner && !enemyHere(nb))
+      ?? (state.realms[army.owner]!.capital !== army.county ? state.realms[army.owner]!.capital : -1);
+  }
+  army.path = home >= 0 ? findPath(state, army.county, home) ?? [] : [];
+  if (!army.path.length) {
+    // Nowhere to run: on own land the survivors regroup; abroad they scatter.
+    if (state.countyOwner[army.county] === army.owner) {
+      army.state = "idle";
+      army.morale = Math.max(army.morale, 0.3);
+    } else applyLosses(state, army, army.size);
+  }
 }
 setRouter(rout);
 
@@ -305,7 +317,7 @@ export function garrison(state: GameState, county: number): number {
   const owner = state.realms[state.countyOwner[county]!];
   const walls = data.buildings.includes("walls") ? 1.8 : 1;
   const capital = owner?.capital === county ? 1.5 : 1;
-  return Math.round((80 + data.development * 10) * HOLDINGS[data.kind].defence * walls * capital);
+  return Math.round((80 + data.development * 10) * holdingStats(data).defence * walls * capital);
 }
 
 export function siegeDaysNeeded(state: GameState, county: number): number {
@@ -313,7 +325,7 @@ export function siegeDaysNeeded(state: GameState, county: number): number {
   const walls = data.buildings.includes("walls") ? 1.6 : 1;
   const owner = state.realms[state.countyOwner[county]!];
   const capital = owner?.capital === county ? 1.4 : 1;
-  return Math.min(SIEGE_MAX_DAYS, SIEGE_BASE_DAYS * (1 + data.development / 60) * HOLDINGS[data.kind].defence * walls * capital);
+  return Math.min(SIEGE_MAX_DAYS, SIEGE_BASE_DAYS * (1 + data.development / 60) * holdingStats(data).defence * walls * capital);
 }
 
 export function siegeProgress(_state: GameState, army: Army): number {
@@ -328,15 +340,20 @@ export function assaultBlocker(_state: GameState, army: Army): string | null {
 
 /** Men an assault would cost now. */
 export function assaultCost(state: GameState, army: Army): number {
-  return Math.round(garrison(state, army.county) * 3 * (1 - army.siege * 0.6));
+  // Storming walls is a bloodbath: at least 4× the garrison or 15 % of the army, less the deeper the breach.
+  return Math.round(Math.max(garrison(state, army.county) * 4, army.size * 0.15) * (1 - army.siege * 0.5));
 }
 
 /** D-52: storm the county now at a heavy price. */
 export function assault(state: GameState, army: Army): boolean {
   if (assaultBlocker(state, army)) return false;
   const cost = assaultCost(state, army);
+  const before = army.size;
   applyLosses(state, army, Math.min(army.size - 1, cost));
-  army.morale = Math.max(0.3, army.morale - 0.25);
+  army.morale = Math.max(0.2, army.morale - 0.35);
+  if (army.owner === state.playerId) {
+    state.events.push({ tick: state.tick, kind: "attacked", text: `Assault on ${countyName(state, army.county)}: ${Math.round(before - army.size)} of our men fell on the walls.`, realm: army.owner });
+  }
   if (army.size < MIN_ARMY) return false;
   captureCounty(state, army, "storms");
   army.siege = 0;
@@ -391,7 +408,10 @@ export function armiesTick(state: GameState): void {
         army.state = "idle";
       }
     }
-    if (army.state === "routed") continue;
+    if (army.state === "routed") {
+      if (!army.path.length) army.state = "idle"; // regrouped
+      continue;
+    }
     const owner = state.countyOwner[army.county]!;
     if (army.state === "idle" && owner === army.owner) army.morale = Math.min(1, army.morale + 0.01);
 

@@ -5,7 +5,7 @@ import type { GameState, Realm } from "./types";
 
 export const CLAIM_DAYS = 45;
 const CLAIM_BASE_GOLD = 90;
-const CLAIM_GOLD_GROWTH = 1.06;
+const CLAIM_GOLD_GROWTH = 1.035;
 const CLAIM_SETTLERS = 150;
 const MAX_CLAIMS = 2;
 

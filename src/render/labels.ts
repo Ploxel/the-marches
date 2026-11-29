@@ -86,6 +86,7 @@ export class RealmLabels {
       syy[o] = syy[o]! + m.syy;
       sxy[o] = sxy[o]! + m.sxy;
     }
+    const placed: { id: number; x: number; y: number; angle: number; size: number; chars: number }[] = [];
     for (let id = 1; id < count; id++) {
       const realm = realms[id]!;
       const label = this.labels.get(id);
@@ -93,7 +94,7 @@ export class RealmLabels {
         if (label) label.root.visible = false;
         continue;
       }
-      const l = label ?? this.labelFor(id);
+      if (!label) this.labelFor(id); // create on first sight
       const k = n[id]!;
       const mx = sx[id]! / k;
       const my = sy[id]! / k;
@@ -110,13 +111,48 @@ export class RealmLabels {
       angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, angle));
       const chars = Math.max(3, realm.name.length);
       const size = Math.min(major / (chars * 0.72), minor * 0.5, 70);
+      placed.push({ id, x: mx, y: my, angle, size, chars });
+    }
+    this.resolveOverlaps(placed);
+  }
+
+  /**
+   * Biggest names first; a name that would overlap one already placed is
+   * shrunk (to 80 %, then 62 %) and hidden if it still collides.
+   */
+  private resolveOverlaps(items: { id: number; x: number; y: number; angle: number; size: number; chars: number }[]): void {
+    items.sort((a, b) => b.size - a.size);
+    const boxes: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    const boxOf = (it: (typeof items)[number], size: number) => {
+      const w = it.chars * size * 0.95;
+      const h = size * 1.55;
+      const c = Math.abs(Math.cos(it.angle));
+      const s = Math.abs(Math.sin(it.angle));
+      const hw = (w * c + h * s) / 2;
+      const hh = (w * s + h * c) / 2;
+      return { x0: it.x - hw, y0: it.y - hh, x1: it.x + hw, y1: it.y + hh };
+    };
+    const hits = (b: { x0: number; y0: number; x1: number; y1: number }) =>
+      boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
+    for (const it of items) {
+      const l = this.labels.get(it.id)!;
+      let size = 0;
+      for (const k of [1, 0.8, 0.62]) {
+        const b = boxOf(it, it.size * k);
+        if (!hits(b)) {
+          size = it.size * k;
+          boxes.push(b);
+          break;
+        }
+      }
       l.sizeTiles = size;
-      l.root.position.set(mx, my);
-      l.root.rotation = angle;
+      l.root.visible = size > 0;
+      if (!size) continue;
+      l.root.position.set(it.x, it.y);
+      l.root.rotation = it.angle;
       l.name.scale.set(size / BASE_FONT);
       l.pop.scale.set((size * 0.48) / BASE_FONT);
       l.pop.position.set(0, size * 0.12);
-      l.root.visible = true;
     }
   }
 

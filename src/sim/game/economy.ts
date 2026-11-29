@@ -6,10 +6,10 @@
 // debt breaks morale and makes men desert. Ideas drawn from Fantasy Map
 // Simulator's province economy and CK3; constants our own.
 import type { Army, County, GameState, Realm, Regiment } from "./types";
-import { countiesOf, countyPopCap, countyPopulation } from "./counties";
+import { countiesOf, countyPopCap, countyPopulation, holdingStats } from "./counties";
 import { countyDistance } from "./territory";
 import { rulerOf } from "./characters";
-import { HOLDINGS, REGIMENT_SIZE, UNITS } from "./units";
+import { REGIMENT_SIZE, UNITS } from "./units";
 import { applyLosses } from "./armyUnits";
 import { DAYS_PER_MONTH } from "./calendar";
 
@@ -42,7 +42,7 @@ export function maxTroops(realm: Realm, state?: GameState): number {
   return Math.round(1500 + POP_PER_FERTILITY * Math.pow(Math.max(realm.fertility, 0), 0.78) + countyBonus);
 }
 
-/** D-41: counties a ruler can manage before income suffers. */
+/** D-41: settlements a ruler can manage before income suffers. */
 export function domainLimit(state: GameState, realm: Realm): number {
   return 4 + Math.floor((rulerOf(state, realm.id)?.stewardship ?? 8) / 3);
 }
@@ -54,7 +54,7 @@ export function countyTax(state: GameState, county: County, fillHint?: number): 
   const fill = fillHint ?? Math.min(1, realm.troops / Math.max(1, maxTroops(realm, state)));
   const market = county.buildings.includes("market") ? 1.35 : 1;
   return (pop * TAX_PER_PERSON + state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill)) *
-    (1 + county.development / 50) * (county.control / 100) * HOLDINGS[county.kind].tax * market;
+    (1 + county.development / 50) * (county.control / 100) * holdingStats(county).tax * market;
 }
 
 /** True while the realm has armies abroad or enemy armies on its land (D-34). */
@@ -84,7 +84,9 @@ export function grossIncome(state: GameState, realm: Realm): number {
   let tax = 0;
   const fill = Math.min(1, realm.troops / Math.max(1, maxTroops(realm, state)));
   for (const c of counties) tax += countyTax(state, c, fill);
-  const over = Math.max(0, counties.length - domainLimit(state, realm));
+  // D-41: the domain limit counts settlements held, as in CK3.
+  const held = counties.reduce((s, c) => s + c.holdings.length, 0);
+  const over = Math.max(0, held - domainLimit(state, realm));
   const domain = Math.max(0.5, 1 - over * 0.04);
   let income = (BASE_INCOME + tax) * domain;
   const hoardStart = income * HOARD_START_MONTHS;

@@ -47,9 +47,10 @@ const PRE = [
 const SUF = [
   "ford", "wick", "ham", "dale", "mere", "by", "ton", "holt", "stead", "bury", "moor", "wood", "field", "combe",
   "lea", "haven", "march", "gate", "watch", "fell", "hollow", "brook", "crest", "barrow", "reach",
+  "thorpe", "well", "ridge", "ness", "wold", "shaw", "burn", "cliff", "glen", "mouth",
 ];
 
-export function generateCounties(world: World, seed: number, target = 1000): CountyMap {
+export function generateCounties(world: World, seed: number, target = 2000): CountyMap {
   const rng = createRng(seed * 31 + 7);
   const n = world.cellCount;
   const avgArea = world.landArea / target;
@@ -187,7 +188,7 @@ export function generateCounties(world: World, seed: number, target = 1000): Cou
     for (let tries = 0; tries < 20 && (!name || usedNames.has(name)); tries++) {
       name = PRE[Math.floor(rng() * PRE.length)]! + SUF[Math.floor(rng() * SUF.length)]!;
     }
-    if (usedNames.has(name)) name = `${name} ${["Minor", "Upper", "Lower", "East", "West"][id % 5]}`;
+    for (let k = 0; usedNames.has(name); k++) name = `${name.split(" ")[0]} ${["Minor", "Upper", "Lower", "East", "West", "Old", "New", "High", "Nether"][k % 9]}${k >= 9 ? " " + (k + 1) : ""}`;
     usedNames.add(name);
     return {
       id,

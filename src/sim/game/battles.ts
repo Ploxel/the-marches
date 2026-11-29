@@ -179,6 +179,7 @@ function startBattles(state: GameState): void {
 
 function endBattle(state: GameState, b: Battle): void {
   const loserSide = b.loser === -1 ? null : b.loser;
+  const notes: string[] = [];
   for (const side of [0, 1] as const) {
     for (const a of sideArmies(state, b, side)) {
       a.battle = 0;
@@ -187,16 +188,33 @@ function endBattle(state: GameState, b: Battle): void {
         const fate = commanderFate(state, a.commander, destroyed);
         if (fate) {
           a.commander = 0;
-          if (a.owner === state.playerId || b.owners.includes(state.playerId)) state.events.push({ tick: state.tick, kind: "info", text: fate, realm: a.owner });
+          notes.push(fate);
         }
-        if (destroyed) applyLosses(state, a, a.size);
-        else routArmy(state, a);
+        if (destroyed) {
+          notes.push(`An army of ${state.realms[a.owner]!.name} was wiped out.`);
+          applyLosses(state, a, a.size);
+        } else {
+          notes.push(`${state.realms[a.owner]!.name}'s army retreats.`);
+          routArmy(state, a);
+        }
       } else {
         a.state = a.path.length ? "moving" : "idle";
         a.morale = Math.min(1, a.morale + 0.1);
       }
     }
   }
+  state.reports.push({
+    battle: b.id,
+    tick: state.tick,
+    county: b.county,
+    owners: [b.owners[0], b.owners[1]],
+    winner: loserSide === null ? 0 : b.owners[1 - loserSide]!,
+    startMen: [b.startMen[0], b.startMen[1]],
+    losses: [Math.round(b.losses[0]), Math.round(b.losses[1])],
+    days: b.days,
+    notes,
+  });
+  if (state.reports.length > 30) state.reports.shift();
   if (loserSide !== null) {
     const winner = b.owners[1 - loserSide]!;
     const loser = b.owners[loserSide]!;

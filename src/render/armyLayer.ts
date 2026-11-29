@@ -34,7 +34,14 @@ export class ArmyLayer {
   /** Battle markers: crossed swords and a strength bar per battle (D-48). */
   readonly battles = new Graphics();
   private chits = new Map<number, Chit>();
-  selected = 0;
+  /** Selected armies (box or click); the first is the primary shown in the panel. */
+  selection: number[] = [];
+  get selected(): number {
+    return this.selection[0] ?? 0;
+  }
+  set selected(id: number) {
+    this.selection = id ? [id] : [];
+  }
   /** Slot of each army among those standing in the same county. */
   private slots = new Map<number, { k: number; n: number }>();
   private pxPerTile = 1;
@@ -149,7 +156,7 @@ export class ArmyLayer {
 
       const o = c.overlay;
       o.clear();
-      if (army.id === this.selected) {
+      if (this.selection.includes(army.id)) {
         o.roundRect(-CHIT_W / 2 - 4, -CHIT_H / 2 - 4, CHIT_W + 8, CHIT_H + 8, 5).stroke({ width: 2.5, color: 0xf5c84c });
       }
       if (army.state === "battle") {
@@ -168,7 +175,7 @@ export class ArmyLayer {
         this.chits.delete(id);
       }
     }
-    if (this.selected && !live.has(this.selected)) this.selected = 0;
+    if (this.selection.some((id) => !live.has(id))) this.selection = this.selection.filter((id) => live.has(id));
 
     // Battle markers above the armies.
     const bg = this.battles;
@@ -198,7 +205,8 @@ export class ArmyLayer {
 
     // Marching path of the selected army.
     this.paths.clear();
-    const sel = this.state.armies.find((a) => a.id === this.selected);
+    for (const id of this.selection) {
+    const sel = this.state.armies.find((a) => a.id === id);
     if (sel && sel.path.length) {
       const start = this.position(sel);
       this.paths.moveTo(start.x, start.y);
@@ -210,5 +218,19 @@ export class ArmyLayer {
       const last = this.seatOf(sel.path[sel.path.length - 1]!);
       this.paths.circle(last.x, last.y, 5 * inv).fill({ color: 0xf5c84c, alpha: 0.9 });
     }
+    }
+  }
+
+  /** Own armies whose chits lie inside a screen rectangle (box select). */
+  inScreenRect(owner: number, x0: number, y0: number, x1: number, y1: number, toScreen: (x: number, y: number) => { x: number; y: number }): number[] {
+    const out: number[] = [];
+    for (const a of this.state.armies) {
+      if (a.owner !== owner) continue;
+      const c = this.chits.get(a.id);
+      if (!c) continue;
+      const s = toScreen(c.x, c.y);
+      if (s.x >= Math.min(x0, x1) && s.x <= Math.max(x0, x1) && s.y >= Math.min(y0, y1) && s.y <= Math.max(y0, y1)) out.push(a.id);
+    }
+    return out;
   }
 }

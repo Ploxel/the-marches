@@ -2,6 +2,7 @@
 // the start; development, control, holding kind and buildings scale its tax
 // and levies once a realm holds it.
 import { BUILDINGS, HOLDINGS } from "./units";
+import { holdingsTick } from "./actions";
 import type { County, GameState, HoldingKind } from "./types";
 
 const CONTROL_PER_DAY = 0.2;
@@ -10,8 +11,24 @@ const LEVY_RATE = 0.22;
 const LEVY_REFILL_DAYS = 120;
 const CAPTURED_CONTROL = 30;
 
+/** Rural land (no settlement founded yet): poorer and weaker. */
+const RURAL = { label: "Rural", tax: 0.45, levy: 0.5, development: 0.6, control: 1, defence: 0.35 };
+
+export function builtHoldings(county: County) {
+  return county.holdings.filter((h) => h.daysLeft <= 0);
+}
+
+/** Effective holding stats: the principal settlement's kind, plus +20 % tax/levies per extra settlement. */
+export function holdingStats(county: County) {
+  const built = builtHoldings(county);
+  if (!built.length) return RURAL;
+  const base = HOLDINGS[built[0]!.kind];
+  const extra = 1 + 0.2 * (built.length - 1);
+  return { label: base.label, tax: base.tax * extra, levy: base.levy * extra, development: base.development, control: base.control, defence: base.defence };
+}
+
 export function createCountyData(id: number, kind: HoldingKind, development: number): County {
-  return { id, kind, development, control: 100, buildings: [], construction: null, levies: 0 };
+  return { id, kind, holdings: [], development, control: 100, buildings: [], construction: null, levies: 0 };
 }
 
 export function countiesOf(state: GameState, realmId: number): County[] {
@@ -29,7 +46,8 @@ export function countyName(state: GameState, county: number): string {
 export function popWeight(state: GameState, county: County): number {
   const realm = state.realms[state.countyOwner[county.id]!];
   const capital = realm?.capital === county.id ? 1.8 : 1;
-  const city = county.kind === "city" ? 1.25 : 1;
+  const built = builtHoldings(county).length;
+  const city = !built ? 0.7 : (county.kind === "city" ? 1.25 : 1) * (1 + 0.15 * (built - 1));
   return state.geo.counties[county.id]!.fertility * (1 + county.development / 15) * capital * city;
 }
 
@@ -51,7 +69,7 @@ export function refreshPopWeights(state: GameState): void {
 
 export function levyCap(state: GameState, county: County): number {
   const barracks = county.buildings.includes("barracks") ? 1.5 : 1;
-  return countyPopulation(state, county) * LEVY_RATE * (county.control / 100) * HOLDINGS[county.kind].levy * barracks * (1 + county.development / 200);
+  return countyPopulation(state, county) * LEVY_RATE * (county.control / 100) * holdingStats(county).levy * barracks * (1 + county.development / 200);
 }
 
 /** Population-cap contribution of the county's development and farms. */
@@ -75,12 +93,13 @@ export function countiesTick(state: GameState): void {
     if (owner && a.owner !== owner) enemyIn.add(a.county);
     if (a.owner === owner) ownIn.add(a.county);
   }
+  holdingsTick(state, enemyIn);
   const o = state.countyOwner;
   for (let i = 0; i < o.length; i++) {
     const ownerId = o[i]!;
     if (!ownerId) continue;
     const county = state.counties[i]!;
-    const holding = HOLDINGS[county.kind];
+    const holding = holdingStats(county);
     const besieged = enemyIn.has(i);
     if (!besieged) county.control = Math.min(100, county.control + CONTROL_PER_DAY * holding.control * (ownIn.has(i) ? 2 : 1));
     if (!besieged && county.control > 50) {

@@ -75,6 +75,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     geo,
     countyOwner: new Uint16Array(geo.count),
     counties: [],
+    nextHoldingId: 1,
     claims: [],
     realms: [makeRealm(0, "", 0, "minor")],
     playerId: 1,
@@ -82,6 +83,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     nextArmyId: 1,
     battles: [],
     nextBattleId: 1,
+    reports: [],
     regiments: [],
     nextRegimentId: 1,
     characters: [],
@@ -123,6 +125,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
   const grant = (realm: Realm, capital: number, extra: number) => {
     setCountyOwner(state, capital, realm.id);
     realm.capital = capital;
+    seatHolding(state, capital);
     const frontier = [...geo.counties[capital]!.neighbors];
     while (extra > 0 && frontier.length) {
       const c = frontier.splice(Math.floor(rng() * frontier.length), 1)[0]!;
@@ -143,7 +146,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
       continue;
     }
     taken.push(spot);
-    grant(realm, spot, 3);
+    grant(realm, spot, 6);
     state.counties[spot]!.kind = "castle";
     state.counties[spot]!.development += 5;
     realm.nextThinkTick = 10 + k * 2;
@@ -166,7 +169,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
       continue;
     }
     taken.push(spot);
-    grant(realm, spot, Math.floor(rng() * 3));
+    grant(realm, spot, Math.floor(rng() * 5));
     realm.troops = 400 + realm.fertility * 8;
     realm.gold = 0;
     setupCharacters(state, realm.id, 0);
@@ -175,6 +178,14 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
   fillLevies(state);
   state.changed.length = 0;
   return state;
+}
+
+/** A standing castle at a county's seat (starting capitals only — everything else is founded). */
+function seatHolding(state: GameState, county: number): void {
+  const data = state.counties[county]!;
+  if (data.holdings.length) return;
+  data.holdings.push({ id: state.nextHoldingId++, cell: state.geo.counties[county]!.seat, kind: "castle", name: state.geo.counties[county]!.name, daysLeft: 0 });
+  data.kind = "castle";
 }
 
 function fillLevies(state: GameState): void {
@@ -201,6 +212,7 @@ export function spawnPlayer(state: GameState, county: number): boolean {
   player.alive = true;
   setCountyOwner(state, county, player.id);
   player.capital = county;
+  seatHolding(state, county);
   const nb = state.geo.counties[county]!.neighbors.find((c) => state.countyOwner[c] === 0);
   if (nb !== undefined) setCountyOwner(state, nb, player.id);
   state.counties[county]!.kind = "castle";

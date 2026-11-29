@@ -215,6 +215,33 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
 }
 
 /** Hover card: the county under the cursor and its lord. */
+let reportSeen = 0;
+let reportUntil = 0;
+
+/** Battle report card for the player's latest finished battle. */
+export function renderBattleReport(state: GameState): void {
+  const card = $("battleReport");
+  const latest = [...state.reports].reverse().find((r) => r.owners.includes(state.playerId));
+  if (latest && latest.battle !== reportSeen) {
+    reportSeen = latest.battle;
+    reportUntil = performance.now() + 20000;
+    const won = latest.winner === state.playerId;
+    const row = (side: 0 | 1) => {
+      const realm = state.realms[latest.owners[side]]!;
+      const left = Math.max(0, latest.startMen[side] - latest.losses[side]);
+      return `<div class="brRow"><span><span class="swatch" style="background:${hex(realm.color)}"></span>${realm.name} (${side === 0 ? "attacker" : "defender"})</span><b>${formatCount(latest.startMen[side])} → ${formatCount(left)}</b><span>−${formatCount(latest.losses[side])}</span></div>`;
+    };
+    card.innerHTML =
+      `<div class="brTitle ${won ? "brWin" : "brLoss"}">${won ? "Victory" : "Defeat"} at ${countyName(state, latest.county)}</div>` +
+      `<div class="spSub">${latest.days} days of fighting</div>` + row(0) + row(1) +
+      latest.notes.map((n) => `<div class="spSub">${n}</div>`).join("") +
+      `<button type="button" id="brClose">Close</button>`;
+    card.classList.remove("hidden");
+    $("brClose").addEventListener("click", () => card.classList.add("hidden"));
+  }
+  if (!card.classList.contains("hidden") && performance.now() > reportUntil) card.classList.add("hidden");
+}
+
 export function renderHover(state: GameState, county: number): void {
   const card = $("hoverCard");
   if (county < 0) {
