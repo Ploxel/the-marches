@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { generateMap, isLand } from "../../src/sim/map/generateMap";
-import { createGame, spawnPlayer } from "../../src/sim/game/createGame";
+import { createGame, spawnBlocker, spawnPlayer } from "../../src/sim/game/createGame";
 import { step } from "../../src/sim/game/step";
 import { launchAttack } from "../../src/sim/game/conquest";
 
@@ -24,7 +24,7 @@ function playerStart(seed: number) {
   const state = createGame({ seed });
   let tile = -1;
   for (let i = 0; i < state.owner.length; i++) {
-    if (state.owner[i] === 0 && isLand(state.map.terrain[i]!) && state.map.terrain[i] !== 7) {
+    if (!spawnBlocker(state, i)) {
       tile = i;
       break;
     }

@@ -18,7 +18,9 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 - [x] **Phase 1: Grid Sandbox Core** - Playable grid+economy+combat+AI loop with computed ownership, Realm/Ruler split, pluggable combat resolver, isolated economy module, and the Intent→Command→Execution pipeline, all on one fixed tick (completed 2026-11-29)
 - [x] **Phase 01.1: Crownage-style look and feel (INSERTED)** - Procedural continent, texture render, wave conquest, Crownage HUD (first pass 2026-11-29)
 - [ ] **Phase 01.2: Map armies (INSERTED)** - Paradox-style army stacks: raise, march, battle, siege, occupy
-- [ ] **Phase 01.3: Diplomacy (INSERTED)** - Declared wars, pacts, alliances, peace deals
+- [ ] **Phase 01.3: Counties and CK3 armies (INSERTED)** - Counties with development/control/buildings, levies, men-at-arms, commanders
+- [ ] **Phase 01.4: CK3 battles and war (INSERTED)** - Battle phases, supply/attrition, fort sieges, merge/split
+- [ ] **Phase 01.5: Diplomacy (INSERTED)** - Casus belli, war score, peace, pacts, alliances
 - [ ] **Phase 2: Fief Construction + Vassalage** - AoE-style buildable grid layer and feudal vassalage contracts, built in parallel on Phase 1 primitives
 - [ ] **Phase 3: Recruitment & Veterancy + Heraldry** - Local troop recruitment with veteran progression, plus knighthood-gated heraldry
 - [ ] **Phase 4: Streaming Logistics Economy** - Foxhole-style physical resource transport that replaces Phase 1's single-gold economy module wholesale
@@ -100,7 +102,28 @@ Plans:
 
 **Plans:** executed inline (live browser iteration), summary in 01.2-SUMMARY.md
 
-### Phase 01.3: Diplomacy (INSERTED)
+### Phase 01.3: Counties and CK3 armies (INSERTED)
+
+**Goal:** Land is managed as counties (one per settlement) with development, control, holding type and buildings, and armies are raised CK3-style from county levies plus gold-bought men-at-arms regiments under named commanders — no longer tied to the attack slider.
+**Depends on:** Phase 01.2
+**Canonical refs:** `.planning/phases/01.3-counties-and-ck3-armies/01.3-CONTEXT.md`
+**Success Criteria** (what must be TRUE):
+
+  1. Clicking a settlement opens its county: development, control, holding type, levies, tax, buildings under construction
+  2. Raising an army draws levies from counties and chosen men-at-arms regiments, led by a commander
+  3. Men-at-arms of different types are bought with gold, cost upkeep and counter each other in battle
+  4. Conquered counties start at low control and yield little until it recovers
+  5. AI buys regiments, raises levies, and minor polities defend themselves with levies
+
+**Plans:** executed inline (live browser iteration), summary in 01.3-SUMMARY.md
+
+### Phase 01.4: CK3 battles and war (INSERTED)
+
+**Goal:** Battles resolve in phases (manoeuvre, main, pursuit) with a visible advantage breakdown; armies suffer attrition over the supply limit; sieges depend on fortification and can be assaulted; armies merge and split.
+**Depends on:** Phase 01.3
+**Plans:** TBD
+
+### Phase 01.5: Diplomacy (INSERTED)
 
 **Goal:** Wars are declared against a specific realm and end in negotiated peace; pacts and alliances shape who fights whom (Paradox-style), instead of attacking anyone at any time.
 **Requirements**: AI-02, UI-02
@@ -112,7 +135,7 @@ Plans:
   3. Wars end through peace offers (land transfer, white peace) driven by war score
   4. AI attitude (D-08) drives AI diplomatic choices
 
-**Plans:** TBD (run /gsd-plan-phase 01.3)
+**Plans:** TBD (run /gsd-plan-phase 01.5)
 
 > Provinces/buildings and vassals are Phase 2; characters and dynasties are Phase 6 — the user wants all Paradox layers, in the order armies → diplomacy → Phase 2 → onward.
 

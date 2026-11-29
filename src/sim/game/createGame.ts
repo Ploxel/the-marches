@@ -3,6 +3,9 @@
 import { createRng } from "../rng";
 import { generateMap, isLand, Terrain } from "../map/generateMap";
 import { claimBlob, claimDisc } from "./conquest";
+import { createCounty, levyCap, rebuildCountyMap } from "./counties";
+import { setupCharacters } from "./characters";
+import { REGIMENT_SIZE } from "./units";
 import type { GameState, Realm, RealmKind } from "./types";
 
 export const MAP_WIDTH = 200;
@@ -95,6 +98,13 @@ export function createGame(options: Partial<GameOptions> = {}): GameState {
     nextAttackId: 1,
     armies: [],
     nextArmyId: 1,
+    counties: {},
+    countyOf: new Int32Array(map.width * map.height).fill(-1),
+    countySignature: "",
+    regiments: [],
+    nextRegimentId: 1,
+    characters: [],
+    nextCharacterId: 1,
     commands: [],
     changed: [],
     events: [],
@@ -122,6 +132,7 @@ export function createGame(options: Partial<GameOptions> = {}): GameState {
     realm.settlements.push(spot);
     realm.nextThinkTick = 20 + k * 3;
     realm.attitude = 0;
+    foundRealmHousehold(state, realm.id, spot);
   }
 
   const minorSeeds: number[] = [...capitals];
@@ -139,10 +150,27 @@ export function createGame(options: Partial<GameOptions> = {}): GameState {
     realm.troops = 300 + realm.tiles * 6;
     realm.gold = 0;
     if (realm.tiles < 15) realm.alive = realm.tiles > 0;
+    if (realm.alive) {
+      createCounty(state, spot, "castle", { capital: true, name: realm.name });
+      setupCharacters(state, realm.id, 0);
+    }
   }
 
+  fillLevies(state);
   state.changed.length = 0;
   return state;
+}
+
+/** Capital county, ruler + knights and a starting regiment for a kingdom. */
+function foundRealmHousehold(state: GameState, realmId: number, capital: number): void {
+  createCounty(state, capital, "castle", { capital: true });
+  setupCharacters(state, realmId, 2);
+  state.regiments.push({ id: state.nextRegimentId++, owner: realmId, type: "spearmen", size: REGIMENT_SIZE, army: 0 });
+}
+
+function fillLevies(state: GameState): void {
+  rebuildCountyMap(state);
+  for (const c of Object.values(state.counties)) c.levies = levyCap(state, c);
 }
 
 /** Reason the player can't start at `tile`, or null. */
@@ -174,6 +202,8 @@ function forceSpawnPlayer(state: GameState, tile: number): boolean {
   player.alive = true;
   claimDisc(state, player.id, tile, SPAWN_RADIUS);
   player.settlements.push(tile);
+  foundRealmHousehold(state, player.id, tile);
+  fillLevies(state);
   state.phase = "play";
   state.events.push({ tick: state.tick, kind: "info", text: `${player.name} is founded.`, realm: player.id });
   return true;

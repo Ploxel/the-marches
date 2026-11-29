@@ -18,7 +18,9 @@ export class Markers {
   }
 
   redrawSettlements(): void {
-    const sig = this.state.realms.map((r) => (r?.alive ? r.settlements.join(",") : "")).join("|");
+    const sig = this.state.realms
+      .map((r) => (r?.alive ? r.settlements.map((s) => `${s}${this.state.counties[s]?.kind ?? ""}`).join(",") : ""))
+      .join("|");
     if (sig === this.signature) return;
     this.signature = sig;
     const g = this.settlements;
@@ -29,17 +31,27 @@ export class Markers {
       realm.settlements.forEach((tile, k) => {
         const x = (tile % w) + 0.5;
         const y = ((tile / w) | 0) + 0.5;
-        if (k === 0) {
+        const s = k === 0 ? 1.25 : 1; // capitals drawn larger
+        const kind = this.state.counties[tile]?.kind ?? "castle";
+        if (kind === "castle") {
           // Keep: square body with three merlons.
-          g.rect(x - 0.9, y - 0.5, 1.8, 1.3).fill(INK);
-          for (const mx of [-0.9, -0.15, 0.6]) g.rect(x + mx, y - 0.85, 0.3, 0.4).fill(INK);
-          g.rect(x - 0.6, y - 0.25, 1.2, 0.8).fill(realm.color);
-          g.rect(x - 0.15, y + 0.15, 0.3, 0.65).fill(INK);
+          g.rect(x - 0.9 * s, y - 0.5 * s, 1.8 * s, 1.3 * s).fill(INK);
+          for (const mx of [-0.9, -0.15, 0.6]) g.rect(x + mx * s, y - 0.85 * s, 0.3 * s, 0.4 * s).fill(INK);
+          g.rect(x - 0.6 * s, y - 0.25 * s, 1.2 * s, 0.8 * s).fill(realm.color);
+          g.rect(x - 0.15 * s, y + 0.15 * s, 0.3 * s, 0.65 * s).fill(INK);
+        } else if (kind === "city") {
+          // City: two gabled houses.
+          for (const ox of [-0.5, 0.45]) {
+            const hx = x + ox * s;
+            g.poly([hx - 0.5 * s, y, hx, y - 0.6 * s, hx + 0.5 * s, y]).fill(INK);
+            g.rect(hx - 0.4 * s, y, 0.8 * s, 0.65 * s).fill(INK);
+            g.rect(hx - 0.22 * s, y + 0.12 * s, 0.44 * s, 0.35 * s).fill(k === 0 ? realm.color : PARCHMENT);
+          }
         } else {
-          // Hamlet: little house.
-          g.poly([x - 0.75, y, x, y - 0.75, x + 0.75, y]).fill(INK);
-          g.rect(x - 0.55, y, 1.1, 0.7).fill(INK);
-          g.rect(x - 0.35, y + 0.12, 0.7, 0.45).fill(PARCHMENT);
+          // Temple: tall spire over a nave.
+          g.poly([x - 0.3 * s, y - 0.3 * s, x, y - 1.2 * s, x + 0.3 * s, y - 0.3 * s]).fill(INK);
+          g.rect(x - 0.75 * s, y - 0.3 * s, 1.5 * s, 1 * s).fill(INK);
+          g.circle(x, y + 0.15 * s, 0.25 * s).fill(k === 0 ? realm.color : PARCHMENT);
         }
       });
     }

@@ -1,11 +1,14 @@
-// One fixed simulation tick (100 ms). Order: player commands → bots →
-// conquest → economy → win check. Player input only ever reaches the state
+// One simulation tick = one day (D-36). Order: player commands → bots →
+// conquest → armies → counties → military → characters → economy → win check. Player input only ever reaches the state
 // through state.commands, validated here.
 import { conquestTick, launchAttack } from "./conquest";
 import { spawnPlayer } from "./createGame";
 import { botsTick } from "./bots";
-import { armiesTick, disbandArmy, orderMove, raiseArmy } from "./armies";
-import { economyTick, settleBlocker, settlementCost } from "./economy";
+import { armiesTick, assignCommander, disbandArmy, orderMove, raiseArmy } from "./armies";
+import { economyTick } from "./economy";
+import { buyRegiment, convertHolding, foundSettlement, militaryTick, startBuilding } from "./actions";
+import { countiesTick } from "./counties";
+import { charactersTick } from "./characters";
 import type { Command, GameState } from "./types";
 import { VICTORY_SHARE } from "./types";
 
@@ -23,7 +26,21 @@ function applyCommand(state: GameState, cmd: Command): void {
     }
     case "raise": {
       if (state.phase !== "play") return;
-      raiseArmy(state, player.id, cmd.tile, player.troops * Math.min(1, Math.max(0.05, cmd.ratio)));
+      raiseArmy(state, player.id, cmd.tile, { levyShare: cmd.levyShare, regiments: cmd.regiments, commander: cmd.commander });
+      return;
+    }
+    case "buyRegiment":
+      if (state.phase === "play") buyRegiment(state, player, cmd.type);
+      return;
+    case "build":
+      if (state.phase === "play") startBuilding(state, player, cmd.county, cmd.building);
+      return;
+    case "convert":
+      if (state.phase === "play") convertHolding(state, player, cmd.county, cmd.holding);
+      return;
+    case "assignCommander": {
+      const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
+      if (army) assignCommander(state, army, cmd.character);
       return;
     }
     case "move": {
@@ -37,9 +54,7 @@ function applyCommand(state: GameState, cmd: Command): void {
       return;
     }
     case "settle": {
-      if (state.phase !== "play" || settleBlocker(state, player, cmd.tile)) return;
-      player.gold -= settlementCost(player);
-      player.settlements.push(cmd.tile);
+      if (state.phase !== "play" || !foundSettlement(state, player, cmd.tile)) return;
       state.events.push({ tick: state.tick, kind: "settled", text: "A new settlement is founded.", realm: player.id });
       return;
     }
@@ -83,6 +98,9 @@ export function step(state: GameState): void {
   botsTick(state);
   conquestTick(state);
   armiesTick(state);
+  countiesTick(state);
+  militaryTick(state);
+  charactersTick(state);
   economyTick(state);
   checkEnd(state);
 }

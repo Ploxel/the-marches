@@ -70,7 +70,14 @@
       .speedBtn.on { color: #1b150e; background: var(--gold); border-color: var(--gold); }
 
       /* Bottom-center: control bar */
-      #controlBar { bottom: 12px; left: 50%; transform: translateX(-50%); padding: 10px 14px; display: flex; gap: 18px; align-items: center; }
+      #controlBar { bottom: 12px; left: 50%; transform: translateX(-50%); padding: 10px 14px; display: flex; gap: 14px; align-items: center; max-width: calc(100vw - 24px); box-sizing: border-box; }
+      @media (max-width: 1100px) {
+        #controlBar { gap: 8px; padding: 8px 10px; }
+        #controlBar .bar, #ratioSlider { width: 96px; }
+        .actionBtn { padding: 6px 8px; font-size: 12px; }
+        .actionBtn small { font-size: 10px; }
+        .statLabel { font-size: 9px; }
+      }
       .stat { display: flex; flex-direction: column; gap: 4px; }
       .statLabel { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: var(--muted); }
       .statValue { font-size: 16px; font-weight: 600; }
@@ -104,6 +111,34 @@
       .bar.small { width: 110px; height: 8px; }
       #armyMorale { background: linear-gradient(#e2b04a, #b9862c); }
       #armyHint { color: var(--muted); font-size: 11px; }
+      .armyComp { display: flex; flex-wrap: wrap; gap: 4px; }
+      .armyComp .tag, .spTags .tag { background: rgba(255,255,255,0.07); border: 1px solid var(--panel-edge); border-radius: 3px; padding: 2px 5px; font-size: 11px; color: var(--ink); }
+      #armyCmd, #raiseCmd { width: 100%; max-width: 100%; box-sizing: border-box; background: #221c15; color: var(--ink); border: 1px solid var(--panel-edge); border-radius: 4px; padding: 4px; font-size: 12px; }
+      #maaBtn { background: #6b5a3e; color: #fff3e6; }
+
+      /* Right: side panel (county / raise / men-at-arms) */
+      #sidePanel { right: 12px; top: 64px; width: 300px; max-height: calc(100vh - 290px); overflow-y: auto; overflow-x: hidden; box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
+      .spHead { display: flex; gap: 10px; align-items: center; }
+      .spTitle { font-size: 17px; }
+      .spSub { color: var(--muted); font-size: 11px; }
+      .spClose { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer; }
+      .spRow { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); }
+      .spRow b { color: var(--ink); white-space: nowrap; }
+      .spRow .bar { flex: 1; }
+      .spSection { margin-top: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; }
+      .spTags { display: flex; flex-wrap: wrap; gap: 4px; }
+      .spGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+      .spBtn { background: rgba(255,255,255,0.06); border: 1px solid var(--panel-edge); color: var(--ink); border-radius: 4px; padding: 5px 6px; cursor: pointer; font-size: 12px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+      .spBtn small { color: var(--gold); font-size: 10px; }
+      .spBtn:hover:not(:disabled) { border-color: var(--gold); }
+      .spBtn:disabled { opacity: 0.4; cursor: default; }
+      .spBtn.wide { width: 100%; margin-top: 6px; }
+      .spBtn.primary { background: #c8553d; color: #fff3e6; font-family: var(--serif); font-size: 14px; padding: 8px; }
+      .spCheck { display: flex; gap: 6px; align-items: center; }
+      #raiseLevy { width: 100%; accent-color: var(--gold); }
+      .spTable { width: 100%; border-collapse: collapse; }
+      .spTable th { text-align: left; font-size: 10px; color: var(--muted); font-weight: 600; padding: 2px; }
+      .spTable td { padding: 3px 2px; border-top: 1px solid rgba(255,255,255,0.05); }
       #disbandBtn { background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 5px; cursor: pointer; font-size: 12px; }
 
       /* Above the bar: live attacks */
@@ -177,10 +212,11 @@
         <div class="bar"><div id="popFill" class="barFill"></div><div id="popText" class="barText"></div></div>
       </div>
       <div class="stat">
-        <span class="statLabel">ATTACK — <span id="ratioText">25%</span> · <span id="attackTroops">0</span> troops</span>
+        <span class="statLabel" title="Share of population sent to claim open land (click open land)">COLONISE — <span id="ratioText">25%</span> · <span id="attackTroops">0</span> settlers</span>
         <input id="ratioSlider" type="range" min="5" max="100" step="5" value="25" />
       </div>
       <button id="raiseBtn" class="actionBtn" type="button">Raise army<small id="raiseInfo">0/1</small></button>
+      <button id="maaBtn" class="actionBtn" type="button">Men-at-arms<small id="maaInfo">0/2</small></button>
       <button id="settleBtn" class="actionBtn" type="button">Found settlement<small id="settleCost">750</small></button>
     </div>
 
@@ -193,11 +229,17 @@
         </div>
       </div>
       <div class="armyRow"><span>Men</span><b id="armyMen">0</b></div>
+      <div id="armyComp" class="armyComp"></div>
+      <div class="armyRow"><span>Commander</span></div>
+      <select id="armyCmd"></select>
+      <div class="armyRow"><span>Advantage here</span><b id="armyAdv">0</b></div>
       <div class="armyRow"><span>Upkeep</span><b id="armyUpkeep">0</b></div>
       <div class="armyRow"><span>Morale</span><div class="bar small"><div id="armyMorale" class="barFill"></div></div></div>
       <div id="armyHint">Right-click to march · X disband on own land</div>
       <button id="disbandBtn" type="button">Disband</button>
     </div>
+
+    <div id="sidePanel" class="panel hidden"></div>
 
     <div id="feed" class="panel"></div>
     <div id="spawnToast" class="panel serif">Choose your starting location<small>Click open land. Scroll to zoom, drag to pan.</small></div>

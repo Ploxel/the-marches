@@ -25,6 +25,43 @@ describe("calendar", () => {
   });
 });
 
+describe("counties", () => {
+  test("every owned tile belongs to a county of its owner", () => {
+    const state = started(5);
+    for (let t = 0; t < 400; t++) step(state);
+    for (let i = 0; i < state.owner.length; i++) {
+      const o = state.owner[i]!;
+      if (!o || !state.realms[o]!.settlements.length) continue;
+      const c = state.countyOf[i]!;
+      expect(c).toBeGreaterThanOrEqual(0);
+      expect(state.realms[o]!.settlements).toContain(c);
+    }
+  });
+
+  test("a conquered county starts at low control and recovers", async () => {
+    const { onCountyCaptured } = await import("../../src/sim/game/counties");
+    const state = started(5);
+    const p = state.realms[state.playerId]!;
+    const county = state.counties[p.settlements[0]!]!;
+    onCountyCaptured(county);
+    expect(county.control).toBe(30);
+    for (let t = 0; t < 100; t++) step(state);
+    expect(county.control).toBeGreaterThan(40);
+  });
+
+  test("buildings take gold and time", async () => {
+    const { startBuilding } = await import("../../src/sim/game/actions");
+    const state = started(5);
+    const p = state.realms[state.playerId]!;
+    p.gold = 1000;
+    const tile = p.settlements[0]!;
+    expect(startBuilding(state, p, tile, "market")).toBe(true);
+    expect(p.gold).toBeLessThan(1000);
+    for (let t = 0; t < 200; t++) step(state);
+    expect(state.counties[tile]!.buildings).toContain("market");
+  });
+});
+
 describe("economy", () => {
   test("fertility is tracked exactly as land changes hands", () => {
     const state = started(5);
@@ -38,7 +75,8 @@ describe("economy", () => {
     const state = started(5);
     const p = state.realms[state.playerId]!;
     p.troops = 5000;
-    const army = raiseArmy(state, p.id, p.settlements[0]!, 3000)!;
+    state.counties[p.settlements[0]!]!.levies = 3000;
+    const army = raiseArmy(state, p.id, p.settlements[0]!, { levyShare: 1, regiments: [], commander: 0 })!;
     const home = armyUpkeep(state, army);
     // Teleport the army far away onto foreign land.
     const far = state.owner.findIndex((o, i) => o !== p.id && o !== 0 && Math.abs((i % 200) - (army.tile % 200)) > 40);

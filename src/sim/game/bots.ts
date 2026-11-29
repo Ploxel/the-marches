@@ -4,29 +4,76 @@
 // grudge target or the weakest neighbour. Minor polities never attack.
 import { borderingOwners, defenderDensity, launchAttack } from "./conquest";
 import { UPKEEP_PER_MAN, maxTroops, settleBlocker, settlementCost } from "./economy";
-import { armiesOf, maxArmies, orderMove, raiseArmy } from "./armies";
-import type { Army, GameState, Realm } from "./types";
+import { armiesOf, availableLevies, disbandArmy, maxArmies, orderMove, raiseArmy } from "./armies";
+import { buildBlocker, buyBlocker, buyRegiment, foundSettlement, regimentsOfRealm, startBuilding } from "./actions";
+import { countiesOf, levyCap } from "./counties";
+import { bestFreeCommander } from "./characters";
+import { BUILDINGS, UNITS } from "./units";
+import type { Army, BuildingId, GameState, Realm, RegimentType } from "./types";
 
 export const BOT_THINK_INTERVAL = 6; // ticks (0.6 s)
 const SAVE_SHARE_EXPAND = 0.18;
 const EXPAND_RATIO = 0.3;
-const RAISE_SHARE = 0.35;
-const RAISE_RATIO = 0.4;
-const STANDING_SHARE = 0.5; // peacetime: keep one army once this full
-const MAX_UPKEEP_SHARE = 0.85; // of income, for voluntary raises
-const EMERGENCY_RATIO = 0.6;
+const WAR_LEVY_READY = 0.5; // raise for war once levy pools are this full
+const WAR_LEVY_SHARE = 0.8;
+const STANDING_LEVY_SHARE = 0.3;
+const EMERGENCY_LEVY_SHARE = 1;
+const MAX_UPKEEP_SHARE = 0.85; // of income, for voluntary spending
 const THREAT_RANGE = 10;
 
-function trySettle(state: GameState, realm: Realm): void {
-  if (realm.gold < settlementCost(realm)) return;
+function trySettle(state: GameState, realm: Realm): boolean {
+  if (realm.gold < settlementCost(realm)) return false;
   const own: number[] = [];
   for (let i = 0; i < state.owner.length; i++) if (state.owner[i] === realm.id) own.push(i);
   for (let k = 0; k < 60 && own.length; k++) {
     const tile = own[Math.floor(state.rng() * own.length)]!;
-    if (!settleBlocker(state, realm, tile)) {
-      realm.gold -= settlementCost(realm);
-      realm.settlements.push(tile);
-      return;
+    if (!settleBlocker(state, realm, tile)) return foundSettlement(state, realm, tile);
+  }
+  return false;
+}
+
+const AI_BUY_ORDER: RegimentType[] = ["spearmen", "archers", "heavyInfantry", "lightCavalry", "heavyCavalry", "spearmen", "archers"];
+const AI_BUILD_ORDER: BuildingId[] = ["market", "barracks", "farms", "walls", "stables"];
+
+/** D-47: spend gold — new counties first, then men-at-arms, then buildings. */
+function invest(state: GameState, realm: Realm): void {
+  const reserve = 150;
+  if (trySettle(state, realm)) return;
+  const owned = regimentsOfRealm(state, realm.id).length;
+  const next = AI_BUY_ORDER[owned % AI_BUY_ORDER.length]!;
+  const affordableUpkeep = realm.upkeep + UNITS[next].upkeep <= realm.income * MAX_UPKEEP_SHARE;
+  if (affordableUpkeep && realm.gold > UNITS[next].cost + reserve && !buyBlocker(state, realm, next)) {
+    buyRegiment(state, realm, next);
+    return;
+  }
+  for (const county of countiesOf(state, realm.id)) {
+    for (const b of AI_BUILD_ORDER) {
+      if (realm.gold > BUILDINGS[b].cost + reserve && !buildBlocker(state, realm, county.tile, b)) {
+        startBuilding(state, realm, county.tile, b);
+        return;
+      }
+    }
+  }
+}
+
+function homeRegimentIds(state: GameState, realmId: number): number[] {
+  return state.regiments.filter((r) => r.owner === realmId && !r.army).map((r) => r.id);
+}
+
+/** Minor polities: call up every levy when invaded, chase the invader, stand down after. */
+function minorDefend(state: GameState, realm: Realm): void {
+  const invader = state.armies.find((e) => e.owner !== realm.id && e.state !== "routed" && state.owner[e.tile] === realm.id);
+  const mine = armiesOf(state, realm.id);
+  if (invader && !mine.length && realm.settlements[0] !== undefined) {
+    raiseArmy(state, realm.id, realm.settlements[0], { levyShare: 1, regiments: [], commander: bestFreeCommander(state, realm.id), emergency: true });
+    return;
+  }
+  for (const army of mine) {
+    if (army.state === "routed" || army.state === "battle" || army.state === "gathering") continue;
+    if (invader) {
+      if (army.state === "idle") orderMove(state, army, invader.tile);
+    } else if (army.state === "idle") {
+      if (!disbandArmy(state, army) && realm.settlements[0] !== undefined) orderMove(state, army, realm.settlements[0]);
     }
   }
 }
@@ -101,31 +148,38 @@ function nearestSettlementTo(state: GameState, realm: Realm, tile: number): numb
   return [...realm.settlements].sort((a, b) => dist(state, a, tile) - dist(state, b, tile))[0];
 }
 
-/** D-35: raise readily when affordable; levy in an emergency regardless. */
-function mobilise(state: GameState, realm: Realm, target: number, cap: number): void {
+/** D-35, D-47: CK3-style call-ups from county levies plus home regiments. */
+function mobilise(state: GameState, realm: Realm, target: number): void {
   if (!realm.settlements.length) return;
   const count = armiesOf(state, realm.id).length;
+  const levies = availableLevies(state, realm.id);
+  const levyCapTotal = countiesOf(state, realm.id).reduce((s, c) => s + levyCap(state, c), 0);
+  const regiments = homeRegimentIds(state, realm.id);
+  const commander = bestFreeCommander(state, realm.id);
 
-  // Emergency levy: an enemy army stands on our land.
+  // Emergency: an enemy army stands on our land — call up everything.
   const invader = state.armies.find(
     (e) => e.owner !== realm.id && e.state !== "routed" && state.owner[e.tile] === realm.id,
   );
-  if (invader && count < maxArmies(realm) + 1 && realm.troops > 200) {
+  if (invader && count < maxArmies(realm) + 1 && levies + regiments.length * 100 > 150) {
     const at = nearestSettlementTo(state, realm, invader.tile)!;
-    raiseArmy(state, realm.id, at, realm.troops * EMERGENCY_RATIO, true);
+    raiseArmy(state, realm.id, at, { levyShare: EMERGENCY_LEVY_SHARE, regiments, commander, emergency: true });
     return;
   }
 
   if (count >= maxArmies(realm)) return;
-  const men = realm.troops * (target ? RAISE_RATIO : 0.3);
-  const affordable = realm.upkeep + men * UPKEEP_PER_MAN <= Math.max(realm.income, 1) * MAX_UPKEEP_SHARE || realm.gold > 300;
-  if (!affordable) return;
-  const wantsWar = target && realm.troops > cap * RAISE_SHARE;
-  // A standing army from the first year on, even while colonising.
-  const wantsStanding = count === 0 && (realm.troops > cap * STANDING_SHARE || (state.tick > 120 && realm.troops > cap * 0.25));
+  const affordable = (share: number) =>
+    realm.upkeep + levies * share * UPKEEP_PER_MAN <= Math.max(realm.income, 1) * MAX_UPKEEP_SHARE || realm.gold > 300;
+  const wantsWar = target && levies > levyCapTotal * WAR_LEVY_READY && affordable(WAR_LEVY_SHARE);
+  // A standing army from the first months on, even while colonising.
+  const wantsStanding = count === 0 && state.tick > 120 && (regiments.length > 0 || levies > 300) && affordable(STANDING_LEVY_SHARE);
   if (!wantsWar && !wantsStanding) return;
   const goal = target ? (state.realms[target]!.settlements[0] ?? realm.settlements[0]!) : realm.settlements[0]!;
-  raiseArmy(state, realm.id, nearestSettlementTo(state, realm, goal)!, men);
+  raiseArmy(state, realm.id, nearestSettlementTo(state, realm, goal)!, {
+    levyShare: wantsWar ? WAR_LEVY_SHARE : STANDING_LEVY_SHARE,
+    regiments,
+    commander,
+  });
 }
 
 export function botThink(state: GameState, realm: Realm): void {
@@ -136,13 +190,13 @@ export function botThink(state: GameState, realm: Realm): void {
   }
   realm.attitude = Math.min(60, realm.attitude + 1);
 
-  trySettle(state, realm);
+  invest(state, realm);
 
-  const cap = maxTroops(realm);
+  const cap = maxTroops(realm, state);
   const borders = borderingOwners(state, realm.id);
   const target = pickWarTarget(state, realm, borders);
 
-  mobilise(state, realm, target, cap);
+  mobilise(state, realm, target);
 
   commandArmies(state, realm, target);
 
@@ -155,9 +209,10 @@ export function botThink(state: GameState, realm: Realm): void {
 
 export function botsTick(state: GameState): void {
   for (const realm of state.realms) {
-    if (!realm || !realm.alive || realm.kind !== "kingdom") continue;
+    if (!realm || !realm.alive || realm.id === state.playerId || realm.id === 0) continue;
     if (state.tick < realm.nextThinkTick) continue;
     realm.nextThinkTick = state.tick + BOT_THINK_INTERVAL;
-    botThink(state, realm);
+    if (realm.kind === "kingdom") botThink(state, realm);
+    else if (realm.kind === "minor") minorDefend(state, realm);
   }
 }

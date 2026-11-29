@@ -17,6 +17,7 @@ import { Markers } from "./render/markers";
 import { Camera } from "./render/camera";
 import { ArmyLayer } from "./render/armyLayer";
 import { armiesOf, maxArmies } from "./sim/game/armies";
+import { closePanel, initPanels, openCounty, openMenAtArms, openRaise, renderPanels } from "./ui/panels";
 import { initHud, renderHover, renderHud, resetHud, setRatioDisplay, setSpeedDisplay, showToast } from "./ui/hud";
 
 const DRAG_THRESHOLD_PX = 6;
@@ -75,6 +76,13 @@ async function bootstrap(): Promise<void> {
   session = newSession(Math.floor(Math.random() * 1e6));
   if (import.meta.env.DEV) (window as unknown as { marches: () => Session }).marches = () => session;
 
+  let pendingSelectRaise = false;
+  let lastHoverTile = -1;
+  initPanels((cmd) => {
+    session.state.commands.push(cmd);
+    if (cmd.kind === "raise") pendingSelectRaise = true;
+  });
+
   initHud({
     onSpeed: (s) => (speed = s),
     onRatio: (r) => (ratio = r),
@@ -83,6 +91,8 @@ async function bootstrap(): Promise<void> {
       if (settleMode) showToast("Click your own land to found a settlement. Esc to cancel.");
     },
     onRaise: () => raiseArmyNear(-1),
+    onMenAtArms: () => openMenAtArms(),
+    onAssignCommander: (army, character) => session.state.commands.push({ kind: "assignCommander", army, character }),
     onDisband: () => {
       const sel = session.armies.selected;
       if (sel) session.state.commands.push({ kind: "disband", army: sel });
@@ -104,7 +114,10 @@ async function bootstrap(): Promise<void> {
   let lastSpeed = 2;
   window.addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement) return;
-    if (e.key === "Escape") settleMode = false;
+    if (e.key === "Escape") {
+      settleMode = false;
+      closePanel();
+    }
     if (e.key === " ") {
       e.preventDefault();
       if (speed > 0) lastSpeed = speed;
@@ -246,6 +259,7 @@ async function bootstrap(): Promise<void> {
     )[0];
   }
 
+  /** Open the raise dialog rallying at the settlement nearest `tile` (D-46). */
   function raiseArmyNear(tile: number): void {
     const s = session.state;
     const p = s.realms[s.playerId]!;
@@ -255,16 +269,21 @@ async function bootstrap(): Promise<void> {
       return;
     }
     const at = playerSettlementNear(tile);
-    if (at === undefined) return;
-    if (p.troops * ratio < 24) {
-      showToast("Not enough men — raise the attack % or wait for your population to grow.");
-      return;
-    }
-    s.commands.push({ kind: "raise", tile: at, ratio });
-    pendingSelectRaise = true;
+    if (at !== undefined) openRaise(at);
   }
-  let pendingSelectRaise = false;
-  let lastHoverTile = -1;
+
+  /** A settlement on or right next to `tile`, of any realm. */
+  function settlementAt(tile: number): number {
+    const s = session.state;
+    const w = s.map.width;
+    for (const dy of [0, -1, 1]) {
+      for (const dx of [0, -1, 1]) {
+        const t = tile + dy * w + dx;
+        if (s.counties[t]) return t;
+      }
+    }
+    return -1;
+  }
 
   function attackOwner(tile: number, focus: number): void {
     const s = session.state;
@@ -324,11 +343,19 @@ async function bootstrap(): Promise<void> {
       settleMode = false;
       return;
     }
+    const county = settlementAt(tile);
+    if (county >= 0) {
+      openCounty(county);
+      return;
+    }
     if (!isLand(s.map.terrain[tile]!)) {
       showToast("Fleets aren't in this build — attack across land.");
       return;
     }
-    if (s.owner[tile] === s.playerId) return;
+    if (s.owner[tile] === s.playerId) {
+      closePanel();
+      return;
+    }
     attackOwner(tile, -1);
   }
 
@@ -369,6 +396,7 @@ async function bootstrap(): Promise<void> {
     if (hudAcc > 150) {
       hudAcc = 0;
       renderHud(state, ratio, settleMode, session.armies.selected);
+      renderPanels(state);
     }
     canvas.style.cursor = settleMode ? "copy" : state.phase === "spawn" ? "crosshair" : "default";
   });

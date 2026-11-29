@@ -5,7 +5,11 @@ import { armyUpkeep, atWar, maxTroops, settlementCost, troopGrowth } from "../si
 import type { GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, formatDate } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
-import { armiesOf, maxArmies } from "../sim/game/armies";
+import { advantage, armiesOf, availableLevies, maxArmies } from "../sim/game/armies";
+import { regimentCap, regimentsOfRealm } from "../sim/game/actions";
+import { regimentsOf } from "../sim/game/armyUnits";
+import { charactersOf } from "../sim/game/characters";
+import { TRAITS, UNITS } from "../sim/game/units";
 
 export interface HudHandlers {
   onSpeed(speed: number): void;
@@ -13,10 +17,13 @@ export interface HudHandlers {
   onSettleToggle(): void;
   onRaise(): void;
   onDisband(): void;
+  onMenAtArms(): void;
+  onAssignCommander(army: number, character: number): void;
   onRestart(): void;
 }
 
 const STATE_TEXT: Record<string, string> = {
+  gathering: "Gathering levies…",
   idle: "Holding position",
   moving: "On the march",
   battle: "In battle!",
@@ -44,6 +51,11 @@ export function initHud(h: HudHandlers): void {
   $("settleBtn").addEventListener("click", () => h.onSettleToggle());
   $("raiseBtn").addEventListener("click", () => h.onRaise());
   $("disbandBtn").addEventListener("click", () => h.onDisband());
+  $("maaBtn").addEventListener("click", () => h.onMenAtArms());
+  $<HTMLSelectElement>("armyCmd").addEventListener("change", (e) => {
+    const sel = e.target as HTMLSelectElement;
+    h.onAssignCommander(Number(sel.dataset.army), Number(sel.value));
+  });
   $("restartBtn").addEventListener("click", () => h.onRestart());
   $("lbToggle").addEventListener("click", () => {
     lbOpen = !lbOpen;
@@ -134,8 +146,9 @@ export function renderHud(state: GameState, ratio: number, settleMode: boolean, 
   btn.classList.toggle("active", settleMode);
   const fielded = armiesOf(state, player.id).length;
   const cap2 = maxArmies(player);
-  $("raiseInfo").textContent = `${fielded}/${cap2} armies`;
-  $("raiseBtn").title = `Raise ${formatCount(Math.floor(player.troops * ratio))} men at your nearest settlement (R)`;
+  $("raiseInfo").textContent = `${fielded}/${cap2} · ${formatCount(availableLevies(state, player.id))} levies`;
+  $("raiseBtn").title = "Call up levies and men-at-arms (R raises at the settlement nearest the cursor)";
+  $("maaInfo").textContent = `${regimentsOfRealm(state, player.id).length}/${regimentCap(state, player)} regiments`;
   $<HTMLButtonElement>("raiseBtn").disabled = state.phase !== "play" || fielded >= cap2;
 
   // Selected army
@@ -147,6 +160,23 @@ export function renderHud(state: GameState, ratio: number, settleMode: boolean, 
     $("armyName").textContent = `Army of ${owner.name}`;
     $("armyState").textContent = STATE_TEXT[army.state] ?? army.state;
     $("armyMen").textContent = formatCount(army.size);
+    const counts = new Map<string, number>();
+    for (const r of regimentsOf(state, army)) counts.set(UNITS[r.type].label, (counts.get(UNITS[r.type].label) ?? 0) + r.size);
+    $("armyComp").innerHTML =
+      (army.levies >= 1 ? `<span class="tag">Levies ${formatCount(army.levies)}</span>` : "") +
+      [...counts].map(([k, v]) => `<span class="tag">${k} ${Math.round(v)}</span>`).join("");
+    const cmdSel = $<HTMLSelectElement>("armyCmd");
+    const options = charactersOf(state, army.owner).filter((c) => !c.army || c.army === army.id);
+    const sig = `${army.id}:${army.commander}:${options.map((c) => c.id).join(",")}`;
+    if (cmdSel.dataset.sig !== sig) {
+      cmdSel.dataset.sig = sig;
+      cmdSel.dataset.army = String(army.id);
+      cmdSel.innerHTML = `<option value="0">None</option>` +
+        options.map((c) => `<option value="${c.id}" ${c.id === army.commander ? "selected" : ""} title="${TRAITS[c.trait]}">${c.name} — Martial ${c.martial}, ${c.trait}</option>`).join("");
+    }
+    cmdSel.disabled = army.owner !== state.playerId;
+    $("armyAdv").textContent = `+${advantage(state, army)}`;
+    $("armyAdv").title = "Commander martial + terrain + traits. Each point of advantage over the enemy is +3 % damage.";
     $("armyUpkeep").textContent = `${armyUpkeep(state, army).toFixed(1)} gold/mo`;
     $("armyMorale").style.width = `${Math.round(army.morale * 100)}%`;
   }
