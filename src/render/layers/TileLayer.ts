@@ -16,6 +16,7 @@ import { NEUTRAL_COLOR } from "../../data/realmColors";
 const OVERLAY_COLOR = 0x15161a;
 const OVERLAY_ALPHA = 0.35;
 const OVERLAY_OFFSET_PX = 2;
+const TILE_GAP_PX = 1;
 const OVERLAY_SIZE_BY_TERRAIN: Record<TerrainType, number> = {
   plains: 0,
   forest: 8,
@@ -40,9 +41,12 @@ export function buildTileLayer(tiles: Tile[], tileSizePx: number): TileLayer {
   for (const tile of tiles) {
     const key = coordKey(tile.coord);
 
+    // 1px short of the tile size so the dark background shows through as
+    // grid lines — otherwise same-owner tiles merge into one flat block and
+    // individual tiles are impossible to pick out.
     const sprite = new Sprite(Texture.WHITE);
-    sprite.width = tileSizePx;
-    sprite.height = tileSizePx;
+    sprite.width = tileSizePx - TILE_GAP_PX;
+    sprite.height = tileSizePx - TILE_GAP_PX;
     sprite.position.set(tile.coord.x * tileSizePx, tile.coord.y * tileSizePx);
     sprite.eventMode = "static"; // required for 01-08's hit-testing, not the deprecated interactive=true
     sprite.tint = NEUTRAL_COLOR;

@@ -27,13 +27,17 @@
 
       /* HUD bar: subdued chrome overlaid on the canvas, per 01-UI-SPEC.md's
          "canvas is the dominant focal point" visual hierarchy note. */
+      /* One compact row across the top. main.ts measures its bottom edge and
+         lays the map out BELOW it, so the HUD never covers any tile. */
       #hud {
         position: fixed;
         top: 16px; /* md — spacing between HUD bar and canvas edge */
         left: 16px;
         right: 16px;
         display: flex;
-        flex-direction: column;
+        flex-direction: row;
+        align-items: flex-start;
+        flex-wrap: wrap;
         gap: 8px; /* sm */
         pointer-events: none; /* clicks pass through to the canvas beneath */
         z-index: 10;
@@ -83,29 +87,40 @@
       }
 
       #attitudePanel {
-        padding: 16px; /* md */
+        padding: 8px 16px; /* sm md */
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 4px; /* xs */
+      }
+
+      #attitudePanel:empty {
+        display: none;
       }
 
       .attitude-row {
-        font-size: 16px;
+        font-size: 13px;
         font-weight: 400;
-        line-height: 1.5;
+        line-height: 1.4;
         color: #f2f2f3;
       }
 
+      /* Transient toast at the bottom, outside the HUD row, so showing it
+         never shifts the map layout. */
       #errorBanner {
+        position: fixed;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 10;
         background: #1e2028;
         border: 1px solid #ff3b30; /* Destructive */
         color: #f2f2f3;
         font-size: 13px;
         font-weight: 600;
         line-height: 1.4;
-        padding: 8px;
+        padding: 8px 16px;
         border-radius: 4px;
-        pointer-events: auto;
+        pointer-events: none;
       }
 
       #errorBanner.hidden {
@@ -179,13 +194,22 @@
           <span id="populationValue" class="hud-value">0</span>
         </div>
         <div class="hud-item">
+          <span class="hud-label">ARMY</span>
+          <span id="armyValue" class="hud-value">0</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">TERRITORY</span>
+          <span id="territoryValue" class="hud-value">0%</span>
+        </div>
+        <div class="hud-item">
           <span class="hud-label">COMMIT %</span>
           <input id="commitSlider" type="range" min="0" max="100" value="50" />
         </div>
       </div>
       <div id="attitudePanel"></div>
-      <div id="errorBanner" class="hidden"></div>
     </div>
+
+    <div id="errorBanner" class="hidden"></div>
 
     <div id="outcomeModal" class="hidden">
       <div id="outcomeContent">

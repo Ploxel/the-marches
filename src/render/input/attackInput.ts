@@ -42,6 +42,9 @@ const GAP_LEN_PX = 4;
 // Locked microcopy, 01-UI-SPEC.md Copywriting Contract "Error state" row.
 const INVALID_ATTACK_MESSAGE =
   "Can't reach that tile — attack only tiles bordering your territory.";
+const OWN_TILE_MESSAGE = "That tile is already yours — attack a tile bordering your territory.";
+const NO_TROOPS_MESSAGE =
+  "No troops to send — raise the commit % or wait for your levy to muster.";
 
 function parseCoordKey(key: string): TileCoord {
   const [x, y] = key.split(",").map(Number);
@@ -143,14 +146,21 @@ export function wireAttackInput(
     }, durationMs);
   }
 
-  function showInvalid(targetCoord: TileCoord): void {
+  function showInvalid(targetCoord: TileCoord, message = INVALID_ATTACK_MESSAGE): void {
     flashOutline([targetCoord], DESTRUCTIVE_COLOR, INVALID_FLASH_MS);
-    hud.showAttackError(INVALID_ATTACK_MESSAGE);
+    hud.showAttackError(message);
   }
 
   function clearDrag(): void {
     dragFrom = null;
     dragLine.visible = false;
+  }
+
+  // Mirrors combatSystem's own rounding of committed troops, so an attack
+  // that would send nobody is flagged here instead of silently doing nothing.
+  function hasTroopsToCommit(commitPct: number): boolean {
+    const army = playerRealmId !== undefined ? state.realms.get(playerRealmId)?.army ?? 0 : 0;
+    return Math.round(army * (commitPct / 100)) >= 1;
   }
 
   for (const [key, sprite] of tileLayer.sprites) {
@@ -160,7 +170,7 @@ export function wireAttackInput(
     sprite.on("pointertap", () => {
       if (isMatchOver()) return;
       if (isOwnTile(state, playerRealmId, coord)) {
-        showInvalid(coord);
+        showInvalid(coord, OWN_TILE_MESSAGE);
         return;
       }
       const border = sharedBorderTiles(state.tiles, playerRealmId, coord);
@@ -169,6 +179,11 @@ export function wireAttackInput(
         return;
       }
       const commitPct = hud.getCommitSliderValue();
+      if (!hasTroopsToCommit(commitPct)) {
+        flashOutline([coord], DESTRUCTIVE_COLOR, INVALID_FLASH_MS);
+        hud.showAttackError(NO_TROOPS_MESSAGE);
+        return;
+      }
       intentQueue.push({
         kind: "BroadAttack",
         realmId: playerRealmId,
@@ -192,6 +207,9 @@ export function wireAttackInput(
       const origin = dragFrom;
       clearDrag();
       if (isMatchOver()) return;
+      // Released on the tile it started from: that's a tap, handled by
+      // pointertap, not a drag.
+      if (origin.x === coord.x && origin.y === coord.y) return;
 
       if (!isAdjacent(origin, coord)) {
         showInvalid(coord);
@@ -199,11 +217,16 @@ export function wireAttackInput(
       }
 
       if (isOwnTile(state, playerRealmId, coord)) {
-        showInvalid(coord);
+        showInvalid(coord, OWN_TILE_MESSAGE);
         return;
       }
 
       const commitPct = hud.getCommitSliderValue();
+      if (!hasTroopsToCommit(commitPct)) {
+        flashOutline([coord], DESTRUCTIVE_COLOR, INVALID_FLASH_MS);
+        hud.showAttackError(NO_TROOPS_MESSAGE);
+        return;
+      }
       intentQueue.push({
         kind: "DirectedOffensive",
         realmId: playerRealmId,

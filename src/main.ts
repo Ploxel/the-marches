@@ -2,7 +2,7 @@
 // the first time): a freshly generated 24x24 square grid (D-01/D-02 — never
 // derived from the Eryndor/Azgaar map), 4 realms (1 player + 3 AI), 6 city
 // tiles, seeded terrain, wired to the PixiJS render layer + sim tick loop.
-import { Application } from "pixi.js";
+import { Application, Container } from "pixi.js";
 import { Registry } from "./sim/state/EntityId";
 import type { EntityId } from "./sim/state/EntityId";
 import { createRealmWithRuler } from "./sim/state/components/Realm";
@@ -34,6 +34,9 @@ const CAPITALS: [TileCoord, TileCoord, TileCoord, TileCoord] = [
   { x: 2, y: 21 }, // AI realm 2 — REALM_COLORS[2]
   { x: 21, y: 21 }, // AI realm 3 — REALM_COLORS[3]
 ];
+
+const WORLD_MARGIN_PX = 16;
+const MAX_WORLD_SCALE = 2;
 const NEUTRAL_CITIES: TileCoord[] = [
   { x: 8, y: 8 },
   { x: 15, y: 15 },
@@ -149,6 +152,24 @@ function buildGameState(): GameState {
   return state;
 }
 
+// Fits the map into the space below the HUD row and centers it horizontally.
+// The HUD is an overlay (pointer-events pass through), so without this the
+// top rows of the map — including the player's capital — sit behind it.
+function layoutWorld(world: Container, worldWidthPx: number, worldHeightPx: number): void {
+  const hud = document.getElementById("hud");
+  const hudBottom = hud ? hud.getBoundingClientRect().bottom : 0;
+  const top = hudBottom + WORLD_MARGIN_PX;
+  const availableWidth = Math.max(1, window.innerWidth - WORLD_MARGIN_PX * 2);
+  const availableHeight = Math.max(1, window.innerHeight - top - WORLD_MARGIN_PX);
+  const scale = Math.min(
+    availableWidth / worldWidthPx,
+    availableHeight / worldHeightPx,
+    MAX_WORLD_SCALE,
+  );
+  world.scale.set(scale);
+  world.position.set((window.innerWidth - worldWidthPx * scale) / 2, top);
+}
+
 async function bootstrap(): Promise<void> {
   const app = new Application();
   await app.init({ background: BACKGROUND_COLOR, resizeTo: window });
@@ -162,8 +183,14 @@ async function bootstrap(): Promise<void> {
   syncTileColors(tileLayer, state);
   syncTokens(tokenLayer, state);
 
-  app.stage.addChild(tileLayer.container);
-  app.stage.addChild(tokenLayer.container);
+  // Both layers live in one world container so the whole map can be scaled
+  // and positioned below the HUD as a unit. Hit-testing and the drag line
+  // already work in local coordinates (sprite events, container.toLocal), so
+  // nothing downstream needs to know about this transform.
+  const world = new Container();
+  world.addChild(tileLayer.container);
+  world.addChild(tokenLayer.container);
+  app.stage.addChild(world);
 
   // Replace the "Loading..." placeholder with the mounted canvas now that
   // the first snapshot (initial ownership sweep above) is live.
@@ -174,6 +201,13 @@ async function bootstrap(): Promise<void> {
   }
 
   initHud();
+  // Populate the attitude rows before measuring, so the HUD has its final
+  // height when the world is laid out under it.
+  renderHud(state);
+  const layout = () => layoutWorld(world, GRID_WIDTH * TILE_SIZE_PX, GRID_HEIGHT * TILE_SIZE_PX);
+  layout();
+  window.addEventListener("resize", layout);
+
   wireAttackInput(tileLayer, state, intentQueue, TILE_SIZE_PX, {
     getCommitSliderValue,
     showAttackError,

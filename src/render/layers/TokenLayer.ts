@@ -13,6 +13,8 @@ import { toPixel } from "../../grid/squareGrid";
 const TOKEN_FLOOR_PX = 16;
 const TOKEN_CAP_PX = 48;
 const TWEEN_DURATION_MS = 300;
+const TOKEN_OUTLINE_PX = 3;
+const TOKEN_OUTLINE_COLOR = 0x15161a;
 // Matches the tileSizePx TileLayer.ts/main.ts use to build the grid — kept
 // local since this module's syncTokens signature takes no size parameter.
 const TILE_SIZE_PX = 32;
@@ -84,7 +86,9 @@ export function syncTokens(layer: TokenLayer, state: GameState): void {
     const elapsed = Math.min((now - tween.startMs) / TWEEN_DURATION_MS, 1);
     const diameter = tween.fromPx + (tween.toPx - tween.fromPx) * easeOutCubic(elapsed);
 
+    // Dark outline so the chit reads against its own realm's tiles, which
+    // share the exact same fill color.
     token.clear();
-    token.circle(0, 0, diameter / 2).fill(realm.color);
+    token.circle(0, 0, diameter / 2).fill(realm.color).stroke({ width: TOKEN_OUTLINE_PX, color: TOKEN_OUTLINE_COLOR });
   }
 }

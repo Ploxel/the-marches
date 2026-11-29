@@ -50,6 +50,18 @@ export function renderHud(state: GameState): void {
   byId("populationValue").textContent = playerRealm
     ? String(Math.floor(playerRealm.population))
     : "0";
+  byId("armyValue").textContent = playerRealm ? String(Math.floor(playerRealm.army)) : "0";
+
+  const totalTiles = state.tiles.length;
+  const ownedTiles =
+    playerRealmId !== undefined
+      ? state.tiles.filter((tile) => {
+          const { owner } = tile;
+          return owner === playerRealmId;
+        }).length
+      : 0;
+  const territoryPct = totalTiles > 0 ? Math.round((ownedTiles / totalTiles) * 100) : 0;
+  byId("territoryValue").textContent = `${territoryPct}%`;
 
   const panel = byId("attitudePanel");
   const existingRows = new Map<string, HTMLDivElement>();
