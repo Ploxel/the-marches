@@ -26,7 +26,6 @@ const SNOW: RGB = [236, 236, 232];
 const DEEP: RGB = [52, 78, 104];
 const SHELF: RGB = [96, 128, 150];
 const LAKE: RGB = [98, 134, 158];
-const RIVER: RGB = [86, 120, 148];
 
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -85,6 +84,21 @@ function distanceToLand(world: World, tiles: WorldTiles, W: number, H: number, m
   return d;
 }
 
+/** Smooth value noise on a 24-tile lattice, for parchment blotches. */
+function grain(x: number, y: number): number {
+  const S = 24;
+  const gx = Math.floor(x / S);
+  const gy = Math.floor(y / S);
+  const fx = x / S - gx;
+  const fy = y / S - gy;
+  const v = (a: number, b: number) => hash(a * 73856093 ^ b * 19349663);
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const top = v(gx, gy) + (v(gx + 1, gy) - v(gx, gy)) * sx;
+  const bot = v(gx, gy + 1) + (v(gx + 1, gy + 1) - v(gx, gy + 1)) * sx;
+  return top + (bot - top) * sy;
+}
+
 export function bakeTerrain(world: World, tiles: WorldTiles): HTMLCanvasElement {
   const W = world.width;
   const H = world.height;
@@ -113,8 +127,6 @@ export function bakeTerrain(world: World, tiles: WorldTiles): HTMLCanvasElement 
           const n = 1 + (hash(i >> 3) - 0.5) * 0.03;
           c = [c[0] * n, c[1] * n, c[2] * n];
         }
-      } else if (tiles.river[i]) {
-        c = RIVER;
       } else {
         c = BIOME[world.biome[cell]!] ?? BIOME[4]!;
         if (h > 55) c = mix(c, ROCK, Math.min(1, (h - 55) / 25));
@@ -124,6 +136,13 @@ export function bakeTerrain(world: World, tiles: WorldTiles): HTMLCanvasElement 
         const shade = 1 + Math.max(-0.35, Math.min(0.35, slope * (0.05 + h / 900))) + (hash(i) - 0.5) * 0.04;
         c = [c[0] * shade, c[1] * shade, c[2] * shade];
       }
+      // Parchment finish: soft blotches, fine grain, darker toward the edges.
+      const paper = 1 + (grain(x, y) - 0.5) * 0.07 + (hash(i * 31) - 0.5) * 0.025;
+      const ex = Math.min(x, W - 1 - x) / W;
+      const ey = Math.min(y, H - 1 - y) / H;
+      const vignette = 1 - 0.22 * Math.max(0, 1 - Math.min(ex, ey) / 0.12) ** 2;
+      const k = paper * vignette;
+      c = [c[0] * k, c[1] * k, c[2] * k];
       const o = i * 4;
       px[o] = Math.min(255, c[0]);
       px[o + 1] = Math.min(255, c[1]);

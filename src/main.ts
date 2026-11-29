@@ -18,6 +18,7 @@ import { Markers } from "./render/markers";
 import { Camera } from "./render/camera";
 import { ArmyLayer } from "./render/armyLayer";
 import { BorderLayer, extractEdges } from "./render/borders";
+import { MapDecor } from "./render/mapDecor";
 import { closePanel, initPanels, openCounty, openMenAtArms, openRaise, renderPanels } from "./ui/panels";
 import { initHud, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
@@ -34,6 +35,7 @@ interface Session {
   camera: Camera;
   armies: ArmyLayer;
   borders: BorderLayer;
+  decor: MapDecor;
 }
 
 async function bootstrap(): Promise<void> {
@@ -67,13 +69,14 @@ async function bootstrap(): Promise<void> {
     const markers = new Markers(state);
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
-    container.addChild(terrain, territory, borders.container, markers.settlements, labels.container, armies.paths, armies.container, markers.feedback);
+    const decor = new MapDecor(w, t);
+    container.addChild(terrain, decor.under, territory, borders.container, decor.over, markers.settlements, labels.container, armies.paths, armies.container, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor };
   }
 
   session = newSession(Math.floor(Math.random() * 1e6), world, tiles);
@@ -301,6 +304,7 @@ async function bootstrap(): Promise<void> {
     const zoomed = zoomKey !== lastZoomKey;
     lastZoomKey = zoomKey;
     if (zoomed || frame % 5 === 0) session.borders.update(camera.scale);
+    session.decor.update(camera.scale);
     if (zoomed) markers.redrawSettlements(camera.scale);
     if (frame % 15 === 0) {
       labels.relayout();

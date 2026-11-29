@@ -136,6 +136,32 @@ for (const r of data.pack.rivers) {
   riversOut.push({ name: r.name, discharge: r.discharge, cells: r.cells.filter((c) => c >= 0 && c < n) });
 }
 
+// ---- named features: oceans, islands, lakes (centroid by cell area) --------
+const featureAcc = new Map();
+for (let i = 0; i < n; i++) {
+  const f = cells[i].f;
+  const a = cells[i].area || 1;
+  let acc = featureAcc.get(f);
+  if (!acc) featureAcc.set(f, (acc = { x: 0, y: 0, w: 0 }));
+  acc.x += cx[i] * a;
+  acc.y += cy[i] * a;
+  acc.w += a;
+}
+const featuresOut = [];
+for (const f of features) {
+  if (!f || !f.name) continue;
+  const acc = featureAcc.get(f.i);
+  if (!acc) continue;
+  featuresOut.push({
+    type: f.type, // ocean | island | lake
+    group: f.group || f.subtype || "",
+    name: f.name,
+    cells: f.cells,
+    x: +(acc.x / acc.w).toFixed(1),
+    y: +(acc.y / acc.w).toFixed(1),
+  });
+}
+
 // ---- write -------------------------------------------------------------------
 mkdirSync(outDir, { recursive: true });
 const tiles = Buffer.concat([Buffer.from(tileCell.buffer), Buffer.from(tileHeight.buffer), Buffer.from(tileRiver.buffer)]);
@@ -152,6 +178,7 @@ const world = {
   biomes: data.pack.biomes.map((b) => ({ name: b.name, habitability: b.habitability, cost: b.cost })),
   cells: out,
   rivers: riversOut,
+  features: featuresOut,
   tilesSha256: createHash("sha256").update(tiles).digest("hex"),
 };
 const json = JSON.stringify(world);

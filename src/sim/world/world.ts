@@ -17,8 +17,25 @@ export interface WorldJson {
     water: number[]; lake: number[]; coast: number[]; river: number[]; flux: number[]; pop: number[];
     nbOffset: number[]; nb: number[];
   };
-  rivers: { name: string; discharge: number; cells: number[] }[];
+  rivers: WorldRiver[];
+  features?: WorldFeature[];
   tilesSha256: string;
+}
+
+export interface WorldRiver {
+  name: string;
+  discharge: number;
+  cells: number[];
+}
+
+/** Named Azgaar features (oceans, islands, lakes) with their area-weighted centroid. */
+export interface WorldFeature {
+  type: string;
+  group: string;
+  name: string;
+  cells: number;
+  x: number;
+  y: number;
 }
 
 export interface World {
@@ -44,6 +61,8 @@ export interface World {
   /** Per-cell fertility, already scaled by area (D-31). */
   fertility: Float32Array;
   biomes: WorldJson["biomes"];
+  rivers: WorldRiver[];
+  features: WorldFeature[];
   landCells: number;
   landArea: number;
   hash: string;
@@ -100,6 +119,8 @@ export function buildWorld(json: WorldJson): World {
     terrain: new Uint8Array(n),
     fertility: new Float32Array(n),
     biomes: json.biomes,
+    rivers: json.rivers,
+    features: json.features ?? [],
     landCells: 0,
     landArea: 0,
     hash: json.tilesSha256,

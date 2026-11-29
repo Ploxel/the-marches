@@ -33,6 +33,9 @@ export class ArmyLayer {
   readonly paths = new Graphics();
   private chits = new Map<number, Chit>();
   selected = 0;
+  /** Slot of each army among those standing in the same county. */
+  private slots = new Map<number, { k: number; n: number }>();
+  private pxPerTile = 1;
 
   constructor(private state: GameState) {
     this.container.eventMode = "none";
@@ -43,7 +46,12 @@ export class ArmyLayer {
   position(army: Army): { x: number; y: number } {
     const a = this.seatOf(army.county);
     const next = army.path[0];
-    if (next === undefined || army.progress <= 0) return a;
+    if (next === undefined || army.progress <= 0) {
+      // Armies sharing a county stand side by side instead of overlapping.
+      const slot = this.slots.get(army.id);
+      if (slot && slot.n > 1) return { x: a.x + ((slot.k - (slot.n - 1) / 2) * 36) / this.pxPerTile, y: a.y };
+      return a;
+    }
     const b = this.seatOf(next);
     return { x: a.x + (b.x - a.x) * army.progress, y: a.y + (b.y - a.y) * army.progress };
   }
@@ -95,6 +103,16 @@ export class ArmyLayer {
   }
 
   update(pxPerTile: number, dt: number): void {
+    this.pxPerTile = pxPerTile;
+    const byCounty = new Map<number, number[]>();
+    for (const a of this.state.armies) {
+      if (a.path.length && a.progress > 0) continue;
+      const list = byCounty.get(a.county);
+      if (list) list.push(a.id);
+      else byCounty.set(a.county, [a.id]);
+    }
+    this.slots.clear();
+    for (const ids of byCounty.values()) ids.forEach((id, k) => this.slots.set(id, { k, n: ids.length }));
     const live = new Set<number>();
     const k = 1 - Math.exp(-dt * 12);
     const inv = 1 / pxPerTile;
