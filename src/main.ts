@@ -1,234 +1,248 @@
-// World bootstrap for the v2.0 Browser Sandbox (GRID-01 made visible for
-// the first time): a freshly generated 24x24 square grid (D-01/D-02 — never
-// derived from the Eryndor/Azgaar map), 4 realms (1 player + 3 AI), 6 city
-// tiles, seeded terrain, wired to the PixiJS render layer + sim tick loop.
-import { Application, Container } from "pixi.js";
-import { Registry } from "./sim/state/EntityId";
-import type { EntityId } from "./sim/state/EntityId";
-import { createRealmWithRuler } from "./sim/state/components/Realm";
-import type { Realm } from "./sim/state/components/Realm";
-import type { Ruler } from "./sim/state/components/Ruler";
-import { createRng } from "./sim/rng";
-import { recomputeOwnership } from "./sim/systems/territorySystem";
-import { IntentQueue } from "./sim/intents/IntentQueue";
-import type { GameState, Tile, TerrainType } from "./sim/state/GameState";
-import type { InfluenceSource, TileCoord } from "./sim/state/components/InfluenceSource";
-import { REALM_COLORS } from "./data/realmColors";
-import { buildTileLayer, syncTileColors } from "./render/layers/TileLayer";
-import { buildTokenLayer, syncTokens } from "./render/layers/TokenLayer";
-import { startRenderLoop } from "./render/renderLoop";
-import { wireAttackInput } from "./render/input/attackInput";
-import { getCommitSliderValue, initHud, renderHud, showAttackError, showOutcome } from "./ui/hud";
+// Bootstrap for the Crownage-style sandbox (Phase 1.1): one terrain texture,
+// one territory texture, labels and markers in a camera-driven world
+// container, DOM HUD on top, fixed 100 ms sim ticks.
+import "@fontsource/marcellus-sc/400.css";
+import { Application, Container, Sprite, Texture } from "pixi.js";
+import { createGame, spawnBlocker } from "./sim/game/createGame";
+import { sharesBorder } from "./sim/game/conquest";
+import { settleBlocker } from "./sim/game/economy";
+import { step } from "./sim/game/step";
+import { isLand } from "./sim/map/generateMap";
+import { TICKS_PER_SECOND, type GameState } from "./sim/game/types";
+import { bakeTerrain } from "./render/terrainTexture";
+import { TerritoryOverlay } from "./render/territoryOverlay";
+import { RealmLabels } from "./render/labels";
+import { Markers } from "./render/markers";
+import { Camera } from "./render/camera";
+import { initHud, renderHover, renderHud, resetHud, showToast } from "./ui/hud";
 
-const GRID_WIDTH = 24;
-const GRID_HEIGHT = 24;
-const TILE_SIZE_PX = 32;
-const WORLD_SEED = 42;
-const BACKGROUND_COLOR = 0x15161a; // dominant hex, 01-UI-SPEC.md
+const STEP_MS = 1000 / TICKS_PER_SECOND;
+const DRAG_THRESHOLD_PX = 6;
 
-// D-01/D-02: freshly generated for this prototype, not derived from Eryndor.
-// Index order matches REALM_COLORS: capitals[0] is the player (REALM_COLORS[0]).
-const CAPITALS: [TileCoord, TileCoord, TileCoord, TileCoord] = [
-  { x: 2, y: 2 }, // player — REALM_COLORS[0]
-  { x: 21, y: 2 }, // AI realm 1 — REALM_COLORS[1]
-  { x: 2, y: 21 }, // AI realm 2 — REALM_COLORS[2]
-  { x: 21, y: 21 }, // AI realm 3 — REALM_COLORS[3]
-];
-
-const WORLD_MARGIN_PX = 16;
-const MAX_WORLD_SCALE = 2;
-const NEUTRAL_CITIES: TileCoord[] = [
-  { x: 8, y: 8 },
-  { x: 15, y: 15 },
-];
-
-function pickTerrain(roll: number): TerrainType {
-  if (roll < 0.6) return "plains";
-  if (roll < 0.85) return "forest";
-  return "hills";
-}
-
-function isCityTile(coord: TileCoord): boolean {
-  return (
-    CAPITALS.some((capital) => capital.x === coord.x && capital.y === coord.y) ||
-    NEUTRAL_CITIES.some((city) => city.x === coord.x && city.y === coord.y)
-  );
-}
-
-function buildTiles(): Tile[] {
-  const rng = createRng(WORLD_SEED);
-  const tiles: Tile[] = [];
-  for (let y = 0; y < GRID_HEIGHT; y++) {
-    for (let x = 0; x < GRID_WIDTH; x++) {
-      const coord: TileCoord = { x, y };
-      tiles.push({
-        coord,
-        terrain: pickTerrain(rng()),
-        isCity: isCityTile(coord),
-      });
-    }
-  }
-  return tiles;
-}
-
-interface RealmBootstrap {
-  realm: Realm;
-  ruler: Ruler;
-  capital: TileCoord;
-}
-
-function createRealm(
-  registry: Registry,
-  colorIndex: number,
-  capital: TileCoord,
-  name: string,
-): RealmBootstrap {
-  const color = REALM_COLORS[colorIndex];
-  if (color === undefined) throw new Error(`Missing REALM_COLORS entry for index ${colorIndex}`);
-  const { realm, ruler } = createRealmWithRuler(registry, color);
-  realm.gold = 50;
-  realm.population = 10;
-  realm.army = 0;
-  // 01-08: display name for the HUD attitude list and outcome screen —
-  // Realm.name is optional (see Realm.ts), set here rather than threaded
-  // through createRealmWithRuler to avoid touching that 01-02 signature.
-  realm.name = name;
-  return { realm, ruler, capital };
-}
-
-function buildGameState(): GameState {
-  const registry = new Registry();
-  const tiles = buildTiles();
-
-  // Player realm is created first, anchored to REALM_COLORS[0] (blue) — the
-  // palette's player slot, per 01-UI-SPEC.md's Game World Palette table.
-  const player = createRealm(registry, 0, CAPITALS[0], "Player");
-  const ai1 = createRealm(registry, 1, CAPITALS[1], "AI Realm 1");
-  const ai2 = createRealm(registry, 2, CAPITALS[2], "AI Realm 2");
-  const ai3 = createRealm(registry, 3, CAPITALS[3], "AI Realm 3");
-
-  const realms = new Map<EntityId, Realm>();
-  const rulers = new Map<EntityId, Ruler>();
-  const influenceSources: InfluenceSource[] = [];
-  const attitudes = new Map<EntityId, number>();
-  const realmCreationOrder: EntityId[] = [];
-
-  for (const bootstrap of [player, ai1, ai2, ai3]) {
-    realms.set(bootstrap.realm.id, bootstrap.realm);
-    rulers.set(bootstrap.ruler.id, bootstrap.ruler);
-    realmCreationOrder.push(bootstrap.realm.id);
-    influenceSources.push({
-      realmId: bootstrap.realm.id,
-      tile: bootstrap.capital,
-      strength: 1.0,
-      radius: 1,
-    });
-  }
-
-  // Attitude tracked toward the player for the 3 AI realms only (D-08) —
-  // never seeded for the player's own realm.
-  attitudes.set(ai1.realm.id, 0);
-  attitudes.set(ai2.realm.id, 0);
-  attitudes.set(ai3.realm.id, 0);
-
-  const state: GameState = {
-    tick: 0,
-    tiles,
-    width: GRID_WIDTH,
-    height: GRID_HEIGHT,
-    realms,
-    rulers,
-    influenceSources,
-    attitudes,
-    realmCreationOrder,
-    playerRealmId: player.realm.id,
-  };
-
-  // Seed initial ownership immediately via the one sanctioned sweep
-  // (territorySystem.recomputeOwnership) so the first render shows capital
-  // territory rather than an all-neutral grid for one accumulator step.
-  recomputeOwnership(state);
-
-  return state;
-}
-
-// Fits the map into the space below the HUD row and centers it horizontally.
-// The HUD is an overlay (pointer-events pass through), so without this the
-// top rows of the map — including the player's capital — sit behind it.
-function layoutWorld(world: Container, worldWidthPx: number, worldHeightPx: number): void {
-  const hud = document.getElementById("hud");
-  const hudBottom = hud ? hud.getBoundingClientRect().bottom : 0;
-  const top = hudBottom + WORLD_MARGIN_PX;
-  const availableWidth = Math.max(1, window.innerWidth - WORLD_MARGIN_PX * 2);
-  const availableHeight = Math.max(1, window.innerHeight - top - WORLD_MARGIN_PX);
-  const scale = Math.min(
-    availableWidth / worldWidthPx,
-    availableHeight / worldHeightPx,
-    MAX_WORLD_SCALE,
-  );
-  world.scale.set(scale);
-  world.position.set((window.innerWidth - worldWidthPx * scale) / 2, top);
+interface Session {
+  state: GameState;
+  world: Container;
+  overlay: TerritoryOverlay;
+  overlayTex: Texture;
+  labels: RealmLabels;
+  markers: Markers;
+  camera: Camera;
 }
 
 async function bootstrap(): Promise<void> {
+  await document.fonts.load("64px 'Marcellus SC'").catch(() => undefined);
   const app = new Application();
-  await app.init({ background: BACKGROUND_COLOR, resizeTo: window });
+  await app.init({ background: 0x2c3e4d, resizeTo: window, antialias: true });
+  document.querySelector("#app")!.appendChild(app.canvas);
 
-  const state = buildGameState();
-  const intentQueue = new IntentQueue();
+  let speed = 1;
+  let ratio = 0.25;
+  let settleMode = false;
+  let session: Session;
 
-  const tileLayer = buildTileLayer(state.tiles, TILE_SIZE_PX);
-  const tokenLayer = buildTokenLayer([...state.realms.values()]);
-
-  syncTileColors(tileLayer, state);
-  syncTokens(tokenLayer, state);
-
-  // Both layers live in one world container so the whole map can be scaled
-  // and positioned below the HUD as a unit. Hit-testing and the drag line
-  // already work in local coordinates (sprite events, container.toLocal), so
-  // nothing downstream needs to know about this transform.
-  const world = new Container();
-  world.addChild(tileLayer.container);
-  world.addChild(tokenLayer.container);
-  app.stage.addChild(world);
-
-  // Replace the "Loading..." placeholder with the mounted canvas now that
-  // the first snapshot (initial ownership sweep above) is live.
-  const root = document.querySelector<HTMLDivElement>("#app");
-  if (root) {
-    root.innerHTML = "";
-    root.appendChild(app.canvas);
+  function newSession(seed: number): Session {
+    if (session) {
+      app.stage.removeChild(session.world);
+      session.world.destroy({ children: true });
+    }
+    const state = createGame({ seed });
+    const world = new Container();
+    const terrainTex = Texture.from(bakeTerrain(state.map));
+    terrainTex.source.scaleMode = "nearest";
+    const terrain = new Sprite(terrainTex);
+    const overlay = new TerritoryOverlay(state);
+    const overlayTex = Texture.from(overlay.canvas);
+    overlayTex.source.scaleMode = "nearest";
+    const territory = new Sprite(overlayTex);
+    territory.width = state.map.width;
+    territory.height = state.map.height;
+    const labels = new RealmLabels(state);
+    const markers = new Markers(state);
+    world.addChild(terrain, territory, markers.settlements, labels.container, markers.feedback);
+    app.stage.addChild(world);
+    const camera = new Camera(world, state.map.width, state.map.height);
+    camera.fit();
+    labels.relayout();
+    markers.redrawSettlements();
+    resetHud();
+    return { state, world, overlay, overlayTex, labels, markers, camera };
   }
 
-  initHud();
-  // Populate the attitude rows before measuring, so the HUD has its final
-  // height when the world is laid out under it.
-  renderHud(state);
-  const layout = () => layoutWorld(world, GRID_WIDTH * TILE_SIZE_PX, GRID_HEIGHT * TILE_SIZE_PX);
-  layout();
-  window.addEventListener("resize", layout);
+  session = newSession(Math.floor(Math.random() * 1e6));
+  if (import.meta.env.DEV) (window as unknown as { marches: () => Session }).marches = () => session;
 
-  wireAttackInput(tileLayer, state, intentQueue, TILE_SIZE_PX, {
-    getCommitSliderValue,
-    showAttackError,
+  initHud({
+    onSpeed: (s) => (speed = s),
+    onRatio: (r) => (ratio = r),
+    onSettleToggle: () => {
+      settleMode = !settleMode;
+      if (settleMode) showToast("Click your own land to found a settlement. Esc to cancel.");
+    },
+    onRestart: () => {
+      settleMode = false;
+      session = newSession(Math.floor(Math.random() * 1e6));
+    },
   });
 
-  startRenderLoop(app, state, intentQueue, tileLayer, tokenLayer);
-
-  // HUD render + match-end check, registered as a second app.ticker.add()
-  // callback rather than editing render/renderLoop.ts (01-07) directly —
-  // Pixi's Ticker runs callbacks in registration order at the same default
-  // priority, so this still runs once per rendered frame, right after
-  // startRenderLoop()'s tick-advance + tile/token sync above. See
-  // 01-08-SUMMARY.md key-decisions for why this file, not renderLoop.ts, was
-  // extended.
-  let outcomeShown = false;
-  app.ticker.add(() => {
-    renderHud(state);
-    if (!outcomeShown && state.matchResult?.ended) {
-      showOutcome(state.matchResult, state);
-      outcomeShown = true;
+  // ---------- input ----------
+  const canvas = app.canvas;
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    session.camera.wheel(e);
+  }, { passive: false });
+  window.addEventListener("resize", () => session.camera.onResize());
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") settleMode = false;
+    if (e.key === "c" && session.state.realms[session.state.playerId]!.alive) {
+      const cap = session.state.realms[session.state.playerId]!.settlements[0];
+      if (cap !== undefined) session.camera.centerOn((cap % session.state.map.width) + 0.5, Math.floor(cap / session.state.map.width) + 0.5);
     }
+  });
+
+  function tileAt(sx: number, sy: number): number {
+    const { x, y } = session.camera.screenToTile(sx, sy);
+    const { width, height } = session.state.map;
+    if (x < 0 || y < 0 || x >= width || y >= height) return -1;
+    return Math.floor(y) * width + Math.floor(x);
+  }
+
+  type Drag = { button: number; sx: number; sy: number; lastX: number; lastY: number; moved: boolean; attack: boolean; tile: number };
+  let drag: Drag | null = null;
+
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    const tile = tileAt(e.clientX, e.clientY);
+    const s = session.state;
+    const attack = e.button === 0 && s.phase === "play" && tile >= 0 && s.owner[tile] === s.playerId && !settleMode;
+    drag = { button: e.button, sx: e.clientX, sy: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, attack, tile };
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    const s = session.state;
+    const hover = tileAt(e.clientX, e.clientY);
+    const hoverOwner = hover >= 0 ? s.owner[hover]! : 0;
+    session.overlay.setHovered(hoverOwner);
+    renderHover(s, hoverOwner);
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > DRAG_THRESHOLD_PX) drag.moved = true;
+    if (!drag.moved) return;
+    if (drag.attack) {
+      const from = session.camera.screenToTile(drag.sx, drag.sy);
+      const to = session.camera.screenToTile(e.clientX, e.clientY);
+      session.markers.arrow(from.x, from.y, to.x, to.y);
+    } else {
+      session.camera.panBy(e.clientX - drag.lastX, e.clientY - drag.lastY);
+    }
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+  });
+
+  canvas.addEventListener("pointerup", (e) => {
+    const d = drag;
+    drag = null;
+    if (!d) return;
+    const tile = tileAt(e.clientX, e.clientY);
+    if (d.attack && d.moved) {
+      session.markers.clearFeedback();
+      if (tile >= 0) directedAttack(tile);
+      return;
+    }
+    if (!d.moved && d.button === 0 && tile >= 0) click(tile);
+  });
+
+  function attackOwner(tile: number, focus: number): void {
+    const s = session.state;
+    let target = s.owner[tile]!;
+    // Aiming at a realm we don't touch yet: march through open land toward it.
+    if (focus >= 0 && target !== 0 && !sharesBorder(s, s.playerId, target) && sharesBorder(s, s.playerId, 0)) {
+      target = 0;
+    }
+    const name = target ? s.realms[target]!.name : "open land";
+    if (!sharesBorder(s, s.playerId, target)) {
+      session.markers.pulse(tile, false, performance.now());
+      showToast(`You don't border ${name} yet.`);
+      return;
+    }
+    if (Math.floor(s.realms[s.playerId]!.troops * ratio) < 1) {
+      session.markers.pulse(tile, false, performance.now());
+      showToast("No troops to send — wait for your population to grow.");
+      return;
+    }
+    s.commands.push({ kind: "attack", target, tile, ratio, focus });
+    session.markers.pulse(tile, true, performance.now());
+  }
+
+  function directedAttack(tile: number): void {
+    const s = session.state;
+    if (!isLand(s.map.terrain[tile]!) || s.owner[tile] === s.playerId) return;
+    attackOwner(tile, tile);
+  }
+
+  function click(tile: number): void {
+    const s = session.state;
+    if (s.phase === "spawn") {
+      const why = spawnBlocker(s, tile);
+      if (why) {
+        session.markers.pulse(tile, false, performance.now());
+        showToast(why);
+        return;
+      }
+      s.commands.push({ kind: "spawn", tile });
+      return;
+    }
+    if (s.phase !== "play") return;
+    if (settleMode) {
+      const why = settleBlocker(s, s.realms[s.playerId]!, tile);
+      if (why) {
+        showToast(why);
+        session.markers.pulse(tile, false, performance.now());
+        return;
+      }
+      s.commands.push({ kind: "settle", tile });
+      settleMode = false;
+      return;
+    }
+    if (!isLand(s.map.terrain[tile]!)) {
+      showToast("Fleets aren't in this build — attack across land.");
+      return;
+    }
+    if (s.owner[tile] === s.playerId) {
+      showToast("That's your land. Click a neighbour to attack, or drag from your land to aim.");
+      return;
+    }
+    attackOwner(tile, -1);
+  }
+
+  // ---------- loop ----------
+  let acc = 0;
+  let frame = 0;
+  let hudAcc = 0;
+  app.ticker.add((ticker) => {
+    const { state, overlay, overlayTex, labels, markers, camera } = session;
+    const dt = Math.min(ticker.deltaMS, 250);
+    camera.update(dt / 1000);
+    acc += dt * speed;
+    // Spawn commands must apply even while the clock is paused.
+    if (state.phase === "spawn" && state.commands.length) step(state);
+    while (acc >= STEP_MS) {
+      acc -= STEP_MS;
+      if (state.phase !== "over") step(state);
+    }
+    if (overlay.update()) overlayTex.source.update();
+    frame++;
+    if (frame % 12 === 0) {
+      labels.relayout();
+      markers.redrawSettlements();
+    }
+    labels.refresh(camera.scale);
+    markers.tick(performance.now());
+    hudAcc += dt;
+    if (hudAcc > 150) {
+      hudAcc = 0;
+      renderHud(state, ratio, settleMode);
+    }
+    canvas.style.cursor = settleMode ? "copy" : state.phase === "spawn" ? "crosshair" : "default";
   });
 }
 

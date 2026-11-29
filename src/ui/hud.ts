@@ -1,133 +1,161 @@
-// Plain-DOM HUD (UI-01): resource bar, native commit-% slider, AI attitude
-// list, invalid-attack error banner, and the match-outcome modal. No
-// framework (CLAUDE.md's binding ban), no reactive state library — every
-// live value write below uses textContent only, never innerHTML (T-01-14),
-// since 01-UI-SPEC.md's grep acceptance criterion locks this in.
-import type { GameState, MatchResult } from "../sim/state/GameState";
+// DOM HUD in Crownage's layout: realm card + leaderboard (top-left), hover
+// card (top-centre), clock/speed (top-right), control bar (bottom-centre),
+// live attacks above it, event feed (bottom-right), toasts and end screen.
+import { goldPerSecond, maxTroops, settlementCost, troopGrowth } from "../sim/game/economy";
+import { TICKS_PER_SECOND, type GameState } from "../sim/game/types";
+import { formatCount } from "../render/labels";
 
-// 01-UI-SPEC.md Copywriting Contract "Error state" row's auto-dismiss.
-const ERROR_DISMISS_MS = 2000;
-let errorDismissTimer: ReturnType<typeof setTimeout> | undefined;
-
-function byId<T extends HTMLElement>(id: string): T {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`hud.ts: missing #${id} in index.html`);
-  return el as T;
+export interface HudHandlers {
+  onSpeed(speed: number): void;
+  onRatio(ratio: number): void;
+  onSettleToggle(): void;
+  onRestart(): void;
 }
 
-export function getCommitSliderValue(): number {
-  return Number(byId<HTMLInputElement>("commitSlider").value);
-}
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
+const FEED_SIZE = 6;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let lbOpen = true;
+let feedSeen = 0;
 
-// 01-UI-SPEC.md Game-World Interaction row: slider track/thumb use the
-// accent color only while a non-zero commit % is queued — plain DOM
-// `accent-color` covers both track and thumb in one property, no custom
-// widget needed (RESEARCH.md Don't Hand-Roll).
-function syncCommitSliderAccent(): void {
-  const slider = byId<HTMLInputElement>("commitSlider");
-  slider.classList.toggle("accent-active", Number(slider.value) > 0);
-}
-
-// Wired once at bootstrap (src/main.ts) — the only DOM listeners this module
-// owns outside the per-frame renderHud() sync.
-export function initHud(): void {
-  const slider = byId<HTMLInputElement>("commitSlider");
-  slider.addEventListener("input", syncCommitSliderAccent);
-  syncCommitSliderAccent(); // reflect the default value=50 immediately
-
-  byId<HTMLButtonElement>("startNewMatchBtn").addEventListener("click", () => {
-    // Guarantees a fresh module-level GameState on reload rather than
-    // attempting in-place state reset (T-01-16 — avoids stale-closure risk).
-    location.reload();
+export function initHud(h: HudHandlers): void {
+  document.querySelectorAll<HTMLButtonElement>(".speedBtn").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".speedBtn").forEach((o) => o.classList.remove("on"));
+      b.classList.add("on");
+      h.onSpeed(Number(b.dataset.speed));
+    });
+  });
+  const slider = $<HTMLInputElement>("ratioSlider");
+  slider.addEventListener("input", () => h.onRatio(Number(slider.value) / 100));
+  $("settleBtn").addEventListener("click", () => h.onSettleToggle());
+  $("restartBtn").addEventListener("click", () => h.onRestart());
+  $("lbToggle").addEventListener("click", () => {
+    lbOpen = !lbOpen;
+    $("leaderboard").classList.toggle("hidden", !lbOpen);
+    $("lbToggle").textContent = lbOpen ? "LEADERBOARD ▾" : "LEADERBOARD ▸";
   });
 }
 
-export function renderHud(state: GameState): void {
-  const playerRealmId = state.playerRealmId;
-  const playerRealm = playerRealmId !== undefined ? state.realms.get(playerRealmId) : undefined;
+export function resetHud(): void {
+  feedSeen = 0;
+  $("feed").innerHTML = "";
+  $("outcome").classList.add("hidden");
+  $("spawnToast").classList.remove("hidden");
+}
 
-  byId("goldValue").textContent = playerRealm ? String(Math.floor(playerRealm.gold)) : "0";
-  byId("populationValue").textContent = playerRealm
-    ? String(Math.floor(playerRealm.population))
-    : "0";
-  byId("armyValue").textContent = playerRealm ? String(Math.floor(playerRealm.army)) : "0";
+export function setRatioDisplay(ratio: number): void {
+  $<HTMLInputElement>("ratioSlider").value = String(Math.round(ratio * 100));
+}
 
-  const totalTiles = state.tiles.length;
-  const ownedTiles =
-    playerRealmId !== undefined
-      ? state.tiles.filter((tile) => {
-          const { owner } = tile;
-          return owner === playerRealmId;
-        }).length
-      : 0;
-  const territoryPct = totalTiles > 0 ? Math.round((ownedTiles / totalTiles) * 100) : 0;
-  byId("territoryValue").textContent = `${territoryPct}%`;
+export function showToast(message: string): void {
+  const t = $("toast");
+  t.textContent = message;
+  t.classList.remove("hidden");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add("hidden"), 2200);
+}
 
-  const panel = byId("attitudePanel");
-  const existingRows = new Map<string, HTMLDivElement>();
-  for (const child of Array.from(panel.children)) {
-    if (child instanceof HTMLDivElement && child.dataset.realmId) {
-      existingRows.set(child.dataset.realmId, child);
-    }
+function clock(tick: number): string {
+  const s = Math.floor(tick / TICKS_PER_SECOND);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export function renderHud(state: GameState, ratio: number, settleMode: boolean): void {
+  const player = state.realms[state.playerId]!;
+  const land = state.map.landCount;
+
+  $("spawnToast").classList.toggle("hidden", state.phase !== "spawn");
+  $("clock").textContent = clock(state.tick);
+
+  // Realm card + leaderboard
+  $("realmBanner").style.background = hex(player.color);
+  $("realmName").textContent = player.name;
+  const ranked = state.realms
+    .filter((r) => r && r.id !== 0 && r.alive && r.kind !== "minor")
+    .sort((a, b) => b.tiles - a.tiles);
+  const rank = ranked.findIndex((r) => r.id === player.id) + 1;
+  $("realmRank").textContent = player.alive ? `Kingdom · Rank #${rank} of ${ranked.length}` : state.phase === "spawn" ? "Unfounded" : "Fallen";
+  if (lbOpen) {
+    const all = state.realms.filter((r) => r && r.id !== 0 && r.alive).sort((a, b) => b.tiles - a.tiles);
+    const top = all.slice(0, 8);
+    if (player.alive && !top.includes(player)) top[7] = player;
+    $("leaderboard").innerHTML =
+      `<tr><td class="num">#</td><td>Realm</td><td class="num">Land</td><td class="num">Pop</td></tr>` +
+      top
+        .map(
+          (r) =>
+            `<tr class="${r.id === player.id ? "me" : ""}"><td class="num">${all.indexOf(r) + 1}</td><td><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</td><td class="num">${((r.tiles / land) * 100).toFixed(1)}%</td><td class="num">${formatCount(r.troops)}</td></tr>`,
+        )
+        .join("");
   }
 
-  const seen = new Set<string>();
-  for (const [realmId, attitude] of state.attitudes) {
-    seen.add(realmId);
-    const realm = state.realms.get(realmId);
-    const name = realm?.name ?? "Unknown Realm";
-    const rounded = Math.round(attitude);
-    const sign = rounded >= 0 ? "+" : "";
-    let row = existingRows.get(realmId);
-    if (!row) {
-      row = document.createElement("div");
-      row.dataset.realmId = realmId;
-      row.className = "attitude-row";
-      panel.appendChild(row);
-    }
-    row.textContent = `${name}: ${sign}${rounded}`;
+  // Control bar
+  $("controlBar").classList.toggle("hidden", !player.alive);
+  const cap = maxTroops(player);
+  $("goldValue").textContent = formatCount(Math.floor(player.gold));
+  $("goldRate").textContent = player.alive ? `+${goldPerSecond(player).toFixed(1)}/s` : "";
+  $("popFill").style.width = `${Math.min(100, (player.troops / cap) * 100)}%`;
+  $("popText").textContent = `${formatCount(player.troops)} / ${formatCount(cap)}`;
+  const growth = player.alive ? troopGrowth(player) * TICKS_PER_SECOND : 0;
+  $("popRate").textContent = growth >= 0 ? `+${formatCount(growth)}/s` : `${formatCount(growth)}/s`;
+  $("ratioText").textContent = `${Math.round(ratio * 100)}%`;
+  $("attackTroops").textContent = formatCount(Math.floor(player.troops * ratio));
+  const cost = settlementCost(player);
+  $("settleCost").textContent = `${cost} gold`;
+  const btn = $<HTMLButtonElement>("settleBtn");
+  btn.disabled = state.phase !== "play" || player.gold < cost;
+  btn.classList.toggle("active", settleMode);
+
+  // Live attacks
+  const mine = state.attacks.filter((a) => a.attacker === player.id || a.target === player.id);
+  $("attackList").innerHTML = mine
+    .map((a) => {
+      const incoming = a.target === player.id;
+      const other = incoming ? state.realms[a.attacker]! : a.target ? state.realms[a.target]! : null;
+      const label = other ? other.name : "Open land";
+      return `<span class="atk ${incoming ? "incoming" : ""}">${incoming ? "⚠" : "⚔"} ${label} · ${formatCount(a.troops)}</span>`;
+    })
+    .join("");
+
+  // Event feed (newest on top)
+  if (state.events.length > feedSeen) {
+    feedSeen = state.events.length;
+    const relevant = state.events.slice(-FEED_SIZE).reverse();
+    $("feed").innerHTML = relevant
+      .map((e) => `<div class="ev ${e.kind}"><span class="swatch" style="background:${hex(state.realms[e.realm]?.color ?? 0x888888)}"></span>${e.text}</div>`)
+      .join("");
   }
-  for (const [realmId, row] of existingRows) {
-    if (!seen.has(realmId)) row.remove();
+
+  // Outcome
+  if (state.result && $("outcome").classList.contains("hidden")) {
+    const winner = state.realms[state.result.winner];
+    $("outcomeTitle").textContent = state.result.playerWon ? "Victory" : "Defeat";
+    $("outcomeBody").textContent = state.result.playerWon
+      ? state.result.reason === "dominance"
+        ? "Your banner flies over most of the land."
+        : "Every rival kingdom has fallen."
+      : `${winner?.name ?? "A rival"} has taken your lands.`;
+    $("outcome").classList.remove("hidden");
   }
 }
 
-// 01-UI-SPEC.md Copywriting Contract "Error state" row's exact locked
-// microcopy is passed in by the caller (src/render/input/attackInput.ts) —
-// this function only owns the display/auto-dismiss mechanics.
-export function showAttackError(message: string): void {
-  const banner = byId("errorBanner");
-  banner.textContent = message;
-  banner.classList.remove("hidden");
-  if (errorDismissTimer) clearTimeout(errorDismissTimer);
-  errorDismissTimer = setTimeout(() => {
-    banner.classList.add("hidden");
-  }, ERROR_DISMISS_MS);
-}
-
-// Takes the full GameState (rather than a pre-computed realmName/dominancePct
-// per the plan's illustrative signature) so the caller in main.ts doesn't
-// have to duplicate the winner-lookup/percentage-computation logic this
-// function already needs internally — see 01-08-SUMMARY.md's key-decisions.
-export function showOutcome(result: MatchResult, state: GameState): void {
-  if (!result.ended || result.winnerId === undefined) return;
-
-  const winnerRealm = state.realms.get(result.winnerId);
-  const realmName = winnerRealm?.name ?? "Unknown Realm";
-  const isPlayerWin = result.winnerId === state.playerRealmId;
-
-  byId("outcomeHeading").textContent = isPlayerWin ? "Victory" : "Defeat";
-
-  let body: string;
-  if (result.reason === "elimination") {
-    body = `${realmName} eliminated all rivals.`;
-  } else {
-    const totalTiles = state.tiles.length;
-    const ownedTiles = state.tiles.filter((tile) => tile.owner === result.winnerId).length;
-    const pct = totalTiles > 0 ? Math.round((ownedTiles / totalTiles) * 100) : 0;
-    body = `${realmName} reached ${pct}% of the map.`;
+export function renderHover(state: GameState, realmId: number): void {
+  const card = $("hoverCard");
+  const realm = realmId ? state.realms[realmId] : undefined;
+  if (!realm || !realm.alive) {
+    card.classList.add("hidden");
+    return;
   }
-  byId("outcomeBody").textContent = body;
-
-  byId("outcomeModal").classList.remove("hidden");
+  card.classList.remove("hidden");
+  $("hoverBanner").style.background = hex(realm.color);
+  $("hoverName").textContent = realm.name;
+  const kind = realm.kind === "minor" ? "Minor polity" : realm.kind === "player" ? "Your kingdom" : "Kingdom";
+  const att =
+    realm.kind === "kingdom"
+      ? ` · <b>${realm.attitude >= 20 ? "Friendly" : realm.attitude <= -20 ? "Hostile" : "Wary"}</b>`
+      : "";
+  $("hoverStats").innerHTML =
+    `<span>${kind}${att}</span><span>Pop <b>${formatCount(realm.troops)}</b></span><span>Land <b>${((realm.tiles / state.map.landCount) * 100).toFixed(1)}%</b></span>`;
 }

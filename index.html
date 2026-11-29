@@ -5,217 +5,176 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>The Marches</title>
     <style>
-      /* 01-UI-SPEC.md: system font stack, zero network font fetch. */
       :root {
-        font-family: -apple-system, "Segoe UI", Roboto, system-ui, sans-serif;
+        --panel: rgba(22, 18, 13, 0.86);
+        --panel-edge: rgba(214, 178, 110, 0.28);
+        --ink: #efe6d2;
+        --muted: #a99c84;
+        --gold: #e2b04a;
+        --green: #86b46c;
+        --red: #d0573f;
+        --serif: "Marcellus SC", Georgia, serif;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
         color-scheme: dark;
       }
-
-      html,
-      body {
-        margin: 0;
-        padding: 0;
-        background: #15161a; /* Dominant (60%) */
-        color: #f2f2f3; /* primary text on dark surfaces */
-        overflow: hidden;
-      }
-
-      #app {
+      html, body { margin: 0; padding: 0; background: #2c3e4d; color: var(--ink); overflow: hidden; }
+      #app { position: fixed; inset: 0; }
+      #app canvas { display: block; }
+      .panel {
         position: fixed;
-        inset: 0;
-      }
-
-      /* HUD bar: subdued chrome overlaid on the canvas, per 01-UI-SPEC.md's
-         "canvas is the dominant focal point" visual hierarchy note. */
-      /* One compact row across the top. main.ts measures its bottom edge and
-         lays the map out BELOW it, so the HUD never covers any tile. */
-      #hud {
-        position: fixed;
-        top: 16px; /* md — spacing between HUD bar and canvas edge */
-        left: 16px;
-        right: 16px;
-        display: flex;
-        flex-direction: row;
-        align-items: flex-start;
-        flex-wrap: wrap;
-        gap: 8px; /* sm */
-        pointer-events: none; /* clicks pass through to the canvas beneath */
+        background: var(--panel);
+        border: 1px solid var(--panel-edge);
+        border-radius: 6px;
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+        backdrop-filter: blur(6px);
         z-index: 10;
+        font-variant-numeric: tabular-nums;
+      }
+      .hidden { display: none !important; }
+      .serif { font-family: var(--serif); letter-spacing: 0.06em; }
+      .banner {
+        width: 22px; height: 30px; flex: none;
+        clip-path: polygon(0 0, 100% 0, 100% 78%, 50% 100%, 0 78%);
+        box-shadow: inset 0 0 0 2px rgba(0,0,0,0.25);
       }
 
-      #resourceBar,
-      #attitudePanel {
-        background: #1e2028; /* Secondary (30%) */
-        border-radius: 4px;
-        pointer-events: auto;
+      /* Top-left: realm card + leaderboard */
+      #realmCard { top: 12px; left: 12px; min-width: 230px; padding: 10px 12px; }
+      #realmHead { display: flex; gap: 10px; align-items: center; }
+      #realmName { font-size: 17px; }
+      #realmRank { font-size: 12px; color: var(--muted); }
+      #lbToggle {
+        margin-top: 8px; width: 100%; background: none; border: none; border-top: 1px solid var(--panel-edge);
+        color: var(--muted); font: 600 11px/1 "Segoe UI", sans-serif; letter-spacing: 0.08em; padding: 8px 0 2px; cursor: pointer; text-align: left;
       }
+      #leaderboard { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+      #leaderboard td { padding: 3px 4px; white-space: nowrap; }
+      #leaderboard td.num { text-align: right; color: var(--muted); }
+      #leaderboard tr.me td { color: var(--gold); }
+      .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 
-      #resourceBar {
-        display: flex;
-        gap: 16px;
-        padding: 8px; /* sm */
-        align-items: center;
-      }
+      /* Top-center: hover card */
+      #hoverCard { top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 14px; display: flex; gap: 10px; align-items: center; pointer-events: none; }
+      #hoverName { font-size: 16px; }
+      #hoverStats { font-size: 12px; color: var(--muted); display: flex; gap: 12px; }
+      #hoverStats b { color: var(--ink); font-weight: 600; }
 
-      .hud-item {
-        display: flex;
-        flex-direction: column;
-        gap: 4px; /* xs */
+      /* Top-right: clock + speed */
+      #clockPanel { top: 12px; right: 12px; padding: 6px 8px; display: flex; gap: 6px; align-items: center; }
+      #clock { font-size: 15px; min-width: 52px; text-align: center; }
+      .speedBtn {
+        background: rgba(255,255,255,0.05); border: 1px solid var(--panel-edge); color: var(--muted);
+        border-radius: 4px; font: 600 12px/1 "Segoe UI", sans-serif; padding: 5px 7px; cursor: pointer;
       }
+      .speedBtn.on { color: #1b150e; background: var(--gold); border-color: var(--gold); }
 
-      .hud-label {
-        font-size: 13px;
-        font-weight: 600;
-        line-height: 1.4;
-        color: #9a9ca5; /* secondary/muted text */
-        letter-spacing: 0.02em;
+      /* Bottom-center: control bar */
+      #controlBar { bottom: 12px; left: 50%; transform: translateX(-50%); padding: 10px 14px; display: flex; gap: 18px; align-items: center; }
+      .stat { display: flex; flex-direction: column; gap: 4px; }
+      .statLabel { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: var(--muted); }
+      .statValue { font-size: 16px; font-weight: 600; }
+      .rate { font-size: 11px; font-weight: 600; margin-left: 4px; }
+      #goldValue { color: var(--gold); }
+      #goldRate { color: var(--gold); opacity: 0.8; }
+      .bar { position: relative; width: 190px; height: 16px; background: rgba(255,255,255,0.07); border-radius: 3px; overflow: hidden; }
+      .barFill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+      .barText { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; text-shadow: 0 1px 2px #000; }
+      #popFill { background: linear-gradient(#7fae63, #5b8a45); }
+      #popRate { color: var(--green); }
+      #attackFill { background: linear-gradient(#d0573f, #9e3b28); }
+      #ratioSlider { width: 190px; accent-color: var(--red); margin: 0; }
+      #settleBtn {
+        font-family: var(--serif); letter-spacing: 0.05em; font-size: 14px; color: #1b150e; background: var(--gold);
+        border: none; border-radius: 5px; padding: 9px 14px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px;
       }
+      #settleBtn small { font-family: "Segoe UI", sans-serif; font-size: 11px; font-weight: 700; opacity: 0.75; }
+      #settleBtn:disabled { background: #5d533f; color: #a99c84; cursor: default; }
+      #settleBtn.active { outline: 2px solid #fff3c4; }
 
-      .hud-value {
-        font-size: 16px;
-        font-weight: 400;
-        line-height: 1.5;
-      }
+      /* Above the bar: live attacks */
+      #attackList { bottom: 92px; left: 50%; transform: translateX(-50%); padding: 5px 10px; display: flex; gap: 10px; font-size: 12px; }
+      #attackList:empty { display: none; }
+      .atk { display: flex; align-items: center; gap: 5px; }
+      .atk.incoming { color: var(--red); }
 
-      #commitSlider {
-        width: 140px;
-        accent-color: #9a9ca5; /* default, before first interaction */
-      }
+      /* Bottom-right: event feed */
+      #feed { right: 12px; bottom: 100px; width: 270px; max-height: 180px; overflow: hidden; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+      #feed:empty { display: none; }
+      .ev { opacity: 0.92; }
+      .ev.attacked { color: #f08a72; }
+      .ev.eliminated { color: var(--gold); }
 
-      #commitSlider.accent-active {
-        accent-color: #f5c84c; /* Accent (10%) — non-zero commit % queued */
-      }
+      /* Toasts */
+      #spawnToast { top: 70px; left: 50%; transform: translateX(-50%); padding: 12px 22px; font-size: 20px; pointer-events: none; text-align: center; }
+      #spawnToast small { display: block; font-family: "Segoe UI", sans-serif; letter-spacing: 0; font-size: 12px; color: var(--muted); margin-top: 4px; }
+      #toast { bottom: 100px; left: 50%; transform: translateX(-50%); padding: 8px 14px; font-size: 13px; border-color: rgba(208, 87, 63, 0.6); pointer-events: none; }
 
-      #attitudePanel {
-        padding: 8px 16px; /* sm md */
-        display: flex;
-        flex-direction: column;
-        gap: 4px; /* xs */
-      }
-
-      #attitudePanel:empty {
-        display: none;
-      }
-
-      .attitude-row {
-        font-size: 13px;
-        font-weight: 400;
-        line-height: 1.4;
-        color: #f2f2f3;
-      }
-
-      /* Transient toast at the bottom, outside the HUD row, so showing it
-         never shifts the map layout. */
-      #errorBanner {
-        position: fixed;
-        bottom: 16px;
-        left: 50%;
-        transform: translateX(-50%);
-        z-index: 10;
-        background: #1e2028;
-        border: 1px solid #ff3b30; /* Destructive */
-        color: #f2f2f3;
-        font-size: 13px;
-        font-weight: 600;
-        line-height: 1.4;
-        padding: 8px 16px;
-        border-radius: 4px;
-        pointer-events: none;
-      }
-
-      #errorBanner.hidden {
-        display: none;
-      }
-
-      #outcomeModal {
-        position: fixed;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: rgba(21, 22, 26, 0.75);
-        z-index: 20;
-      }
-
-      #outcomeModal.hidden {
-        display: none;
-      }
-
-      #outcomeContent {
-        background: #1e2028; /* Secondary (30%) */
-        padding: 24px; /* lg */
-        border-radius: 8px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 32px; /* xl — between heading block and CTA */
-        min-width: 280px;
-      }
-
-      #outcomeHeading {
-        font-size: 22px;
-        font-weight: 600;
-        line-height: 1.2;
-        margin: 0;
-      }
-
-      #outcomeBody {
-        font-size: 16px;
-        font-weight: 400;
-        line-height: 1.5;
-        margin: 8px 0 0;
-        text-align: center;
-        color: #9a9ca5;
-      }
-
-      #startNewMatchBtn {
-        background: #f5c84c; /* Accent (10%) */
-        color: #15161a;
-        border: none;
-        border-radius: 4px;
-        padding: 8px 16px;
-        font-size: 16px;
-        font-weight: 600;
-        cursor: pointer;
-      }
+      /* Outcome */
+      #outcome { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(12, 10, 7, 0.6); }
+      #outcomeBox { padding: 28px 40px; display: flex; flex-direction: column; align-items: center; gap: 12px; position: static; }
+      #outcomeTitle { font-size: 34px; margin: 0; color: var(--gold); }
+      #outcomeBody { margin: 0; color: var(--muted); }
+      #restartBtn { font-family: var(--serif); font-size: 15px; background: var(--gold); color: #1b150e; border: none; border-radius: 5px; padding: 9px 18px; cursor: pointer; margin-top: 8px; }
     </style>
   </head>
   <body>
     <div id="app"></div>
 
-    <div id="hud">
-      <div id="resourceBar">
-        <div class="hud-item">
-          <span class="hud-label">GOLD</span>
-          <span id="goldValue" class="hud-value">0</span>
-        </div>
-        <div class="hud-item">
-          <span class="hud-label">POPULATION</span>
-          <span id="populationValue" class="hud-value">0</span>
-        </div>
-        <div class="hud-item">
-          <span class="hud-label">ARMY</span>
-          <span id="armyValue" class="hud-value">0</span>
-        </div>
-        <div class="hud-item">
-          <span class="hud-label">TERRITORY</span>
-          <span id="territoryValue" class="hud-value">0%</span>
-        </div>
-        <div class="hud-item">
-          <span class="hud-label">COMMIT %</span>
-          <input id="commitSlider" type="range" min="0" max="100" value="50" />
+    <div id="realmCard" class="panel">
+      <div id="realmHead">
+        <div id="realmBanner" class="banner"></div>
+        <div>
+          <div id="realmName" class="serif">Your Realm</div>
+          <div id="realmRank">Unfounded</div>
         </div>
       </div>
-      <div id="attitudePanel"></div>
+      <button id="lbToggle" type="button">LEADERBOARD ▾</button>
+      <table id="leaderboard"></table>
     </div>
 
-    <div id="errorBanner" class="hidden"></div>
+    <div id="hoverCard" class="panel hidden">
+      <div id="hoverBanner" class="banner"></div>
+      <div>
+        <div id="hoverName" class="serif"></div>
+        <div id="hoverStats"></div>
+      </div>
+    </div>
 
-    <div id="outcomeModal" class="hidden">
-      <div id="outcomeContent">
-        <h1 id="outcomeHeading"></h1>
+    <div id="clockPanel" class="panel">
+      <span id="clock" class="serif">0:00</span>
+      <button class="speedBtn" data-speed="0" type="button">❚❚</button>
+      <button class="speedBtn on" data-speed="1" type="button">1×</button>
+      <button class="speedBtn" data-speed="2" type="button">2×</button>
+      <button class="speedBtn" data-speed="4" type="button">4×</button>
+    </div>
+
+    <div id="attackList" class="panel"></div>
+
+    <div id="controlBar" class="panel">
+      <div class="stat">
+        <span class="statLabel">GOLD</span>
+        <span><span id="goldValue" class="statValue">0</span><span id="goldRate" class="rate"></span></span>
+      </div>
+      <div class="stat">
+        <span class="statLabel">POPULATION <span id="popRate" class="rate"></span></span>
+        <div class="bar"><div id="popFill" class="barFill"></div><div id="popText" class="barText"></div></div>
+      </div>
+      <div class="stat">
+        <span class="statLabel">ATTACK — <span id="ratioText">25%</span> · <span id="attackTroops">0</span> troops</span>
+        <input id="ratioSlider" type="range" min="5" max="100" step="5" value="25" />
+      </div>
+      <button id="settleBtn" type="button">Found settlement<small id="settleCost">750</small></button>
+    </div>
+
+    <div id="feed" class="panel"></div>
+    <div id="spawnToast" class="panel serif">Choose your starting location<small>Click open land. Scroll to zoom, drag to pan.</small></div>
+    <div id="toast" class="panel hidden"></div>
+
+    <div id="outcome" class="hidden">
+      <div id="outcomeBox" class="panel">
+        <h1 id="outcomeTitle" class="serif"></h1>
         <p id="outcomeBody"></p>
-        <button id="startNewMatchBtn" type="button">Start New Match</button>
+        <button id="restartBtn" type="button">New Match</button>
       </div>
     </div>
 

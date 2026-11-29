@@ -28,20 +28,3 @@ describe("createRng", () => {
   });
 });
 
-describe("IntentQueue", () => {
-  it("push then flush returns exactly the pushed intents in push order, leaving the queue empty", async () => {
-    const { IntentQueue } = await import("../../src/sim/intents/IntentQueue");
-    const queue = new IntentQueue();
-    const intentA = { kind: "BroadAttack" as const, realmId: "e0", targetTile: { x: 0, y: 0 }, commitPct: 50 };
-    const intentB = { kind: "BroadAttack" as const, realmId: "e1", targetTile: { x: 1, y: 1 }, commitPct: 25 };
-
-    queue.push(intentA as any);
-    queue.push(intentB as any);
-
-    const flushed = queue.flush();
-    expect(flushed).toEqual([intentA, intentB]);
-
-    const secondFlush = queue.flush();
-    expect(secondFlush).toEqual([]);
-  });
-});
