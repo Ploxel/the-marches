@@ -4,7 +4,7 @@
 // screen.
 import { armyUpkeep, atWar, incomeParts, maxPopulation, populationGrowth, upkeepParts } from "../sim/game/economy";
 import type { GameEvent, GameState } from "../sim/game/types";
-import { DAYS_PER_MONTH, formatDate } from "../sim/game/calendar";
+import { DAYS_PER_MONTH, activeCalendar, formatDate, formatLongDate, formatTime } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
 import { advantage, armiesOf, assaultBlocker, assaultCost, availableLevies, countyTerrain, garrison, maxArmies, menIn, supplyLimit } from "../sim/game/armies";
 import { regimentCap, regimentsOfRealm } from "../sim/game/actions";
@@ -118,12 +118,20 @@ export function showToast(message: string): void {
 const signed = (n: number) => (n >= 0 ? `+${n.toFixed(1)}` : n.toFixed(1));
 const landPct = (state: GameState, area: number) => `${((area / state.world.landArea) * 100).toFixed(1)}%`;
 
-export function renderHud(state: GameState, selectedArmy = 0, dayFrac = 0): void {
+let lastClock = "";
+/** Clock (every frame, v0.3): weekday, date and era; the time minute by minute at the speeds that show day and night. */
+export function renderClock(state: GameState, dayFrac: number, showTime: boolean): void {
+  const text = state.phase === "spawn" ? formatLongDate(state.tick) : `${formatLongDate(state.tick)}${showTime ? ` · ${formatTime(dayFrac)}` : ""}`;
+  if (text === lastClock) return;
+  lastClock = text;
+  $("clock").textContent = text;
+  $("clock").title = `Years counted ${activeCalendar().eraName} (${activeCalendar().era}).`;
+}
+
+export function renderHud(state: GameState, selectedArmy = 0): void {
   const player = state.realms[state.playerId]!;
 
   $("spawnToast").classList.toggle("hidden", state.phase !== "spawn");
-  const hour = state.phase === "play" ? Math.min(23, Math.floor(dayFrac * 24)) : 0;
-  $("clock").textContent = `${formatDate(state.tick)} · ${String(hour).padStart(2, "0")}:00`;
 
   // Realm card + leaderboard
   $("realmBanner").style.background = hex(player.color);

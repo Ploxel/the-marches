@@ -62,7 +62,7 @@
 
       /* Top-right: clock + speed */
       #clockPanel { top: 12px; right: 12px; padding: 6px 8px; display: flex; gap: 6px; align-items: center; }
-      #clock { font-size: 15px; min-width: 150px; text-align: center; }
+      #clock { font-size: 14px; min-width: 300px; text-align: center; font-variant-numeric: tabular-nums; }
       .speedBtn {
         background: rgba(255,255,255,0.05); border: 1px solid var(--panel-edge); color: var(--muted);
         border-radius: 4px; font: 600 12px/1 "Segoe UI", sans-serif; padding: 5px 7px; cursor: pointer;
@@ -245,13 +245,13 @@
     </div>
 
     <div id="clockPanel" class="panel">
-      <span id="clock" class="serif">1 January 1100</span>
+      <span id="clock" class="serif">Hearthday, 1 Deepfrost 1100 AC</span>
       <button class="speedBtn" data-speed="0" type="button" title="Pause (Space)">❚❚</button>
-      <button class="speedBtn" data-speed="1" type="button" title="Speed 1 (key 1)">1</button>
-      <button class="speedBtn on" data-speed="2" type="button" title="Speed 2 (key 2)">2</button>
-      <button class="speedBtn" data-speed="3" type="button" title="Speed 3 (key 3)">3</button>
-      <button class="speedBtn" data-speed="4" type="button" title="Speed 4 (key 4)">4</button>
-      <button class="speedBtn" data-speed="5" type="button" title="Speed 5 (key 5)">5</button>
+      <button class="speedBtn" data-speed="1" type="button" title="Speed 1: an hour per second (key 1)">1</button>
+      <button class="speedBtn on" data-speed="2" type="button" title="Speed 2: three hours per second (key 2)">2</button>
+      <button class="speedBtn" data-speed="3" type="button" title="Speed 3: a day every three seconds (key 3)">3</button>
+      <button class="speedBtn" data-speed="4" type="button" title="Speed 4: three days per second, no day and night (key 4)">4</button>
+      <button class="speedBtn" data-speed="5" type="button" title="Speed 5: a month per second, no day and night (key 5)">5</button>
     </div>
 
     <div id="attackList" class="panel"></div>

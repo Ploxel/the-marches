@@ -9,7 +9,8 @@ import { applyCommands, step } from "./sim/game/step";
 import { armiesOf, findPath, maxArmies } from "./sim/game/armies";
 import { canEnter } from "./sim/game/diplomacy";
 import { topLiege } from "./sim/game/territory";
-import { SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
+import { DAYLIGHT_MAX_SPEED, SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
+import { Sunlight } from "./render/sunlight";
 import type { GameState, HoldingKind } from "./sim/game/types";
 import { HOLDING_MIN_SPACING, holdingBlocker } from "./sim/game/actions";
 import type { World, WorldTiles } from "./sim/world/world";
@@ -28,7 +29,7 @@ import { SubGrid } from "./sim/world/subcells";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
 import { initTooltips } from "./ui/tooltip";
-import { initHud, renderBattleReport, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
+import { initHud, renderBattleReport, renderClock, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
 const WORLD_URL = `${import.meta.env.BASE_URL}world/avantrere`; // relative builds (tablet/artifact) too
 const DRAG_THRESHOLD_PX = 6;
@@ -47,6 +48,7 @@ interface Session {
   territory: Sprite;
   rivers: RiverLayer;
   roads: RoadLayer;
+  sun: Sunlight;
 }
 
 async function bootstrap(): Promise<void> {
@@ -84,15 +86,16 @@ async function bootstrap(): Promise<void> {
     const markers = new Markers(state, t, subgrid);
     const rivers = new RiverLayer(w, t, subgrid);
     const roads = new RoadLayer(state, t, subgrid);
+    const sun = new Sunlight(w.width, w.height);
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
-    container.addChild(terrain, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
+    container.addChild(terrain, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, sun.sprite, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads, sun };
   }
 
   session = newSession(Math.floor(Math.random() * 1e6), world, tiles);
@@ -475,6 +478,7 @@ async function bootstrap(): Promise<void> {
   let frame = 0;
   let hudAcc = 0;
   let lastZoomKey = NaN;
+  let lastLitSpeed = speed;
   app.ticker.add((ticker) => {
     const { state, overlay, overlayTex, labels, markers, camera } = session;
     const dt = Math.min(ticker.deltaMS, 250);
@@ -493,6 +497,13 @@ async function bootstrap(): Promise<void> {
       const newest = mine[mine.length - 1];
       if (newest) session.armies.selected = newest.id;
     }
+    // v0.3: the clock runs minute by minute between daily steps; armies glide; the sun moves.
+    const dayFrac = state.phase === "play" ? acc % 1 : 0.5;
+    session.armies.dayFrac = state.phase === "play" ? dayFrac : 0;
+    const daylight = speed === 0 ? lastLitSpeed <= DAYLIGHT_MAX_SPEED : speed <= DAYLIGHT_MAX_SPEED;
+    if (speed > 0) lastLitSpeed = speed;
+    session.sun.update(dayFrac * 24, daylight && state.phase === "play", dt / 1000);
+    renderClock(state, dayFrac, daylight);
     session.armies.update(camera.scale, dt / 1000);
     if (overlay.update()) overlayTex.source.update();
     frame++;
@@ -524,7 +535,7 @@ async function bootstrap(): Promise<void> {
     hudAcc += dt;
     if (hudAcc > 150) {
       hudAcc = 0;
-      renderHud(state, session.armies.selected, acc % 1);
+      renderHud(state, session.armies.selected);
       renderBattleReport(state);
       renderPanels(state);
     }

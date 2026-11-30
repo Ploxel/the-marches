@@ -3,7 +3,7 @@
 // Selected army shows a ring and its marching path; battles get crossed
 // swords, sieges a progress arc, routed armies fade.
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
-import { siegeProgress } from "../sim/game/armies";
+import { marchDays, siegeProgress, speedOf } from "../sim/game/armies";
 import { atSea, linkBetween } from "../sim/game/routes";
 import type { Army, GameState } from "../sim/game/types";
 import { formatCount } from "./labels";
@@ -54,10 +54,18 @@ export class ArmyLayer {
   }
 
   /** Interpolated tile-space centre of an army. */
+  /** Fraction of the current game day already elapsed (set each frame by the loop). */
+  dayFrac = 0;
+
   position(army: Army): { x: number; y: number } {
     const a = this.seatOf(army.county);
     const next = army.path[0];
-    if (next === undefined || army.progress <= 0) {
+    // v0.3: the sim moves armies once a day; between days they glide on (dayFrac of today's march).
+    let progress = army.progress;
+    if (next !== undefined && !army.battle && (army.state === "moving" || army.state === "routed") && this.dayFrac > 0) {
+      progress = Math.min(0.999, progress + this.dayFrac * (speedOf(this.state, army) / Math.max(0.5, marchDays(this.state, army.county, next))));
+    }
+    if (next === undefined || progress <= 0) {
       // Armies sharing a county stand side by side instead of overlapping.
       const slot = this.slots.get(army.id);
       if (slot && slot.n > 1) {
@@ -71,7 +79,7 @@ export class ArmyLayer {
       return a;
     }
     const b = this.seatOf(next);
-    return { x: a.x + (b.x - a.x) * army.progress, y: a.y + (b.y - a.y) * army.progress };
+    return { x: a.x + (b.x - a.x) * progress, y: a.y + (b.y - a.y) * progress };
   }
 
   /** Map-px position of a county seat (armies stand at seats). */

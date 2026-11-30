@@ -434,7 +434,7 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   });
 }
 
-function speedOf(state: GameState, army: Army): number {
+export function speedOf(state: GameState, army: Army): number {
   const c = characterById(state, army.commander);
   return c?.alive && c.trait === "Organizer" ? 1.25 : 1;
 }

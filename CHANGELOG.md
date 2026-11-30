@@ -8,7 +8,11 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 - **Map modes**: political, terrain, population, wealth, development and control, from a bar at the bottom left with a legend; M / Shift+M cycle.
 - **Chronicle**: the event log shows four lines and expands (click or L) into a dated, scrolling log; it can show your realm or all realms.
-- **Clock with hours** next to the date (display only: the sim still ticks once per day).
+- **Time, Hearts of Iron / Victoria 3 style**: new speeds — 1 h per second at speed 1, 3 h/s, a day every 3 s, 3 days/s, a month per second at speed 5. The sim still steps once per game day; between days the clock runs minute by minute and armies glide along their road.
+- **Day and night**: the land darkens to moonlit blue at night with warm dawns and dusks; local solar time follows longitude (the east sees the sun ~4 h before the west). Shown at speeds 1–3, faded out at 4–5 so fast play doesn't flicker.
+- **Avantrere calendar**: weekdays (Hearthday, Ploughday, Marketday, Ironday, Feastday, Prayerday, Restday), months of the farming year (Deepfrost, Thawing, Sowmonth, Greening, Blossomtide, Highsun, Haymonth, Reaping, Harvestmoon, Leaffall, Mistmonth, Longnight) and years After the Crowning (AC). Earth-like rhythm (365 days, 7-day weeks); one calendar per world.
+- **Natural sea depth**: depth grows with distance to the shore (shelves around every coast and island), nudged by a blurred Azgaar sea floor and smooth noise; no more triangles of shallow and deep water from Azgaar's large ocean cells.
+- **Tablets**: one finger pans, two fingers pinch-zoom, a tap clicks, a long press is a right click (march). `node scripts/build-tablet.mjs` builds a single-page version for the claude.ai viewer.
 - **Formula tooltips**: gold per month (base, county taxes, domain limit, tribute, hoarding, armies, men-at-arms, roads), population (people, room left, growth, full counties), and in the county panel its tax (people, land, then each multiplier) and its room for people (land, development, farms, capital).
 
 ## [0.2.0] — 2026-11-30
