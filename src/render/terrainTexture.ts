@@ -93,8 +93,9 @@ export function bakeTerrain(world: World, tiles: WorldTiles): HTMLCanvasElement 
       let c: RGB;
       if (world.water[cell]) {
         // Depth bands, tile by tile: light where it can be waded, dark where it is deep.
+        // Within a band, a gentle slope with the continuous depth so the bands read as one sea floor.
         const band = (world.lake[cell] ? LAKE : SEA)[tiles.depth[i]!]!;
-        const n = 1 + (hash(i) - 0.5) * 0.04;
+        const n = (1.04 - (tiles.shade[i]! / 255) * 0.1) * (1 + (hash(i) - 0.5) * 0.03);
         c = [band[0] * n, band[1] * n, band[2] * n];
       } else {
         // Pixel patchwork: sample the biome a little off-tile so biome edges

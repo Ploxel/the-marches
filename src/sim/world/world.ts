@@ -4,7 +4,7 @@
 // rendering. Pure data — the loader that fetches/decompresses lives in
 // src/render/loadWorld.ts so sim/ stays free of browser APIs.
 import { Terrain } from "./terrain";
-import { depthField, rasterizeRivers } from "./subcells";
+import { rasterizeRivers, waterDepth } from "./subcells";
 
 export interface WorldJson {
   format: number;
@@ -80,6 +80,8 @@ export interface WorldTiles {
   riverLinks: Uint8Array;
   /** Water depth class per tile (DEPTH_* in subcells.ts): sea, lakes and rivers; 0 on land. */
   depth: Uint8Array;
+  /** Continuous water depth per tile, 0 (shore) .. 255 (deepest), for the map colours (v0.3). */
+  shade: Uint8Array;
 }
 
 export const SEA_H = 20;
@@ -143,14 +145,15 @@ export function buildWorld(json: WorldJson): World {
   return w;
 }
 
-export function decodeTiles(world: Pick<World, "width" | "height" | "water" | "rivers" | "cx" | "cy">, raw: ArrayBuffer): WorldTiles {
+export function decodeTiles(world: Pick<World, "width" | "height" | "water" | "lake" | "rivers" | "cx" | "cy">, raw: ArrayBuffer): WorldTiles {
   const n = world.width * world.height;
   const cell = new Uint16Array(raw, 0, n);
   // v0.2: rivers are tiles — one tile wide along each Azgaar course, joined through tile sides
   // (replaces the imported 2-3 tile wide raster). The value is the river's size class.
   const { river, links } = rasterizeRivers(world, cell);
   const height = new Uint8Array(raw, n * 2, n);
-  return { cell, height, river, riverLinks: links, depth: depthField(world, cell, height, river) };
+  const { depth, shade } = waterDepth(world, cell, height, river);
+  return { cell, height, river, riverLinks: links, depth, shade };
 }
 
 export function neighborsOf(world: World, cell: number): Int32Array {

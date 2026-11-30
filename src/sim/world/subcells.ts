@@ -94,44 +94,106 @@ export function rasterizeRivers(world: Pick<World, "width" | "height" | "water" 
 export const DEPTH_NONE = 0, DEPTH_SHALLOW = 1, DEPTH_MEDIUM = 2, DEPTH_DEEP = 3;
 
 /**
- * Depth class per tile: sea and lakes from Azgaar height (sea level 20; tiles
- * store height × 2.5), smoothed over neighbouring water so bands follow the
- * shore instead of cell facets; rivers from their size class. Land is 0.
- * Built once per world; the map's colours and the movement rules both use it.
+ * Water depth per tile (v0.3 rework). Azgaar's sea heights come per Voronoi
+ * cell, and its open-ocean cells are large, so reading them directly gave
+ * triangles and wedges of shallow and deep water. Depth now grows with the
+ * distance to the nearest shore (shelves around every coast and island),
+ * nudged by a heavily blurred Azgaar height (so its real shallows and trenches
+ * still show, without their facets) and by smooth noise, so bands wander the
+ * way real ones do. Lakes shelve faster. `shade` (0..255) is the continuous
+ * depth for the map colours; `depth` its class for the movement rules.
+ * Rivers keep their size class. Land is 0. Built once per world.
  */
-export function depthField(world: Pick<World, "width" | "height" | "water">, cell: Uint16Array, height: Uint8Array, river: Uint8Array): Uint8Array {
-  const W = world.width, H = world.height;
-  const wet = (i: number) => !!world.water[cell[i]!];
-  let a = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) a[i] = wet(i) ? height[i]! / 2.5 : 20;
-  // Three box-blur passes over the water (land counts as the shore, at sea level).
+export function waterDepth(world: Pick<World, "width" | "height" | "water" | "lake">, cell: Uint16Array, height: Uint8Array, river: Uint8Array): { depth: Uint8Array; shade: Uint8Array } {
+  const W = world.width, H = world.height, n = W * H;
+  const wet = new Uint8Array(n);
+  for (let i = 0; i < n; i++) wet[i] = world.water[cell[i]!] ? 1 : 0;
+  // Chamfer distance to land (3-4 metric, in tenths of a tile... /3 per step).
+  const dist = new Float32Array(n);
+  for (let i = 0; i < n; i++) dist[i] = wet[i] ? 1e9 : 0;
+  const relax = (i: number, j: number, c: number) => {
+    if (dist[j]! + c < dist[i]!) dist[i] = dist[j]! + c;
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    if (!wet[i]) continue;
+    if (x > 0) relax(i, i - 1, 1);
+    if (y > 0) {
+      relax(i, i - W, 1);
+      if (x > 0) relax(i, i - W - 1, 1.414);
+      if (x < W - 1) relax(i, i - W + 1, 1.414);
+    }
+  }
+  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) {
+    const i = y * W + x;
+    if (!wet[i]) continue;
+    if (x < W - 1) relax(i, i + 1, 1);
+    if (y < H - 1) {
+      relax(i, i + W, 1);
+      if (x < W - 1) relax(i, i + W + 1, 1.414);
+      if (x > 0) relax(i, i + W - 1, 1.414);
+    }
+  }
+  // Azgaar's water height (0..20, 20 = sea level), blurred wide enough to lose the cell facets.
+  let hb = new Float32Array(n);
+  for (let i = 0; i < n; i++) hb[i] = wet[i] ? Math.min(20, height[i]! / 2.5) : 20;
+  const R = 7;
   for (let pass = 0; pass < 3; pass++) {
-    const b = new Float32Array(W * H);
+    const tmp = new Float32Array(n);
     for (let y = 0; y < H; y++) {
+      let sum = 0;
+      const row = y * W;
+      for (let x = -R; x <= R; x++) sum += hb[row + Math.min(W - 1, Math.max(0, x))]!;
       for (let x = 0; x < W; x++) {
-        const i = y * W + x;
-        if (!wet(i)) {
-          b[i] = 20;
-          continue;
-        }
-        let sum = 0, n = 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx, yy = y + dy;
-          if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
-          sum += a[yy * W + xx]!;
-          n++;
-        }
-        b[i] = sum / n;
+        tmp[row + x] = sum / (2 * R + 1);
+        sum += hb[row + Math.min(W - 1, x + R + 1)]! - hb[row + Math.max(0, x - R)]!;
       }
     }
-    a = b;
+    const out = new Float32Array(n);
+    for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (let y = -R; y <= R; y++) sum += tmp[Math.min(H - 1, Math.max(0, y)) * W + x]!;
+      for (let y = 0; y < H; y++) {
+        out[y * W + x] = sum / (2 * R + 1);
+        sum += tmp[Math.min(H - 1, y + R + 1) * W + x]! - tmp[Math.max(0, y - R) * W + x]!;
+      }
+    }
+    hb = out;
   }
-  const out = new Uint8Array(W * H);
-  for (let i = 0; i < W * H; i++) {
-    if (wet(i)) out[i] = a[i]! >= 17 ? DEPTH_SHALLOW : a[i]! >= 11 ? DEPTH_MEDIUM : DEPTH_DEEP;
-    else if (river[i]) out[i] = Math.min(DEPTH_DEEP, river[i]!);
+  const depth = new Uint8Array(n);
+  const shade = new Uint8Array(n);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    if (!wet[i]) {
+      if (river[i]) {
+        depth[i] = Math.min(DEPTH_DEEP, river[i]!);
+        shade[i] = depth[i]! * 70;
+      }
+      continue;
+    }
+    const lake = !!world.lake[cell[i]!];
+    const d = dist[i]!;
+    const shelf = 1 - Math.exp(-d / (lake ? 2.5 : 7)); // 0 at the shore, → 1 far out
+    const floor = 1 - hb[i]! / 20; // Azgaar: 0 at sea level, 1 deepest
+    const wander = (valueNoise(x / 28, y / 28) - 0.5) * 0.22 + (valueNoise(x / 9 + 50, y / 9 + 50) - 0.5) * 0.1;
+    let v = lake ? shelf * 0.85 + wander * 0.5 : shelf * 0.62 + floor * 0.38 + wander;
+    if (d <= 1.01) v = Math.min(v, 0.2); // the water touching the shore is always shallow
+    v = Math.max(0, Math.min(1, v));
+    shade[i] = Math.round(v * 255);
+    depth[i] = v < 0.3 ? DEPTH_SHALLOW : v < 0.58 ? DEPTH_MEDIUM : DEPTH_DEEP;
   }
-  return out;
+  return { depth, shade };
+}
+
+/** Smooth value noise in 0..1 (bilinear over a hashed lattice, smoothstep). */
+function valueNoise(x: number, y: number): number {
+  const x0 = Math.floor(x), y0 = Math.floor(y);
+  const fx = x - x0, fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const h = (a: number, b: number) => hash2(a, b) / 4294967296;
+  const top = h(x0, y0) + (h(x0 + 1, y0) - h(x0, y0)) * sx;
+  const bot = h(x0, y0 + 1) + (h(x0 + 1, y0 + 1) - h(x0, y0 + 1)) * sx;
+  return top + (bot - top) * sy;
 }
 
 /** A stable small integer from a pair of ints. */
