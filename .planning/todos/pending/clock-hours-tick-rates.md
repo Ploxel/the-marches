@@ -16,3 +16,9 @@ suggested_phase: web v0.3
 - Speed configurable in single-player; multiplayer uses a fixed real:game ratio (TBD, e.g. 1 game day = 1 real hour).
 - Character aging on its own scale so dynasties don't die in a real-time weekend
   (1 tick/real second => 1 game year ~2.4 real hours).
+
+**User input 2026-11-30:** multiplayer will run slower than 1 game day per real hour, maybe even less.
+So the hour tick matters for pacing: at that speed armies and caravans must move visibly within the hour,
+and economy/aging cannot use the same clock (a game year would take 15+ real days). The real-time
+pace ratio is left to the implementation ("como vayas viendo"). The v0.3 clock shows the hour already,
+but only as display: the sim still steps one day at a time.

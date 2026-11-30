@@ -1,0 +1,41 @@
+// Single-page build for the claude.ai artifact viewer (play on a tablet).
+// The viewer serves one HTML page plus data files: so the JS is bundled into
+// one file and inlined, the font comes from Google Fonts, and the packed tiles
+// ship as base64 text (raw binaries are not served). Output: dist-tablet/.
+//   node scripts/build-tablet.mjs
+import { build } from "vite";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = new URL("..", import.meta.url).pathname;
+const tmp = join(root, "dist-tablet/.vite");
+const out = join(root, "dist-tablet");
+rmSync(out, { recursive: true, force: true });
+await build({
+  root,
+  base: "./",
+  logLevel: "warn",
+  publicDir: false,
+  build: { outDir: tmp, emptyOutDir: true, chunkSizeWarningLimit: 4000, rolldownOptions: { output: { codeSplitting: false } } },
+});
+let html = readFileSync(join(tmp, "index.html"), "utf8");
+const jsName = readdirSync(join(tmp, "assets")).find((f) => f.endsWith(".js"));
+const js = readFileSync(join(tmp, "assets", jsName), "utf8");
+if (js.includes("</script")) throw new Error("bundle contains </script");
+html = html
+  .replace(/<!doctype html>\s*<html[^>]*>\s*<head>/i, "")
+  .replace(/<meta charset="UTF-8" \/>\s*/, "")
+  .replace(/<meta name="viewport"[^>]*>\s*/, "")
+  .replace(/<script type="module" crossorigin src="[^"]+"><\/script>\s*/, "")
+  .replace(/<link rel="stylesheet" crossorigin href="[^"]+">\s*/, "")
+  .replace("<title>The Marches</title>", '<title>The Marches</title>\n    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus+SC&display=swap">')
+  .replace(/<\/head>\s*<body>/, "")
+  .replace(/<\/body>\s*<\/html>\s*$/, "");
+html = `${html.trim()}\n<script type="module">\n${js}\n</script>\n`;
+writeFileSync(join(out, "the-marches.html"), html);
+const world = join(root, "public/world/avantrere");
+mkdirSync(join(out, "world/avantrere"), { recursive: true });
+copyFileSync(join(world, "world.json"), join(out, "world/avantrere/world.json"));
+writeFileSync(join(out, "world/avantrere/tiles.gz.b64.txt"), readFileSync(join(world, "tiles.gzbin")).toString("base64"));
+rmSync(tmp, { recursive: true, force: true });
+console.log(`dist-tablet/the-marches.html ${(html.length / 1024).toFixed(0)} KB`);
