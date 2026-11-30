@@ -3,7 +3,7 @@
 import type { Container } from "pixi.js";
 
 const ZOOM_STEP = 1.25;
-const MAX_SCALE = 48;
+const MAX_SCALE = 96; // v0.2: towns are drawn at half size, so allow twice the zoom
 const PAN_SPEED = 900; // px per second
 
 export class Camera {

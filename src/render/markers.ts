@@ -1,4 +1,4 @@
-// Living settlements (Phase 01.36, Crownage-style urban sprawl).
+// Living settlements (Phase 01.36, Crownage-style urban sprawl; v0.2: TOWN_SCALE halves every footprint).
 //
 // Growth is organic: each county has a fixed plan of house plots laid along
 // the roads that lead to its neighbouring counties (ribbon development) plus
@@ -32,10 +32,13 @@ const FIELDS = [0xb8b16a, 0x9fa85e, 0xc9b878, 0x8f9a55, 0xa89a5a];
 const TIER_POP = [300, 900, 2200, 5000];
 const TIER_NAMES = ["Hamlet", "Village", "Town", "City", "Great city"];
 const LOD1 = 1.4;
-const LOD2 = 4;
-const PLOT = 0.34; // tiles between plots along a road (exaggerated so towns read)
+/** v0.2: one knob for every town footprint (houses, plots, lanes, landmarks). 1 = the v0.1 size. */
+export const TOWN_SCALE = 0.5;
+const LOD2 = 4 / TOWN_SCALE;
+const PLOT = 0.34 * TOWN_SCALE; // tiles between plots along a road (exaggerated so towns read)
 const MAX_PLOTS = 520;
-const ART_PX = 0.042; // tiles per sprite art pixel (a house is ~0.4 tiles)
+const ART_PX = 0.042 * TOWN_SCALE; // tiles per sprite art pixel (a house is ~0.4 tiles at scale 1)
+const S = TOWN_SCALE;
 
 export function settlementTier(pop: number): number {
   let t = 0;
@@ -154,7 +157,7 @@ export class Markers {
     const tryPlot = (x: number, y: number, rot: number, key: number, d: number) => {
       if (!this.isLand(x, y)) return;
       // One house per ~0.3-tile cell: no stacked plots.
-      const cell = Math.round(x / 0.3) * 100003 + Math.round(y / 0.3);
+      const cell = Math.round(x / (0.3 * S)) * 100003 + Math.round(y / (0.3 * S));
       if (taken.has(cell)) return;
       taken.add(cell);
       plots.push({ x, y, rot, key, d, size: 0.8 + r() * 0.45, roof: Math.floor(r() * 4) });
@@ -171,25 +174,25 @@ export class Markers {
         y += Math.sin(a) * PLOT;
         for (const side of [-1, 1]) {
           if (r() < 0.12) continue; // gaps between plots
-          const off = 0.26 + r() * 0.06;
+          const off = (0.26 + r() * 0.06) * S;
           const px = x + Math.cos(a + (side * Math.PI) / 2) * off;
           const py = y + Math.sin(a + (side * Math.PI) / 2) * off;
           // Main roads (nearest neighbours) build up first.
-          tryPlot(px, py, a, k * PLOT * (1.05 + ri * 0.12) + r() * 0.2, k * PLOT);
+          tryPlot(px, py, a, (k * PLOT * (1.05 + ri * 0.12) + r() * 0.2 * S) / S, k * PLOT);
         }
       }
     });
     // Infill: blocks around the centre, aligned with the nearest road.
     for (let k = 0; k < 420; k++) {
-      const d = Math.sqrt(r()) * 4.2;
+      const d = Math.sqrt(r()) * 4.2 * S;
       const ang = r() * Math.PI * 2;
       const near = roads.reduce((best, rd) => (Math.abs(Math.sin(rd.a - ang)) < Math.abs(Math.sin(best.a - ang)) ? rd : best), roads[0]!);
-      if (d < 0.4) continue; // keep the market square open
+      if (d < 0.4 * S) continue; // keep the market square open
       // Snap infill into a rough grid aligned with the nearest road (blocks and lanes).
       const ca = Math.cos(near.a), sa = Math.sin(near.a);
-      const u0 = Math.round((Math.cos(ang) * d * ca + Math.sin(ang) * d * sa) / 0.42) * 0.42;
-      const v0 = Math.round((-Math.cos(ang) * d * sa + Math.sin(ang) * d * ca) / 0.36) * 0.36;
-      tryPlot(o.x + u0 * ca - v0 * sa + (r() - 0.5) * 0.06, o.y + u0 * sa + v0 * ca + (r() - 0.5) * 0.06, near.a + (r() < 0.8 ? 0 : Math.PI / 2), d * 0.95 + r() * 0.25, d);
+      const u0 = Math.round((Math.cos(ang) * d * ca + Math.sin(ang) * d * sa) / (0.42 * S)) * 0.42 * S;
+      const v0 = Math.round((-Math.cos(ang) * d * sa + Math.sin(ang) * d * ca) / (0.36 * S)) * 0.36 * S;
+      tryPlot(o.x + u0 * ca - v0 * sa + (r() - 0.5) * 0.06 * S, o.y + u0 * sa + v0 * ca + (r() - 0.5) * 0.06 * S, near.a + (r() < 0.8 ? 0 : Math.PI / 2), (d * 0.95 + r() * 0.25 * S) / S, d);
     }
     plots.sort((p, q) => p.key - q.key);
     const fieldSeeds = Array.from({ length: 48 }, () => {
@@ -205,13 +208,13 @@ export class Markers {
   private outline(h: Holding, n: number): { pts: number[]; extent: number } {
     const L = this.layout(h);
     const o = this.origin(h);
-    const reach = new Array(16).fill(0.35);
-    let extent = 0.35;
+    const reach = new Array(16).fill(0.35 * S);
+    let extent = 0.35 * S;
     for (let k = 0; k < n && k < L.plots.length; k++) {
       const p = L.plots[k]!;
       const a = Math.atan2(p.y - o.y, p.x - o.x);
       const b = ((Math.round((a / (Math.PI * 2)) * 16) % 16) + 16) % 16;
-      const d = Math.hypot(p.x - o.x, p.y - o.y) + 0.2;
+      const d = Math.hypot(p.x - o.x, p.y - o.y) + 0.2 * S;
       if (d > reach[b]) reach[b] = d;
       if (d > extent) extent = d;
     }
@@ -262,11 +265,11 @@ export class Markers {
     let mill: { x: number; y: number } | null = null;
     for (let k = 0; k < fields; k++) {
       const f = L.fieldSeeds[k]!;
-      const d = extent + 0.4 + f.r * (2 + tier * 0.5);
+      const d = extent + (0.4 + f.r * (2 + tier * 0.5)) * S;
       const fx = o.x + Math.cos(f.a) * d;
       const fy = o.y + Math.sin(f.a) * d;
       if (!this.isLand(fx, fy)) continue;
-      const s = 1 + tier * 0.12;
+      const s = (1 + tier * 0.12) * S;
       const fw = f.w * s;
       const fh = f.h * s;
       ground.poly(this.quad(fx, fy, f.rot, fw, fh)).fill({ color: f.color, alpha: 0.75 });
@@ -278,34 +281,34 @@ export class Markers {
           const oy = c * (j * fh) / 5.5;
           ground.moveTo(fx + ox - c * fw * 0.48, fy + oy - sn * fw * 0.48).lineTo(fx + ox + c * fw * 0.48, fy + oy + sn * fw * 0.48);
         }
-        ground.stroke({ width: 0.025, color: 0x000000, alpha: 0.12 });
-        ground.poly(this.quad(fx, fy, f.rot, fw, fh)).stroke({ width: 0.03, color: 0x4f5a32, alpha: 0.5 });
+        ground.stroke({ width: 0.025 * S, color: 0x000000, alpha: 0.12 });
+        ground.poly(this.quad(fx, fy, f.rot, fw, fh)).stroke({ width: 0.03 * S, color: 0x4f5a32, alpha: 0.5 });
       }
-      if (!mill && (has("farms") || tier >= 2) && k > 1) mill = { x: fx, y: fy - 0.5 };
+      if (!mill && (has("farms") || tier >= 2) && k > 1) mill = { x: fx, y: fy - 0.5 * S };
     }
     // Urban ground and the roads leading out of town.
     ground.poly(pts).fill({ color: URBAN, alpha: 0.18 });
     for (const road of L.roads) {
-      const len = Math.min(road.len * 0.5, extent + 2.5);
+      const len = Math.min(road.len * 0.5, extent + 2.5 * S);
       ground.moveTo(o.x, o.y).lineTo(o.x + Math.cos(road.a) * len, o.y + Math.sin(road.a) * len);
     }
-    ground.stroke({ width: Math.max(0.1, 1.4 / pxPerTile), color: ROAD, alpha: 0.85, cap: "round" });
+    ground.stroke({ width: Math.max(0.1 * S, 1.4 / pxPerTile), color: ROAD, alpha: 0.85, cap: "round" });
 
     // Houses as pixel sprites: stone near the centre, timber outside.
     const step = near ? 1 : 2;
     for (let k = 0; k < n && k < L.plots.length; k += step) {
       const p = L.plots[k]!;
-      const stone = p.d < 0.8 + tier * 0.3;
+      const stone = p.d < (0.8 + tier * 0.3) * S;
       const name: SpriteName = stone ? "stone" : p.roof === 0 ? "houseBrown" : p.d > extent * 0.75 ? "cottage" : "house";
       this.place(name, p.x, p.y, p.rot, near ? 1 : 1.3, near);
-      if (near && k % 7 === 3 && this.chimneys.length < 1200) this.chimneys.push(p.x, p.y - 0.12);
+      if (near && k % 7 === 3 && this.chimneys.length < 1200) this.chimneys.push(p.x, p.y - 0.12 * S);
     }
 
     // Walls hug the inner town (built walls, or any city): thick grey with a lit top.
     if (has("walls") || tier >= 3) {
       const inner = this.outline(h, Math.floor(n * 0.55)).pts;
-      this.top.poly(inner).stroke({ width: Math.max(0.16, 2.6 / pxPerTile), color: 0x6f7378, join: "round" });
-      this.top.poly(inner).stroke({ width: Math.max(0.07, 1.1 / pxPerTile), color: 0xb8bcc2, join: "round" });
+      this.top.poly(inner).stroke({ width: Math.max(0.16 * S, 2.6 / pxPerTile), color: 0x6f7378, join: "round" });
+      this.top.poly(inner).stroke({ width: Math.max(0.07 * S, 1.1 / pxPerTile), color: 0xb8bcc2, join: "round" });
     }
     if (mill && (near || tier >= 2)) this.place("windmill", mill.x, mill.y, 0, 1.5, near);
 
@@ -313,24 +316,24 @@ export class Markers {
     // Landmarks.
     if (has("barracks")) {
       const rd = L.roads[1] ?? L.roads[0]!;
-      this.place("hall", o.x + Math.cos(rd.a + 0.5) * 0.9, o.y + Math.sin(rd.a + 0.5) * 0.9, rd.a, 1.1, true);
+      this.place("hall", o.x + Math.cos(rd.a + 0.5) * 0.9 * S, o.y + Math.sin(rd.a + 0.5) * 0.9 * S, rd.a, 1.1, true);
     }
     if (has("market")) {
-      ground.circle(o.x + 0.05, o.y + 0.25, 0.42).fill({ color: 0xe2d3ae, alpha: 0.9 });
-      [0xb5487a, 0x2e8b57, 0xc8811e, 0x3d6a9a].forEach((col, k) => ground.rect(o.x - 0.25 + k * 0.15, o.y + 0.18, 0.11, 0.11).fill(col));
+      ground.circle(o.x + 0.05 * S, o.y + 0.25 * S, 0.42 * S).fill({ color: 0xe2d3ae, alpha: 0.9 });
+      [0xb5487a, 0x2e8b57, 0xc8811e, 0x3d6a9a].forEach((col, k) => ground.rect(o.x + (-0.25 + k * 0.15) * S, o.y + 0.18 * S, 0.11 * S, 0.11 * S).fill(col));
     }
     if (has("stables")) {
       const rd = L.roads[2] ?? L.roads[0]!;
-      const sx = o.x + Math.cos(rd.a + 0.3) * (extent + 0.6);
-      const sy = o.y + Math.sin(rd.a + 0.3) * (extent + 0.6);
-      ground.poly(this.quad(sx, sy, rd.a, 1.1, 0.7)).stroke({ width: 0.04, color: 0x6b5a3e });
+      const sx = o.x + Math.cos(rd.a + 0.3) * (extent + 0.6 * S);
+      const sy = o.y + Math.sin(rd.a + 0.3) * (extent + 0.6 * S);
+      ground.poly(this.quad(sx, sy, rd.a, 1.1 * S, 0.7 * S)).stroke({ width: 0.04 * S, color: 0x6b5a3e });
     }
     const landmark: SpriteName = county.kind === "castle" ? "keep" : county.kind === "temple" ? "church" : "hall";
-    this.place(landmark, o.x, o.y - 0.1, 0, 1.6 + tier * 0.15, true);
+    this.place(landmark, o.x, o.y - 0.1 * S, 0, 1.6 + tier * 0.15, true);
     if (capital) {
-      const top = o.y - 1.3;
-      this.top.moveTo(o.x + 0.3, o.y - 0.4).lineTo(o.x + 0.3, top).stroke({ width: 0.05, color: INK });
-      this.top.poly([o.x + 0.3, top, o.x + 0.95, top + 0.17, o.x + 0.3, top + 0.34]).fill(realm.color).stroke({ width: 0.03, color: INK });
+      const top = o.y - 1.3 * S;
+      this.top.moveTo(o.x + 0.3 * S, o.y - 0.4 * S).lineTo(o.x + 0.3 * S, top).stroke({ width: 0.05 * S, color: INK });
+      this.top.poly([o.x + 0.3 * S, top, o.x + 0.95 * S, top + 0.17 * S, o.x + 0.3 * S, top + 0.34 * S]).fill(realm.color).stroke({ width: 0.03 * S, color: INK });
     }
   }
 
@@ -342,7 +345,7 @@ export class Markers {
       const s = this.nextSprite();
       s.texture = tex;
       s.anchor.set(0.5, 0.75);
-      s.position.set(x + 0.09, y + 0.11);
+      s.position.set(x + 0.09 * S, y + 0.11 * S);
       s.rotation = rot;
       s.scale.set(k);
       s.tint = 0x000000;
@@ -441,7 +444,7 @@ export class Markers {
           const label = tier >= 2 ? `${h.name} · ${formatCount(pop)}` : h.name;
           if (t.text !== label) t.text = label;
           const o = this.origin(h);
-          t.position.set(o.x, o.y + 0.5);
+          t.position.set(o.x, o.y + 0.5 * S);
           t.visible = true;
         }
       }
@@ -460,10 +463,10 @@ export class Markers {
       g.circle(o.x, o.y, Math.max(0.8, 3 / pxPerTile)).stroke({ width: 1 / pxPerTile, color: INK, alpha: 0.7 });
       return;
     }
-    g.rect(o.x - 0.7, o.y - 0.5, 1.4, 1).fill({ color: 0xc9b48c, alpha: 0.85 }).stroke({ width: Math.max(0.04, 1 / pxPerTile), color: 0x6b5a3e });
-    g.rect(o.x - 0.7, o.y + 0.6, 1.4 * progress, 0.15).fill(0xe2b04a);
-    for (const dx of [-0.45, 0, 0.45]) g.moveTo(o.x + dx, o.y - 0.45).lineTo(o.x + dx, o.y + 0.4);
-    g.moveTo(o.x - 0.6, o.y - 0.1).lineTo(o.x + 0.6, o.y - 0.1).stroke({ width: Math.max(0.05, 1.2 / pxPerTile), color: 0x6b5a3e });
+    g.rect(o.x - 0.7 * S, o.y - 0.5 * S, 1.4 * S, S).fill({ color: 0xc9b48c, alpha: 0.85 }).stroke({ width: Math.max(0.04 * S, 1 / pxPerTile), color: 0x6b5a3e });
+    g.rect(o.x - 0.7 * S, o.y + 0.6 * S, 1.4 * S * progress, 0.15 * S).fill(0xe2b04a);
+    for (const dx of [-0.45, 0, 0.45]) g.moveTo(o.x + dx * S, o.y - 0.45 * S).lineTo(o.x + dx * S, o.y + 0.4 * S);
+    g.moveTo(o.x - 0.6 * S, o.y - 0.1 * S).lineTo(o.x + 0.6 * S, o.y - 0.1 * S).stroke({ width: Math.max(0.05 * S, 1.2 / pxPerTile), color: 0x6b5a3e });
   }
 
   scaleNames(pxPerTile: number): void {
