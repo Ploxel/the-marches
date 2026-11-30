@@ -67,14 +67,6 @@ export interface Holding {
   daysLeft: number;
 }
 
-/** A house laid out in a county (v0.2): map position in tiles, street direction, days of work left. */
-export interface House {
-  x: number;
-  y: number;
-  rot: number;
-  daysLeft: number;
-}
-
 /** Dynamic county data (D-37); geography lives in state.geo.counties[id]. */
 export interface County {
   id: number;
@@ -92,10 +84,6 @@ export interface County {
   levies: number;
   /** People living here (v0.2): grows toward countyPopCap, moves with the land. */
   population: number;
-  /** Houses (v0.2): standing ones shelter HOUSE_POP people each. */
-  houses: House[];
-  /** Player counties only: the steward lays out houses here instead of the player. */
-  autoHouses: boolean;
 }
 
 /** Colonisation of an unclaimed county (replaces 1.1's open-land waves). */
@@ -237,8 +225,6 @@ export type Command =
   | { kind: "build"; county: number; building: BuildingId }
   | { kind: "convert"; county: number; holding: HoldingKind }
   | { kind: "foundHolding"; county: number; cell: number; holding: HoldingKind }
-  | { kind: "buildHouses"; county: number; spots: { x: number; y: number; rot: number }[] }
-  | { kind: "setAutoHouses"; county: number; on: boolean }
   | { kind: "assignCommander"; army: number; character: number }
   | { kind: "assault"; army: number }
   | { kind: "merge"; army: number; into: number }

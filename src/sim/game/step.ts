@@ -12,7 +12,6 @@ import { blocArea, claimsTick, startClaim } from "./territory";
 import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./diplomacy";
 import { createTitle, duchiesTick } from "./duchies";
 import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
-import { buildHouses, stewardTick } from "./houses";
 import type { Command, GameState } from "./types";
 import { VICTORY_SHARE } from "./types";
 
@@ -47,12 +46,6 @@ function applyCommand(state: GameState, cmd: Command): void {
       return;
     case "foundHolding":
       if (playing) foundHolding(state, player, cmd.county, cmd.cell, cmd.holding);
-      return;
-    case "buildHouses":
-      if (playing && Array.isArray(cmd.spots)) buildHouses(state, player, cmd.county, cmd.spots);
-      return;
-    case "setAutoHouses":
-      if (playing && state.countyOwner[cmd.county] === player.id) state.counties[cmd.county]!.autoHouses = cmd.on;
       return;
     case "convert":
       if (playing) convertHolding(state, player, cmd.county, cmd.holding);
@@ -166,7 +159,6 @@ export function step(state: GameState): void {
   vassalsTick(state);
   duchiesTick(state);
   countiesTick(state);
-  stewardTick(state);
   militaryTick(state);
   charactersTick(state);
   economyTick(state);

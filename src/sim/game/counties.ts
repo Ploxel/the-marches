@@ -3,7 +3,6 @@
 // and levies once a realm holds it.
 import { BUILDINGS, HOLDINGS } from "./units";
 import { holdingsTick } from "./actions";
-import { housesTick, housingCap } from "./houses";
 import type { County, GameState, HoldingKind } from "./types";
 
 const CONTROL_PER_DAY = 0.2;
@@ -29,7 +28,7 @@ export function holdingStats(county: County) {
 }
 
 export function createCountyData(id: number, kind: HoldingKind, development: number): County {
-  return { id, kind, holdings: [], occupier: 0, development, control: 100, buildings: [], construction: null, levies: 0, population: 0, houses: [], autoHouses: false };
+  return { id, kind, holdings: [], occupier: 0, development, control: 100, buildings: [], construction: null, levies: 0, population: 0 };
 }
 
 export function countiesOf(state: GameState, realmId: number): County[] {
@@ -71,13 +70,8 @@ export function countyPopulation(_state: GameState, county: County): number {
   return county.population;
 }
 
-/** People the county can hold: the lower of what its land feeds and what its houses shelter (v0.2). */
+/** People the county can hold: its land, development, farms and the seat of the realm. */
 export function countyPopCap(state: GameState, county: County): number {
-  return Math.min(countyLandCap(state, county), housingCap(county));
-}
-
-/** People the land can feed: fertility, development, farms and the seat of the realm. */
-export function countyLandCap(state: GameState, county: County): number {
   const realm = state.realms[state.countyOwner[county.id]!];
   const fert = state.geo.counties[county.id]!.fertility;
   let cap = fert * POP_PER_FERTILITY + county.development * POP_PER_DEVELOPMENT + (county.buildings.includes("farms") ? FARMS_POP : 0);
@@ -124,14 +118,11 @@ export function takeRealmPop(state: GameState, realmId: number, men: number): vo
 export function countyPopGrowth(state: GameState, county: County, atWar: boolean): number {
   const realm = state.realms[state.countyOwner[county.id]!];
   if (!realm || county.occupier) return 0;
-  const land = countyLandCap(state, county);
-  const cap = Math.min(land, housingCap(county));
+  const cap = countyPopCap(state, county);
   if (county.population > cap) return -(county.population - cap) * OVERCAP_DECLINE;
-  // Growth follows what the land can feed; homes are a hard ceiling (no room, no growth).
-  let rate = GROWTH_PER_HEAD * (county.population + GROWTH_SEED) * (1 - county.population / Math.max(1, land));
+  let rate = GROWTH_PER_HEAD * (county.population + GROWTH_SEED) * (1 - county.population / Math.max(1, cap));
   if (atWar) rate *= WAR_GROWTH_FACTOR;
-  if (realm.kind === "minor") rate *= MINOR_GROWTH_FACTOR;
-  return Math.min(rate, cap - county.population);
+  return realm.kind === "minor" ? rate * MINOR_GROWTH_FACTOR : rate;
 }
 
 /** Recompute every realm's cached population from its counties (daily, cancels float drift). */
@@ -165,7 +156,6 @@ export function countiesTick(state: GameState): void {
     if (a.owner === owner) ownIn.add(a.county);
   }
   holdingsTick(state, enemyIn);
-  housesTick(state, enemyIn);
   const o = state.countyOwner;
   for (let i = 0; i < o.length; i++) {
     const ownerId = o[i]!;

@@ -10,8 +10,7 @@ import { advantage, armiesOf, assaultBlocker, assaultCost, availableLevies, coun
 import { regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
-import { countiesOf, countyLandCap, countyName } from "../sim/game/counties";
-import { housingCap } from "../sim/game/houses";
+import { countyName } from "../sim/game/counties";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { cbLabel, opinion, sideOf, warsOf, warscore } from "../sim/game/diplomacy";
 import { relationText } from "./panels";
@@ -146,10 +145,7 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
   $("popText").textContent = `${formatCount(player.population)} / ${formatCount(cap)}`;
   const war = player.alive && atWar(state, player);
   const growth = player.alive ? populationGrowth(state, player) * DAYS_PER_MONTH : 0;
-  // v0.2: say why growth stalls when the homes, not the land, are the limit.
-  const homesFull = player.alive && countiesOf(state, player.id).some((c) => housingCap(c) < countyLandCap(state, c) && c.population >= housingCap(c) - 1);
-  $("popRate").textContent = `${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo${war ? " · war" : ""}${homesFull ? " · homes full" : ""}`;
-  $("popRate").title = homesFull ? "Some counties have no room left: open them and Build houses (or let the steward)." : "";
+  $("popRate").textContent = `${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo${war ? " · war" : ""}`;
   const fielded = armiesOf(state, player.id).length;
   const cap2 = maxArmies(player);
   $("raiseInfo").textContent = `${fielded}/${cap2} · ${formatCount(availableLevies(state, player.id))} levies`;
