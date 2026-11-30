@@ -2,7 +2,7 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
-## [Unreleased] — v0.3 (branch `ccr-f3e2828c-qrt4h4`)
+## [0.3.0] — 2026-11-30
 
 ### Added
 
@@ -20,8 +20,17 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 - **Main menu**: logo, title, the main theme (`public/audio/menu-theme.mp4`, plays from the first click; on/off toggle), New kingdom (name and banner tincture, then choose your land), Load game, Settings and Credits; Multiplayer shown as in development.
 - **Save files**: save the match to a JSON file and load it in any browser (game menu or main menu). The fixed geography is rebuilt from the world and the seed; the world's hash is checked; a loaded match plays on exactly as the original (tested over 300 days with the AI).
 - **Game menu** (Esc or ☰; the match pauses): resume, save, load, leaderboard, settings, exit to main menu. The leaderboard left the screen.
+- **Bottom of the screen left free**: raising armies and men-at-arms live in the Military window, diplomacy in its own window; wars, works and settlers in the outliner (icons, counts, war score bars). The clock shows the date above the speed buttons.
 - **New HUD** (Victoria 3 layout, CK3 look; plan in `.planning/UI-PLAN.md`): top bar with the realm crest (banner → Realm, portrait → Character) and resources with breakdowns — gold, population, levies, and Prestige, Piety, Authority, Mana as placeholders; left rail of windows — Realm, Economy (budget, payday, richest counties), Military, Diplomacy, Vassals, Ledger, and Council, Court, Laws, Faith, Culture, Innovations, Decisions, Intrigue as placeholders that say what they will hold (F1–F6 open the main ones); windows open on the left; outliner on the right with armies, wars, works, settlers and roads.
 - **Formula tooltips**: gold per month (base, county taxes, domain limit, tribute, hoarding, armies, men-at-arms, roads), population (people, room left, growth, full counties), and in the county panel its tax (people, land, then each multiplier) and its room for people (land, development, farms, capital).
+
+### Known issues
+
+- Saving to a file does not work in the claude.ai tablet page (the viewer blocks downloads); loading does.
+- Prestige, Piety, Authority, Mana and eight rail windows are placeholders.
+- Hours are display-only: the sim steps once per day; armies glide between days.
+- The army still fights by headcount: the rework (levies vs professional troops) is next.
+- Not playtested by hand.
 
 ## [0.2.0] — 2026-11-30
 

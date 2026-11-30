@@ -6,8 +6,7 @@ import { armyUpkeep, atWar, incomeParts, maxPopulation, populationGrowth, upkeep
 import type { GameEvent, GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, activeCalendar, formatDate, formatLongDate, formatTime } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
-import { advantage, armiesOf, assaultBlocker, assaultCost, availableLevies, countyTerrain, garrison, maxArmies, menIn, supplyLimit } from "../sim/game/armies";
-import { regimentCap, regimentsOfRealm } from "../sim/game/actions";
+import { advantage, armiesOf, assaultBlocker, assaultCost, availableLevies, countyTerrain, garrison, menIn, supplyLimit } from "../sim/game/armies";
 import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap } from "../sim/game/counties";
@@ -18,7 +17,7 @@ import { MOON_DAYS, moonPhaseName } from "../render/sunlight";
 import { weatherLine, weatherTip } from "./weatherUi";
 import { atSea } from "../sim/game/routes";
 import { TRAITS, UNITS } from "../sim/game/units";
-import { cbLabel, opinion, sideOf, warsOf, warscore } from "../sim/game/diplomacy";
+import { opinion } from "../sim/game/diplomacy";
 import { relationText } from "./panels";
 import { blocArea, blocOf, topLiege, vassalsOf } from "../sim/game/territory";
 
@@ -72,9 +71,7 @@ export function initHud(h: HudHandlers): void {
     feedAll = !feedAll;
     feedSeen = -1;
   });
-  $("raiseBtn").addEventListener("click", () => h.onRaise());
   $("disbandBtn").addEventListener("click", () => h.onDisband());
-  $("maaBtn").addEventListener("click", () => h.onMenAtArms());
   $("assaultBtn").addEventListener("click", () => h.onAssault());
   $("mergeBtn").addEventListener("click", () => h.onMerge());
   $("splitBtn").addEventListener("click", () => h.onSplit());
@@ -87,11 +84,6 @@ export function initHud(h: HudHandlers): void {
   $("portraitBtn").innerHTML = PORTRAIT_SVG;
   $("realmBanner").addEventListener("click", () => openWindow("realm"));
   $("portraitBtn").addEventListener("click", () => openWindow("character"));
-  $("diploBtn").addEventListener("click", () => h.onDiplomacy());
-  $("attackList").addEventListener("pointerdown", (e) => {
-    const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-war]");
-    if (chip) h.onOpenWar(Number(chip.dataset.war));
-  });
 }
 
 export function resetHud(): void {
@@ -164,7 +156,6 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     : state.phase === "spawn" ? "Unfounded" : "Fallen";
 
   // Control bar and the top bar's resources (v0.3)
-  $("controlBar").classList.toggle("hidden", !player.alive);
   $("tbChips").classList.toggle("hidden", !player.alive);
   if (player.alive) {
     const ready = availableLevies(state, player.id);
@@ -198,12 +189,6 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
       { label: "Room left (land can feed)", value: Math.max(0, cap - player.population) },
     ], cap, "cap", `Growth ${growth >= 0 ? "+" : ""}${formatCount(growth)}/month${war ? " (×0.7 at war)" : ""}. ${full} of ${mine.length} counties are full: develop them, build farms or take more land.`, 0);
   }
-  const fielded = armiesOf(state, player.id).length;
-  const cap2 = maxArmies(player);
-  $("raiseInfo").textContent = `${fielded}/${cap2} · ${formatCount(availableLevies(state, player.id))} levies`;
-  $("raiseBtn").title = "Call up levies and men-at-arms (R rallies at the county nearest the cursor)";
-  $("maaInfo").textContent = `${regimentsOfRealm(state, player.id).length}/${regimentCap(state, player)} regiments`;
-  $<HTMLButtonElement>("raiseBtn").disabled = state.phase !== "play" || fielded >= cap2;
 
   // Selected army
   const army = state.armies.find((a) => a.id === selectedArmy);
@@ -255,25 +240,7 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     $<HTMLButtonElement>("battleBtn").disabled = !army.battle;
   }
 
-  // Settlers under way
-  // Wars (click to open) and settlers under way
-  const wars = warsOf(state, player.id);
-  $("diploInfo").textContent = wars.length ? `${wars.length} war${wars.length > 1 ? "s" : ""}` : "at peace";
-  const warChips = wars.map((w) => {
-    const mySide = sideOf(w, player.id);
-    const v = warscore(state, w) * (mySide === 0 ? 1 : -1);
-    const foe = state.realms[mySide === 0 ? w.defender : w.attacker]!;
-    const fill = Math.min(50, Math.abs(v) / 2);
-    const style = v >= 0 ? `left:50%;width:${fill}%;background:#86b46c` : `left:${50 - fill}%;width:${fill}%;background:#d0573f`;
-    const bar = `<div class="wsBar"><div class="wsFill" style="${style}"></div><div class="wsMid"></div></div>`;
-    return `<span class="atk war" data-war="${w.id}" title="${cbLabel(state, w.cb)} — click for details"><span class="swatch" style="background:${hex(foe.color)}"></span>⚔ ${foe.name} ${bar}<b>${v >= 0 ? "+" : ""}${Math.round(v)}</b></span>`;
-  });
-  const claims = state.claims
-    .filter((c) => c.realm === player.id)
-    .map((c) => `<span class="atk">⛺ ${countyName(state, c.county)} · ${c.daysLeft}d</span>`);
-  void claims; // v0.3: settlers moved to the outliner
-  const strip = warChips.join("");
-  if ($("attackList").innerHTML !== strip) $("attackList").innerHTML = strip;
+  // v0.3: wars and settlers are in the outliner; the bottom of the screen stays free.
 
   // Chronicle (newest on top)
   if (state.events.length !== feedSeen) {
