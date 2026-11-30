@@ -44,7 +44,11 @@ const TERRAIN_TEXT = ["Deep sea", "Coastal waters", "Desert", "Plains", "Grassla
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
-const FEED_SIZE = 6;
+/** Chronicle (v0.3): a few lines by default, a scrolling log when expanded; own bloc or all realms. */
+const FEED_SMALL = 4;
+const FEED_BIG = 80;
+let feedOpen = false;
+let feedAll = false;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let lbOpen = true;
 let feedSeen = 0;
@@ -55,6 +59,14 @@ export function initHud(h: HudHandlers): void {
       setSpeedDisplay(Number(b.dataset.speed));
       h.onSpeed(Number(b.dataset.speed));
     });
+  });
+  $("feedToggle").addEventListener("click", () => {
+    feedOpen = !feedOpen;
+    feedSeen = -1;
+  });
+  $("feedScope").addEventListener("click", () => {
+    feedAll = !feedAll;
+    feedSeen = -1;
   });
   $("raiseBtn").addEventListener("click", () => h.onRaise());
   $("disbandBtn").addEventListener("click", () => h.onDisband());
@@ -82,7 +94,8 @@ export function initHud(h: HudHandlers): void {
 
 export function resetHud(): void {
   feedSeen = 0;
-  $("feed").innerHTML = "";
+  $("feedList").innerHTML = "";
+  $("feed").classList.add("hidden");
   $("outcome").classList.add("hidden");
   $("spawnToast").classList.remove("hidden");
 }
@@ -104,11 +117,12 @@ export function showToast(message: string): void {
 const signed = (n: number) => (n >= 0 ? `+${n.toFixed(1)}` : n.toFixed(1));
 const landPct = (state: GameState, area: number) => `${((area / state.world.landArea) * 100).toFixed(1)}%`;
 
-export function renderHud(state: GameState, selectedArmy = 0): void {
+export function renderHud(state: GameState, selectedArmy = 0, dayFrac = 0): void {
   const player = state.realms[state.playerId]!;
 
   $("spawnToast").classList.toggle("hidden", state.phase !== "spawn");
-  $("clock").textContent = formatDate(state.tick);
+  const hour = state.phase === "play" ? Math.min(23, Math.floor(dayFrac * 24)) : 0;
+  $("clock").textContent = `${formatDate(state.tick)} · ${String(hour).padStart(2, "0")}:00`;
 
   // Realm card + leaderboard
   $("realmBanner").style.background = hex(player.color);
@@ -221,19 +235,27 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
   const strip = warChips.join("") + claims.join("");
   if ($("attackList").innerHTML !== strip) $("attackList").innerHTML = strip;
 
-  // Event feed (newest on top)
-  if (state.events.length > feedSeen) {
+  // Chronicle (newest on top)
+  if (state.events.length !== feedSeen) {
     feedSeen = state.events.length;
-    // v0.2: only what concerns the player's realm and vassals — plus the fall of a kingdom.
+    // v0.2: by default only what concerns the player's realm and vassals — plus the fall of a kingdom.
     const bloc = new Set(player.alive ? blocOf(state, player.id) : [player.id]);
     const mine = (e: GameEvent) =>
-      bloc.has(e.realm) || (e.about ?? []).some((r) => bloc.has(r)) || (e.kind === "eliminated" && state.realms[e.realm]?.kind === "kingdom");
+      feedAll || bloc.has(e.realm) || (e.about ?? []).some((r) => bloc.has(r)) || (e.kind === "eliminated" && state.realms[e.realm]?.kind === "kingdom");
+    const size = feedOpen ? FEED_BIG : FEED_SMALL;
     const relevant: GameEvent[] = [];
-    for (let i = state.events.length - 1; i >= 0 && relevant.length < FEED_SIZE && i >= state.events.length - 400; i--) {
+    for (let i = state.events.length - 1; i >= 0 && relevant.length < size && i >= state.events.length - 2000; i--) {
       if (mine(state.events[i]!)) relevant.push(state.events[i]!);
     }
-    $("feed").innerHTML = relevant
-      .map((e) => `<div class="ev ${e.kind}"><span class="swatch" style="background:${hex(state.realms[e.realm]?.color ?? 0x888888)}"></span>${e.text}</div>`)
+    $("feed").classList.toggle("hidden", !relevant.length && !feedAll);
+    $("feed").classList.toggle("open", feedOpen);
+    $("feedToggle").textContent = feedOpen ? "CHRONICLE ▾" : "CHRONICLE ▸";
+    $("feedScope").textContent = feedAll ? "All realms" : "My realm";
+    $("feedList").innerHTML = relevant
+      .map((e) => {
+        const date = feedOpen ? `<span class="evDate">${formatDate(e.tick)}</span>` : "";
+        return `<div class="ev ${e.kind}">${date}<span class="swatch" style="background:${hex(state.realms[e.realm]?.color ?? 0x888888)}"></span>${e.text}</div>`;
+      })
       .join("");
   }
 

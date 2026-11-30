@@ -182,8 +182,14 @@
       .atk.incoming { color: var(--red); }
 
       /* Bottom-right: event feed */
-      #feed { right: 12px; bottom: 100px; width: 270px; max-height: 180px; overflow: hidden; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-      #feed:empty { display: none; }
+      #feed { right: 12px; bottom: 100px; width: 270px; padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+      #feedHead { display: flex; justify-content: space-between; align-items: center; }
+      #feedHead button { background: none; border: none; color: var(--muted); font: 600 11px/1 "Segoe UI", sans-serif; letter-spacing: 0.08em; padding: 3px 0; cursor: pointer; }
+      #feedScope { letter-spacing: 0 !important; font-weight: 400 !important; text-decoration: underline dotted; }
+      #feedList { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow: hidden; }
+      #feed.open { width: 340px; }
+      #feed.open #feedList { max-height: 45vh; overflow-y: auto; }
+      .evDate { display: block; color: var(--muted); font-size: 10px; }
       .ev { opacity: 0.92; }
       .ev.attacked { color: #f08a72; }
       .ev.eliminated { color: var(--gold); }
@@ -287,7 +293,10 @@
     <div id="selBox" class="hidden"></div>
     <div id="battleReport" class="panel hidden"></div>
 
-    <div id="feed" class="panel"></div>
+    <div id="feed" class="panel hidden">
+      <div id="feedHead"><button id="feedToggle" type="button" title="Expand the chronicle (L)">CHRONICLE ▸</button><button id="feedScope" type="button" title="Show events of all realms">My realm</button></div>
+      <div id="feedList"></div>
+    </div>
     <div id="spawnToast" class="panel serif">Choose your starting county<small>Click an unclaimed county with room around it. Scroll to zoom, drag to pan.</small></div>
     <div id="toast" class="panel hidden"></div>
 

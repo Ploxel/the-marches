@@ -195,6 +195,7 @@ async function bootstrap(): Promise<void> {
       speed = Math.min(5, Math.max(1, (speed || lastSpeed) + (e.key === "+" ? 1 : -1)));
       setSpeedDisplay(speed);
     }
+    if (e.key === "l") document.getElementById("feedToggle")!.click();
     if (e.key === "m" || e.key === "M") modes.cycle(e.shiftKey ? -1 : 1);
     if (e.key === "r") openRaiseNear(hoverCounty);
     if (e.key === "Delete" || e.key === "x") {
@@ -465,7 +466,7 @@ async function bootstrap(): Promise<void> {
     hudAcc += dt;
     if (hudAcc > 150) {
       hudAcc = 0;
-      renderHud(state, session.armies.selected);
+      renderHud(state, session.armies.selected, acc % 1);
       renderBattleReport(state);
       renderPanels(state);
     }
