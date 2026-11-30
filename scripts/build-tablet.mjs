@@ -37,5 +37,8 @@ const world = join(root, "public/world/avantrere");
 mkdirSync(join(out, "world/avantrere"), { recursive: true });
 copyFileSync(join(world, "world.json"), join(out, "world/avantrere/world.json"));
 writeFileSync(join(out, "world/avantrere/tiles.gz.b64.txt"), readFileSync(join(world, "tiles.gzbin")).toString("base64"));
+// Logo and icons (served as image files next to the page).
+mkdirSync(join(out, "brand"), { recursive: true });
+for (const f of readdirSync(join(root, "public/brand"))) copyFileSync(join(root, "public/brand", f), join(out, "brand", f));
 rmSync(tmp, { recursive: true, force: true });
 console.log(`dist-tablet/the-marches.html ${(html.length / 1024).toFixed(0)} KB`);
