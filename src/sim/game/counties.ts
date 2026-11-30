@@ -70,14 +70,28 @@ export function countyPopulation(_state: GameState, county: County): number {
   return county.population;
 }
 
-/** People the county can hold: its land, development, farms and the seat of the realm. */
-export function countyPopCap(state: GameState, county: County): number {
+/** People the county can hold, as its parts (v0.3 tooltips): land, development, farms, then the capital and minor-realm factors. */
+export function countyPopCapParts(state: GameState, county: County): { label: string; value: number; mul?: boolean }[] {
   const realm = state.realms[state.countyOwner[county.id]!];
   const fert = state.geo.counties[county.id]!.fertility;
-  let cap = fert * POP_PER_FERTILITY + county.development * POP_PER_DEVELOPMENT + (county.buildings.includes("farms") ? FARMS_POP : 0);
-  if (realm?.capital === county.id) cap = cap * CAPITAL_FACTOR + CAPITAL_POP;
-  if (realm && realm.kind === "minor" && !realm.liege) cap *= MINOR_LAND_FACTOR;
-  return cap;
+  const parts: { label: string; value: number; mul?: boolean }[] = [
+    { label: "Land", value: fert * POP_PER_FERTILITY },
+    { label: "Development", value: county.development * POP_PER_DEVELOPMENT },
+  ];
+  if (county.buildings.includes("farms")) parts.push({ label: "Farms", value: FARMS_POP });
+  if (realm?.capital === county.id) {
+    const before = parts.reduce((s, p) => s + p.value, 0);
+    parts.push({ label: "Capital", value: before * (CAPITAL_FACTOR - 1) + CAPITAL_POP });
+  }
+  if (realm && realm.kind === "minor" && !realm.liege) parts.push({ label: "Independent minor", value: MINOR_LAND_FACTOR, mul: true });
+  return parts;
+}
+
+/** People the county can hold: its land, development, farms and the seat of the realm. */
+export function countyPopCap(state: GameState, county: County): number {
+  let add = 0, mul = 1;
+  for (const p of countyPopCapParts(state, county)) if (p.mul) mul *= p.value; else add += p.value;
+  return add * mul;
 }
 
 export function realmPopCap(state: GameState, realmId: number): number {

@@ -27,6 +27,7 @@ import { RoadLayer } from "./render/roads";
 import { SubGrid } from "./sim/world/subcells";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
+import { initTooltips } from "./ui/tooltip";
 import { initHud, renderBattleReport, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
 const WORLD_URL = "/world/avantrere";
@@ -171,6 +172,7 @@ async function bootstrap(): Promise<void> {
   }, { passive: false });
   window.addEventListener("resize", () => session.camera.onResize());
 
+  initTooltips();
   const modes = initMapModes((m) => session?.overlay.setMode(m));
   let lastSpeed = 2;
   window.addEventListener("keydown", (e) => {

@@ -5,7 +5,7 @@
 import { availableLevies, armiesOf, countyTerrain, maxArmies, siegeDaysNeeded } from "../sim/game/armies";
 import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdingCost, regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
-import { countiesOf, countyName, countyPopCap, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
+import { countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
 import { PEOPLE_PER_HOUSEHOLD, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
 import { MAX_ROAD, ROAD_NAMES, ROAD_SPEED, roadBetween, roadBlocker, roadCost } from "../sim/game/roads";
 
@@ -14,7 +14,8 @@ const GUILD_LABEL: Record<string, string> = {
   pottery: "Pottery", inn: "Inns", luxury: "Luxury", learning: "Learning", religion: "Faith", military: "Watch", waterfront: "Waterfront",
   governance: "Halls", milling: "Mills",
 };
-import { atWar as realmAtWar, countyTax, domainLimit } from "../sim/game/economy";
+import { atWar as realmAtWar, countyTax, countyTaxParts, domainLimit } from "../sim/game/economy";
+import { partsTip, tipAttr } from "./tooltip";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
 import { BUILDINGS, BUILDING_IDS, BUILDING_SLOTS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
@@ -234,14 +235,18 @@ function renderCounty(state: GameState, id: number): string {
   if (ownerId) {
     const cap = countyPopCap(state, county);
     const growth = countyPopGrowth(state, county, owner.kind !== "minor" && realmAtWar(state, owner)) * DAYS_PER_MONTH;
-    const tip = "People living here. They grow toward what the land, development and farms can hold, and move with the county when it changes hands.";
-    html += `<div class="spRow" title="${tip}"><span>Population <span class="rate">${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
+    const tip = partsTip("Room for people", countyPopCapParts(state, county), cap, "people",
+      `Now ${formatCount(county.population)}, ${growth >= 0 ? "+" : ""}${formatCount(growth)}/month. People move with the county when it changes hands.`, 0);
+    html += `<div class="spRow"${tipAttr(tip)}><span>Population <span class="rate">${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
   } else if (county.population > 0) html += `<div class="spRow"><span>Population</span><b>${formatCount(county.population)}</b></div>`;
   html += `<div class="spRow"><span>Area</span><b>${formatCount(km2)} km²</b></div>`;
   html += `<div class="spRow"><span>Siege time</span><b>${Math.round(siegeDaysNeeded(state, id))} days</b></div>`;
   if (mine || owner.kind !== "minor") {
     html += `<div class="spRow"><span>Levies</span><b>${formatCount(county.levies)} / ${formatCount(levyCap(state, county))}</b></div>`;
-    html += `<div class="spRow"><span>Tax</span><b>${countyTax(state, county).toFixed(1)} gold/mo</b></div>`;
+    const parts = countyTaxParts(state, county);
+    const tax = countyTax(state, county);
+    const tip = parts ? partsTip("County tax", parts, tax, "gold/mo", "People and land, then each multiplier.") : partsTip("County tax", [], 0, "gold/mo", "Occupied: the enemy takes it.");
+    html += `<div class="spRow"${tipAttr(tip)}><span>Tax</span><b>${tax.toFixed(1)} gold/mo</b></div>`;
   }
   // Settlements: founded by hand at a chosen spot.
   html += `<div class="spSection">Settlements ${county.holdings.length}/${MAX_HOLDINGS_PER_COUNTY}</div>`;

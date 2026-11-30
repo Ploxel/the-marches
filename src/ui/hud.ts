@@ -2,7 +2,7 @@
 // card (top-centre), clock/speed (top-right), control bar (bottom-centre),
 // settlers in progress above it, event feed (bottom-right), toasts and end
 // screen.
-import { armyUpkeep, atWar, maxPopulation, populationGrowth } from "../sim/game/economy";
+import { armyUpkeep, atWar, incomeParts, maxPopulation, populationGrowth, upkeepParts } from "../sim/game/economy";
 import type { GameEvent, GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, formatDate } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
@@ -10,7 +10,8 @@ import { advantage, armiesOf, assaultBlocker, assaultCost, availableLevies, coun
 import { regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
-import { countyName } from "../sim/game/counties";
+import { countiesOf, countyName, countyPopCap } from "../sim/game/counties";
+import { partsTip } from "./tooltip";
 import { atSea } from "../sim/game/routes";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { cbLabel, opinion, sideOf, warsOf, warscore } from "../sim/game/diplomacy";
@@ -152,15 +153,25 @@ export function renderHud(state: GameState, selectedArmy = 0, dayFrac = 0): void
   $("goldRate").textContent = player.alive ? `${signed(net)}/mo` : "";
   $("goldRate").style.color = net < 0 ? "var(--red)" : "";
   $("goldValue").style.color = player.gold < 0 ? "var(--red)" : "";
-  $("goldStat").title =
-    `Income ${player.income.toFixed(1)}/month (county taxes, domain limit)\n` +
-    `Upkeep −${player.upkeep.toFixed(1)}/month (armies cost more far from your land)\n` +
-    (player.gold < 0 ? "In debt: armies lose morale and desert, fight at ×0.9" : "Solvent: armies fight at ×1.1");
+  if (player.alive) {
+    const inc = incomeParts(state, player);
+    const up = upkeepParts(state, player).map((p) => ({ ...p, value: -p.value }));
+    $("goldStat").dataset.tip = partsTip("Gold per month", [...inc, ...up], player.income - player.upkeep, "/mo",
+      player.gold < 0 ? "In debt: armies lose morale and desert, and fight at ×0.9." : "Solvent: armies fight at ×1.1. Armies cost more far from your land, double at sea.");
+  }
   $("popFill").style.width = `${Math.min(100, (player.population / cap) * 100)}%`;
   $("popText").textContent = `${formatCount(player.population)} / ${formatCount(cap)}`;
   const war = player.alive && atWar(state, player);
   const growth = player.alive ? populationGrowth(state, player) * DAYS_PER_MONTH : 0;
   $("popRate").textContent = `${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo${war ? " · war" : ""}`;
+  if (player.alive) {
+    const mine = countiesOf(state, player.id);
+    const full = mine.filter((c) => c.population >= countyPopCap(state, c) * 0.98).length;
+    $("popStat").dataset.tip = partsTip("Population", [
+      { label: `People in ${mine.length} counties`, value: player.population },
+      { label: "Room left (land can feed)", value: Math.max(0, cap - player.population) },
+    ], cap, "cap", `Growth ${growth >= 0 ? "+" : ""}${formatCount(growth)}/month${war ? " (×0.7 at war)" : ""}. ${full} of ${mine.length} counties are full: develop them, build farms or take more land.`, 0);
+  }
   const fielded = armiesOf(state, player.id).length;
   const cap2 = maxArmies(player);
   $("raiseInfo").textContent = `${fielded}/${cap2} · ${formatCount(availableLevies(state, player.id))} levies`;

@@ -51,15 +51,42 @@ export function domainLimit(state: GameState, realm: Realm): number {
   return 4 + Math.floor((rulerOf(state, realm.id)?.stewardship ?? 8) / 3) + titlesOf(state, realm.id).length;
 }
 
-export function countyTax(state: GameState, county: County): number {
+/** One line of a formula breakdown (v0.3 tooltips): an added amount or a multiplier. */
+export interface Part {
+  label: string;
+  value: number;
+  mul?: boolean;
+}
+
+/** County tax as its parts: people and land, then each multiplier (null when it pays nothing). */
+export function countyTaxParts(state: GameState, county: County): Part[] | null {
   const realm = state.realms[state.countyOwner[county.id]!];
-  if (!realm || county.occupier) return 0; // occupied: the enemy takes it (D-57)
+  if (!realm || county.occupier) return null; // occupied: the enemy takes it (D-57)
   const pop = county.population;
   const fill = Math.min(1, pop / Math.max(1, countyPopCap(state, county)));
-  const market = county.buildings.includes("market") ? 1.35 : 1;
-  const title = duchyOf(state, county.id).holder === realm.id ? TITLE_TAX : 1; // D-64
-  return (pop * TAX_PER_PERSON + state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill)) *
-    (1 + county.development / 50) * (county.control / 100) * holdingStats(county).tax * market * title * roadTrade(state, county.id);
+  const held = holdingStats(county);
+  return [
+    { label: "People", value: pop * TAX_PER_PERSON },
+    { label: "Land", value: state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill) },
+    { label: "Development", value: 1 + county.development / 50, mul: true },
+    { label: "Control", value: county.control / 100, mul: true },
+    { label: held.label, value: held.tax, mul: true },
+    { label: "Market", value: county.buildings.includes("market") ? 1.35 : 1, mul: true },
+    { label: "Duchy title", value: duchyOf(state, county.id).holder === realm.id ? TITLE_TAX : 1, mul: true }, // D-64
+    { label: "Roads", value: roadTrade(state, county.id), mul: true },
+  ];
+}
+
+/** Sum the added parts, then apply the multipliers. */
+export function partsTotal(parts: Part[]): number {
+  let add = 0, mul = 1;
+  for (const p of parts) if (p.mul) mul *= p.value; else add += p.value;
+  return add * mul;
+}
+
+export function countyTax(state: GameState, county: County): number {
+  const parts = countyTaxParts(state, county);
+  return parts ? partsTotal(parts) : 0;
 }
 
 /** True while the realm is in any declared war (D-34, D-55). */
@@ -86,9 +113,9 @@ export function vassalTribute(state: GameState, realm: Realm): number {
   return sum;
 }
 
-/** Gross income in gold/month before upkeep (D-32, D-41). */
-export function grossIncome(state: GameState, realm: Realm): number {
-  if (realm.kind === "minor" || !realm.alive) return 0;
+/** Gross income in gold/month before upkeep, as its parts (D-32, D-41): base and taxes, the domain limit, tribute, the hoarding brake. */
+export function incomeParts(state: GameState, realm: Realm): Part[] {
+  if (realm.kind === "minor" || !realm.alive) return [];
   const counties = countiesOf(state, realm.id);
   let tax = 0;
   for (const c of counties) tax += countyTax(state, c);
@@ -96,13 +123,25 @@ export function grossIncome(state: GameState, realm: Realm): number {
   const held = counties.reduce((s, c) => s + c.holdings.length, 0);
   const over = Math.max(0, held - domainLimit(state, realm));
   const domain = Math.max(0.5, 1 - over * 0.04);
-  let income = (BASE_INCOME + tax) * domain + vassalTribute(state, realm);
+  const base = BASE_INCOME + tax;
+  const tribute = vassalTribute(state, realm);
+  const parts: Part[] = [
+    { label: "Crown base", value: BASE_INCOME },
+    { label: `County taxes (${counties.length})`, value: tax },
+  ];
+  if (domain < 1) parts.push({ label: `Over domain limit (${held}/${domainLimit(state, realm)})`, value: -base * (1 - domain) });
+  if (tribute) parts.push({ label: "Vassal tribute", value: tribute });
+  const income = base * domain + tribute;
   const hoardStart = income * HOARD_START_MONTHS;
   if (realm.gold > hoardStart) {
     const t = Math.min(1, (realm.gold - hoardStart) / (income * (HOARD_FULL_MONTHS - HOARD_START_MONTHS)));
-    income *= 1 - t * (1 - HOARD_FLOOR);
+    parts.push({ label: "Hoarding (treasury too full)", value: -income * t * (1 - HOARD_FLOOR) });
   }
-  return income;
+  return parts;
+}
+
+export function grossIncome(state: GameState, realm: Realm): number {
+  return incomeParts(state, realm).reduce((s, p) => s + p.value, 0);
 }
 
 function supplyDistance(state: GameState, army: Army): number {
@@ -136,11 +175,24 @@ export function armyUpkeep(state: GameState, army: Army): number {
   return base * (1 + extra);
 }
 
+/** Monthly upkeep as its parts: armies in the field, men-at-arms at home, roads. */
+export function upkeepParts(state: GameState, realm: Realm): Part[] {
+  let armies = 0, home = 0, n = 0;
+  for (const a of state.armies) if (a.owner === realm.id) {
+    armies += armyUpkeep(state, a);
+    n++;
+  }
+  for (const r of state.regiments) if (r.owner === realm.id && !r.army) home += regimentUpkeep(state, r) * 0.5;
+  const parts: Part[] = [];
+  if (n) parts.push({ label: `Armies in the field (${n})`, value: armies });
+  if (home) parts.push({ label: "Men-at-arms at home", value: home });
+  const roads = roadUpkeep(state, realm.id);
+  if (roads) parts.push({ label: "Roads", value: roads });
+  return parts;
+}
+
 export function realmUpkeep(state: GameState, realm: Realm): number {
-  let total = roadUpkeep(state, realm.id);
-  for (const a of state.armies) if (a.owner === realm.id) total += armyUpkeep(state, a);
-  for (const r of state.regiments) if (r.owner === realm.id && !r.army) total += regimentUpkeep(state, r) * 0.5;
-  return total;
+  return upkeepParts(state, realm).reduce((s, p) => s + p.value, 0);
 }
 
 /** Battle multiplier from the treasury: solvent ×1.1, in debt ×0.9. */

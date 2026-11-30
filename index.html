@@ -102,6 +102,19 @@
       #raiseBtn:disabled { background: #5d453b; color: #a99c84; }
 
       /* Bottom-left: selected army */
+      /* Tooltips (v0.3) */
+      #tip { position: fixed; z-index: 50; pointer-events: none; padding: 8px 10px; font-size: 12px; max-width: 300px; }
+      #tip table { border-collapse: collapse; width: 100%; }
+      #tip td { padding: 1px 0; }
+      #tip td + td { text-align: right; padding-left: 14px; white-space: nowrap; }
+      #tip .pos { color: var(--green); }
+      #tip .neg { color: var(--red); }
+      .tipTitle { font-family: var(--serif); letter-spacing: 0.05em; color: var(--gold); margin-bottom: 4px; }
+      .tipTotal td { border-top: 1px solid var(--panel-edge); padding-top: 3px; font-weight: 600; }
+      .tipNote { color: var(--muted); margin-top: 5px; font-size: 11px; }
+      [data-tip] { cursor: help; }
+      button[data-tip] { cursor: pointer; }
+
       /* Bottom-left: map modes + legend (v0.3) */
       #mapModes { left: 12px; bottom: 12px; padding: 6px; display: flex; flex-direction: column; gap: 5px; font-size: 11px; }
       #modeBtns { display: flex; gap: 4px; }
@@ -248,7 +261,7 @@
         <span class="statLabel">GOLD</span>
         <span><span id="goldValue" class="statValue">0</span><span id="goldRate" class="rate"></span></span>
       </div>
-      <div class="stat">
+      <div class="stat" id="popStat">
         <span class="statLabel">POPULATION <span id="popRate" class="rate"></span></span>
         <div class="bar"><div id="popFill" class="barFill"></div><div id="popText" class="barText"></div></div>
       </div>

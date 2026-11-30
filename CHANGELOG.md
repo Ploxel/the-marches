@@ -2,6 +2,15 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
+## [Unreleased] — v0.3 (branch `ccr-f3e2828c-qrt4h4`)
+
+### Added
+
+- **Map modes**: political, terrain, population, wealth, development and control, from a bar at the bottom left with a legend; M / Shift+M cycle.
+- **Chronicle**: the event log shows four lines and expands (click or L) into a dated, scrolling log; it can show your realm or all realms.
+- **Clock with hours** next to the date (display only: the sim still ticks once per day).
+- **Formula tooltips**: gold per month (base, county taxes, domain limit, tribute, hoarding, armies, men-at-arms, roads), population (people, room left, growth, full counties), and in the county panel its tax (people, land, then each multiplier) and its room for people (land, development, farms, capital).
+
 ## [0.2.0] — 2026-11-30
 
 ### Added
