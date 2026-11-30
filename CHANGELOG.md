@@ -2,7 +2,7 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
-## [Unreleased] — v0.2 (branch `ccr-f3e2828c-qrt4h4`, not yet released)
+## [0.2.0] — 2026-11-30
 
 ### Added
 
