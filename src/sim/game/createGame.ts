@@ -5,7 +5,8 @@
 import { createRng } from "../rng";
 import { generateCounties } from "../world/countyGen";
 import { Terrain } from "../world/terrain";
-import type { World } from "../world/world";
+import type { World, WorldTiles } from "../world/world";
+import { buildLinks } from "./routes";
 import { createCountyData, levyCap, refreshRealmPopulation, seedRealmPopulation } from "./counties";
 import { setupCharacters } from "./characters";
 import { setCountyOwner } from "./territory";
@@ -38,6 +39,8 @@ export interface GameOptions {
   kingdoms: number;
   minors: number;
   playerName: string;
+  /** The world's tiles: water crossings and sea routes are read from them (v0.2). */
+  tiles?: WorldTiles;
 }
 
 export function makeRealm(id: number, name: string, color: number, kind: RealmKind): Realm {
@@ -70,10 +73,15 @@ function holdingFor(rng: () => number): HoldingKind {
 export function createGame(world: World, options: Partial<GameOptions> = {}): GameState {
   const opts: GameOptions = { seed: 7, kingdoms: 8, minors: 45, playerName: "Your Realm", ...options };
   const geo = generateCounties(world, opts.seed);
+  // Without tiles (bare tests) armies move over the county borders with no water rules.
+  const links = opts.tiles
+    ? buildLinks(world, opts.tiles, geo)
+    : geo.counties.map((c) => c.neighbors.map((b) => ({ to: b, sea: false, river: 0, water: 0, km: Math.hypot(geo.counties[b]!.x - c.x, geo.counties[b]!.y - c.y) * world.kmPerTile })));
   const rng = createRng(opts.seed * 7919 + 13);
   const state: GameState = {
     seed: opts.seed,
     tick: 0,
+    links,
     phase: "spawn",
     world,
     geo,

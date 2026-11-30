@@ -68,7 +68,7 @@ async function bootstrap(): Promise<void> {
       app.stage.removeChild(session.world);
       session.world.destroy({ children: true });
     }
-    const state = createGame(w, { seed });
+    const state = createGame(w, { seed, tiles: t });
     const container = new Container();
     const terrain = new Sprite(terrainTex);
     const overlay = new TerritoryOverlay(state, t);
@@ -381,7 +381,7 @@ async function bootstrap(): Promise<void> {
       const owner = s.realms[s.countyOwner[county]!];
       showToast(owner && !canEnter(s, s.playerId, county)
         ? `No military access to ${owner.name} — declare war (Diplomacy) or ally with them first.`
-        : "No road there: neutral realms block the way.");
+        : "No way there: neutral realms, deep water or a great river without a bridge block it.");
     } else if (!sent) showToast("Those armies are fighting or fleeing and won't take orders.");
     else session.markers.pulse(county, true, performance.now(), session.camera.scale);
   }

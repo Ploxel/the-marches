@@ -6,6 +6,7 @@
 // debt breaks morale and makes men desert. Ideas drawn from Fantasy Map
 // Simulator's province economy and CK3; constants our own.
 import type { Army, County, GameState, Realm, Regiment } from "./types";
+import { atSea } from "./routes";
 import { addCountyPop, countiesOf, countyPopCap, countyPopGrowth, holdingStats, realmPopCap } from "./counties";
 import { countyDistance, vassalsOf } from "./territory";
 import { TITLE_TAX, duchyOf, titlesOf } from "./duchies";
@@ -32,6 +33,8 @@ const DEBT_LIMIT_MONTHS = 40;
 export const UPKEEP_PER_MAN = 0.0105; // gold/month
 const HOME_SUPPLY_RANGE = 110; // px (~440 km) from an own county
 const HOME_UPKEEP_FACTOR = 0.5;
+/** Embarked armies pay for their ships (v0.2, CK3-style). */
+const SEA_UPKEEP_FACTOR = 2;
 const SUPPLY_COST_PER_PX = 0.006;
 const SUPPLY_COST_MAX = 3;
 const DEBT_DESERTION_PER_TICK = 0.0015;
@@ -125,6 +128,7 @@ export function armyUpkeep(state: GameState, army: Army): number {
     const reg = state.regiments.find((r) => r.id === id);
     if (reg) base += regimentUpkeep(state, reg);
   }
+  if (atSea(state, army)) return base * SEA_UPKEEP_FACTOR; // hired ships (v0.2)
   const dist = supplyDistance(state, army);
   if (dist === 0) return base * HOME_UPKEEP_FACTOR;
   const extra = Math.min(SUPPLY_COST_MAX, Math.max(0, dist - HOME_SUPPLY_RANGE) * SUPPLY_COST_PER_PX);

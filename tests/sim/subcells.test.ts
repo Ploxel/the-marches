@@ -65,13 +65,14 @@ describe("water depth", () => {
   const { world, tiles } = loadTestWorld();
   test("every water tile has a depth class; land has none unless it carries a river", () => {
     const count = [0, 0, 0, 0];
+    let bad = 0;
     for (let i = 0; i < tiles.depth.length; i++) {
       const wet = !!world.water[tiles.cell[i]!];
       const d = tiles.depth[i]!;
-      if (wet) expect(d).toBeGreaterThanOrEqual(1);
-      else expect(d).toBe(tiles.river[i] ? Math.min(3, tiles.river[i]!) : 0);
+      if (wet ? d < 1 : d !== (tiles.river[i] ? Math.min(3, tiles.river[i]!) : 0)) bad++;
       if (wet) count[d]!++;
     }
+    expect(bad).toBe(0);
     // Shallows hug the shores; most open water is deeper.
     expect(count[1]!).toBeGreaterThan(0);
     expect(count[3]!).toBeGreaterThan(count[1]!);

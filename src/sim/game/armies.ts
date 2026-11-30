@@ -15,6 +15,8 @@ import { LEVY_SHARE } from "./economy";
 import { atWar, canEnter, hostileHeld, setMarchHome } from "./diplomacy";
 import { battlesTick, setRouter } from "./battles";
 import type { Army, County, GameState, Realm } from "./types";
+import { EMBARK_DAYS, SAIL_KM_PER_DAY, linkBetween, wadeFactor, type Link } from "./routes";
+export { atSea } from "./routes";
 
 /** Share of an occupied county's people lost to flight and plunder (v0.2). */
 const OCCUPATION_LOSS = 0.2;
@@ -44,9 +46,15 @@ export function countyTerrain(state: GameState, county: number): number {
   return state.world.terrain[state.geo.counties[county]!.seat]!;
 }
 
+/** Days to cross from county a to b: on foot (terrain, fords) or by ship (embark, sail, land). Infinity if impassable. */
 export function marchDays(state: GameState, a: number, b: number): number {
-  const km = countyDistance(state, a, b) * state.world.kmPerTile;
-  return (km / MARCH_KM_PER_DAY) * (MOVE_COST[countyTerrain(state, b)] ?? 1);
+  const link = linkBetween(state.links, a, b);
+  return link ? linkDays(state, link) : Infinity;
+}
+
+export function linkDays(state: GameState, link: Link): number {
+  if (link.sea) return EMBARK_DAYS + link.km / SAIL_KM_PER_DAY;
+  return (link.km / MARCH_KM_PER_DAY) * (MOVE_COST[countyTerrain(state, link.to)] ?? 1) * wadeFactor(link);
 }
 
 /** A* over the county graph. With a realm id, only counties it may enter are used (D-55). */
@@ -60,16 +68,19 @@ export function findPath(state: GameState, from: number, to: number, realm = 0):
   const target = state.geo.counties[to]!;
   const h = (c: number) => {
     const g2 = state.geo.counties[c]!;
-    return (Math.hypot(g2.x - target.x, g2.y - target.y) * state.world.kmPerTile) / MARCH_KM_PER_DAY;
+    return (Math.hypot(g2.x - target.x, g2.y - target.y) * state.world.kmPerTile) / SAIL_KM_PER_DAY; // admissible: ships are fastest
   };
   g[from] = 0;
   open.push(h(from), from);
   while (open.size) {
     const cur = open.pop()!;
     if (cur === to) break;
-    for (const nb of state.geo.counties[cur]!.neighbors) {
+    for (const link of state.links[cur]!) {
+      const nb = link.to;
       if (realm && !canEnter(state, realm, nb)) continue;
-      const cost = g[cur]! + marchDays(state, cur, nb);
+      const days = linkDays(state, link);
+      if (!Number.isFinite(days)) continue; // a great river without a bridge
+      const cost = g[cur]! + days;
       if (cost < g[nb]!) {
         g[nb] = cost;
         came[nb] = cur;

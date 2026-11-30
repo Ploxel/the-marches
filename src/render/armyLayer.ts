@@ -4,6 +4,7 @@
 // swords, sieges a progress arc, routed armies fade.
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
 import { siegeProgress } from "../sim/game/armies";
+import { atSea, linkBetween } from "../sim/game/routes";
 import type { Army, GameState } from "../sim/game/types";
 import { formatCount } from "./labels";
 
@@ -163,6 +164,10 @@ export class ArmyLayer {
         o.moveTo(-9, -CHIT_H / 2 - 16).lineTo(9, -CHIT_H / 2 - 2).stroke({ width: 3, color: 0xe0453a });
         o.moveTo(9, -CHIT_H / 2 - 16).lineTo(-9, -CHIT_H / 2 - 2).stroke({ width: 3, color: 0xe0453a });
       }
+      // Embarked (v0.2, CK3-style): a hull under the chit while it sails.
+      if (atSea(this.state, army)) {
+        o.poly([-CHIT_W / 2 - 6, CHIT_H / 2 - 2, CHIT_W / 2 + 6, CHIT_H / 2 - 2, CHIT_W / 2 - 2, CHIT_H / 2 + 9, -CHIT_W / 2 + 2, CHIT_H / 2 + 9]).fill(0x6b4a2b).stroke({ width: 1.5, color: INK });
+      }
       if (army.state === "siege") {
         const prog = Math.min(1, siegeProgress(this.state, army));
         o.circle(0, -CHIT_H / 2 - 9, 7).stroke({ width: 2.5, color: INK, alpha: 0.6 });
@@ -208,13 +213,25 @@ export class ArmyLayer {
     for (const id of this.selection) {
     const sel = this.state.armies.find((a) => a.id === id);
     if (sel && sel.path.length) {
-      const start = this.position(sel);
-      this.paths.moveTo(start.x, start.y);
+      // Legs by land in gold, legs by sea in blue and dashed (embark, sail, land).
+      let from = sel.county;
+      let at = this.position(sel);
       for (const c of sel.path) {
         const p = this.seatOf(c);
-        this.paths.lineTo(p.x, p.y);
+        if (linkBetween(this.state.links, from, c)?.sea) {
+          const len = Math.hypot(p.x - at.x, p.y - at.y);
+          const dash = 6 * inv;
+          for (let d = 0; d < len; d += dash * 2) {
+            const t0 = d / len, t1 = Math.min(1, (d + dash) / len);
+            this.paths.moveTo(at.x + (p.x - at.x) * t0, at.y + (p.y - at.y) * t0).lineTo(at.x + (p.x - at.x) * t1, at.y + (p.y - at.y) * t1);
+          }
+          this.paths.stroke({ width: 2.5 * inv, color: 0x9cc6e4, alpha: 0.95 });
+        } else {
+          this.paths.moveTo(at.x, at.y).lineTo(p.x, p.y).stroke({ width: 2.5 * inv, color: 0xf5c84c, alpha: 0.85 });
+        }
+        from = c;
+        at = p;
       }
-      this.paths.stroke({ width: 2.5 * inv, color: 0xf5c84c, alpha: 0.85 });
       const last = this.seatOf(sel.path[sel.path.length - 1]!);
       this.paths.circle(last.x, last.y, 5 * inv).fill({ color: 0xf5c84c, alpha: 0.9 });
     }

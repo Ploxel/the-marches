@@ -3,6 +3,7 @@
 // written only by territory.ts (single writer, D-14).
 import type { World } from "../world/world";
 import type { CountyMap } from "../world/countyGen";
+import type { Link } from "./routes";
 
 export type RealmKind = "player" | "kingdom" | "minor";
 
@@ -267,6 +268,8 @@ export interface GameState {
   phase: Phase;
   world: World;
   geo: CountyMap;
+  /** v0.2: how armies get from each county to the next (land with fords, or by ship); fixed geography. */
+  links: Link[][];
   /** Owner realm per county (0 = unclaimed). Written only by territory.ts. */
   countyOwner: Uint16Array;
   counties: County[];

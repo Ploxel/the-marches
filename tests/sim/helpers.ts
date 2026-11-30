@@ -4,7 +4,8 @@ import { loadTestWorld } from "../worldFixture";
 
 /** A started match on the real Avantrere world. */
 export function started(seed: number, freezeAi = false): GameState {
-  const state = createGame(loadTestWorld().world, { seed });
+  const { world, tiles } = loadTestWorld();
+  const state = createGame(world, { seed, tiles });
   for (let c = 0; c < state.geo.count; c++) {
     if (!spawnBlocker(state, c)) {
       spawnPlayer(state, c);
