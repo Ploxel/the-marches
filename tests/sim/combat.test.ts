@@ -1,4 +1,5 @@
-// v0.4 army rework: quality over numbers. Each knight is worth roughly ten levies; spears hold horse.
+// v0.4 army rework: quality over numbers, within reason. A knight is worth about five or six levies;
+// professionals pay for themselves but levies are still an army; spears hold horse.
 import { describe, expect, test } from "vitest";
 import { step } from "../../src/sim/game/step";
 import { raiseArmy } from "../../src/sim/game/armies";
@@ -38,16 +39,20 @@ function fight(a: [number, [RegimentType, number][]], b: [number, [RegimentType,
 }
 
 describe("quality over numbers", () => {
-  test("3,000 knights rout 10,000 levies and barely bleed", () => {
+  test("3,000 knights beat 10,000 levies, but it costs them", () => {
     const r = fight([0, [["knights", 3000]]], [10000, []]);
     expect(r.aWins).toBe(true);
-    expect(r.aLost).toBeLessThan(0.05);
+    expect(r.aLost).toBeGreaterThan(0.04);
+    expect(r.aLost).toBeLessThan(0.25);
+    expect(r.bLost).toBeGreaterThan(r.aLost);
   });
-  test("but 500 knights are swallowed by 10,000 levies", () => {
-    expect(fight([0, [["knights", 500]]], [10000, []]).aWins).toBe(false);
+  test("1,000 knights are swallowed by 5,000 levies", () => {
+    expect(fight([0, [["knights", 1000]]], [5000, []]).aWins).toBe(false);
   });
-  test("spearmen holding the line beat as many knights", () => {
-    expect(fight([0, [["spearmen", 1000]]], [0, [["knights", 1000]]]).aWins).toBe(true);
+  test("spearmen holding the line beat as many knights, at a price", () => {
+    const r = fight([0, [["spearmen", 1000]]], [0, [["knights", 1000]]]);
+    expect(r.aWins).toBe(true);
+    expect(r.aLost).toBeGreaterThan(0.1);
   });
   test("between levies, numbers still win", () => {
     expect(fight([10000, []], [4000, []]).aWins).toBe(true);

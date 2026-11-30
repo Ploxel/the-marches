@@ -80,7 +80,7 @@ function counterMod(group: Group, enemy: Group[]): number {
   let countering = 0;
   for (const g of enemy) if (g.stats.counters.includes(group.type as never)) countering += g.men;
   if (!countering) return 1;
-  return 1 - 0.65 * Math.min(1, countering / Math.max(group.men, 1));
+  return 1 - 0.43 * Math.min(1, countering / Math.max(group.men, 1));
 }
 
 function traitMul(state: GameState, armies: Army[], kind: "damage" | "loss"): number {
@@ -117,7 +117,7 @@ const FRONT_ORDER: Record<string, number> = { heavyInfantry: 0, spearmen: 1, kni
 /** Ranged troops shoot from behind the line, up to this share of the width. */
 const RANGED_WIDTH = 0.5;
 /** Morale shock from charging horse in the first days (per day, scaled by the charging share of the front). */
-const SHOCK_MORALE = 0.03;
+const SHOCK_MORALE = 0.015;
 const SHOCK_DAYS = 6;
 
 /** How many men a side can put in the line here. */
@@ -166,7 +166,7 @@ function damage(state: GameState, from: Engaged[], to: Engaged[], advDiff: numbe
     const levy = e.group.type === "levy" ? LEVY_EFFICIENCY : 1;
     // v0.4: troops that counter what stands in front of them strike it harder (spears against horse…).
     const countered = enemy.reduce((n, g) => n + (st.counters.includes(g.type as never) ? g.men : 0), 0);
-    const counterBonus = 1 + 0.8 * Math.min(1, countered / Math.max(1, enemy.reduce((n, g) => n + g.men, 0)));
+    const counterBonus = 1 + 0.4 * Math.min(1, countered / Math.max(1, enemy.reduce((n, g) => n + g.men, 0)));
     dmg += e.men * st.damage * st.discipline * levy * counterBonus * (1 + exp(e.group) * 0.2) * counterMod(e.group, enemy) *
       (0.5 + e.army.morale * 0.5) * treasuryCombatFactor(state.realms[e.army.owner]!);
   }
@@ -192,7 +192,8 @@ function absorb(state: GameState, armies: Army[], front: Engaged[], dmg: number,
     lost += l;
     // Undisciplined hosts lose heart faster; a cavalry charge shakes the line.
     const disc = groupsOf(state, a).reduce((s, g) => s + g.men * g.stats.discipline, 0) / Math.max(1, a.size);
-    a.morale = Math.max(0, a.morale - ((l / Math.max(b, 1)) * 2.2) / Math.max(0.5, disc) - shock / Math.max(0.5, disc));
+    const steady = Math.sqrt(Math.max(0.5, disc));
+    a.morale = Math.max(0, a.morale - ((l / Math.max(b, 1)) * 2.2) / steady - shock / steady);
   }
   return lost;
 }

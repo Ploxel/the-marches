@@ -83,7 +83,8 @@ describe("armies on the county graph", () => {
       for (let t = 0; t < 20 && (state.armies.includes(a) && a.state === "battle" || t < 2); t++) step(state);
       return (start - a.size) / start;
     }
-    expect(duel(true)).toBeLessThan(duel(false) * 0.6);
+    // v0.4 tuning: spears lose about a third fewer men than peasants against armoured horse.
+    expect(duel(true)).toBeLessThan(duel(false) * 0.75);
   });
 
   test("a long AI match keeps ownership bookkeeping exact and AI wages war", () => {
@@ -103,5 +104,5 @@ describe("armies on the county graph", () => {
     expect(armies / samples).toBeGreaterThan(3);
     const claimed = [...state.countyOwner].filter((o) => o).length;
     console.log(`after 10y: claimed ${claimed}/${state.geo.count}, kingdom armies avg ${(armies / samples).toFixed(1)}, kingdoms ${state.realms.filter((r) => r?.alive && r.kind === "kingdom").length}, minors ${state.realms.filter((r) => r?.alive && r.kind === "minor").length}`);
-  });
+  }, 30000);
 });
