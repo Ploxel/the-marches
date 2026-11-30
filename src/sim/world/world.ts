@@ -4,7 +4,7 @@
 // rendering. Pure data — the loader that fetches/decompresses lives in
 // src/render/loadWorld.ts so sim/ stays free of browser APIs.
 import { Terrain } from "./terrain";
-import { rasterizeRivers } from "./subcells";
+import { depthField, rasterizeRivers } from "./subcells";
 
 export interface WorldJson {
   format: number;
@@ -78,6 +78,8 @@ export interface WorldTiles {
   river: Uint8Array;
   /** Sides each river tile's course crosses (LINK_* bits in subcells.ts). */
   riverLinks: Uint8Array;
+  /** Water depth class per tile (DEPTH_* in subcells.ts): sea, lakes and rivers; 0 on land. */
+  depth: Uint8Array;
 }
 
 export const SEA_H = 20;
@@ -147,7 +149,8 @@ export function decodeTiles(world: Pick<World, "width" | "height" | "water" | "r
   // v0.2: rivers are tiles — one tile wide along each Azgaar course, joined through tile sides
   // (replaces the imported 2-3 tile wide raster). The value is the river's size class.
   const { river, links } = rasterizeRivers(world, cell);
-  return { cell, height: new Uint8Array(raw, n * 2, n), river, riverLinks: links };
+  const height = new Uint8Array(raw, n * 2, n);
+  return { cell, height, river, riverLinks: links, depth: depthField(world, cell, height, river) };
 }
 
 export function neighborsOf(world: World, cell: number): Int32Array {

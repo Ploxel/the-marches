@@ -6,7 +6,8 @@ import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { SUB, type SubGrid } from "../sim/world/subcells";
 import type { World, WorldTiles } from "../sim/world/world";
 
-const RIVER = 0x5b84a6;
+/** Depth colour code by river size class: 1 shallow (wadeable), 2 medium, 3 deep. */
+const RIVER = [0, 0x6e96ac, 0x5b84a6, 0x41698c];
 const BANK = 0x3d5f7c;
 /** From this zoom (px per tile) the subcell strips replace the tile pixels. */
 export const RIVER_NEAR = 24;
@@ -17,7 +18,7 @@ export class RiverLayer {
   private near = new Graphics();
   private viewKey = "";
 
-  constructor(private world: World, tiles: WorldTiles, private grid: SubGrid) {
+  constructor(private world: World, private tiles: WorldTiles, private grid: SubGrid) {
     const W = world.width, H = world.height;
     const canvas = document.createElement("canvas");
     canvas.width = W;
@@ -27,9 +28,10 @@ export class RiverLayer {
     for (let i = 0; i < W * H; i++) {
       if (!tiles.river[i] || world.water[tiles.cell[i]!]) continue;
       const p = i * 4;
-      img.data[p] = (RIVER >> 16) & 255;
-      img.data[p + 1] = (RIVER >> 8) & 255;
-      img.data[p + 2] = RIVER & 255;
+      const col = RIVER[Math.min(3, tiles.river[i]!)]!;
+      img.data[p] = (col >> 16) & 255;
+      img.data[p + 1] = (col >> 8) & 255;
+      img.data[p + 2] = col & 255;
       img.data[p + 3] = 235;
     }
     ctx.putImageData(img, 0, 0);
@@ -54,25 +56,28 @@ export class RiverLayer {
     const g = this.near;
     g.clear();
     const s = 1 / SUB;
-    for (let ty = y0; ty <= y1; ty++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        const mask = this.grid.riverMask(tx, ty);
-        if (!mask) continue;
-        // One rectangle per run of water subcells in each row.
-        for (let sy = 0; sy < SUB; sy++) {
-          let run = -1;
-          for (let sx = 0; sx <= SUB; sx++) {
-            const wet = sx < SUB && mask[sy * SUB + sx] === 1;
-            if (wet && run < 0) run = sx;
-            if (!wet && run >= 0) {
-              g.rect(tx + run * s, ty + sy * s, (sx - run) * s, s);
-              run = -1;
+    for (let cls = 1; cls <= 3; cls++) {
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          if (Math.min(3, this.tiles.river[ty * this.world.width + tx]!) !== cls) continue;
+          const mask = this.grid.riverMask(tx, ty);
+          if (!mask) continue;
+          // One rectangle per run of water subcells in each row.
+          for (let sy = 0; sy < SUB; sy++) {
+            let run = -1;
+            for (let sx = 0; sx <= SUB; sx++) {
+              const wet = sx < SUB && mask[sy * SUB + sx] === 1;
+              if (wet && run < 0) run = sx;
+              if (!wet && run >= 0) {
+                g.rect(tx + run * s, ty + sy * s, (sx - run) * s, s);
+                run = -1;
+              }
             }
           }
         }
       }
+      g.fill(RIVER[cls]!);
     }
-    g.fill(RIVER);
     // A darker bank line where water meets land, once a subcell is a couple of pixels across.
     if (pxPerTile / SUB < 2) return;
     for (let ty = y0; ty <= y1; ty++) {

@@ -1,6 +1,7 @@
 // Map decoration (Phase 01.36): everything that makes the world read as a
 // drawn map rather than a texture.
-// - Coastline: land/water boundary as smoothed vector lines (ink + surf glow).
+// - Coastline: sea/land boundary as smoothed vector lines (ink + surf glow);
+//   lake shores as raw tile edges, pixel-true (v0.2).
 // - Rivers: drawn as map tiles by rivers.ts (v0.2), not here.
 // - Relief: hand-drawn mountain peaks and tree clumps, shown when zoomed in.
 // - Names: Azgaar island and lake names, plus sea names placed in open water.
@@ -13,6 +14,8 @@ import type { World, WorldTiles } from "../sim/world/world";
 import { extractEdges } from "./borders";
 
 const COAST_INK = 0x2b3f52;
+/** From this zoom (px per tile) coasts follow the tile edges instead of the smoothed line. */
+const PIXEL_COAST_FROM = 12;
 const MOUNTAIN_INK = 0x3b3127;
 const MOUNTAIN_LIGHT = 0xd9cfbf;
 const MOUNTAIN_SHADE = 0x8c7f6e;
@@ -59,6 +62,10 @@ export class MapDecor {
   private coast = new Graphics();
   private names = new Container();
   private coastLines: Float32Array[] = [];
+  /** Lake shores as raw tile edges (pixel-true, v0.2): x0,y0,x1,y1 per unit segment. */
+  private lakeEdges: number[] = [];
+  /** Sea coasts as raw tile edges, used up close instead of the smoothed line. */
+  private seaEdges: number[] = [];
   private mapNames: MapName[] = [];
   private zoomKey = NaN;
 
@@ -67,12 +74,26 @@ export class MapDecor {
     this.under.addChild(this.relief, this.trees);
     this.over.addChild(this.coast, this.names);
 
-    // Coastline: boundary between land (1) and water (0) tiles.
+    // Sea coast: smoothed boundary between land (1) and sea (0) tiles; lakes count as land here.
     const W = world.width;
     const H = world.height;
     const mask = new Int32Array(W * H);
-    for (let i = 0; i < W * H; i++) mask[i] = world.water[tiles.cell[i]!] ? 0 : 1;
+    const lake = (i: number) => !!world.water[tiles.cell[i]!] && !!world.lake[tiles.cell[i]!];
+    for (let i = 0; i < W * H; i++) mask[i] = world.water[tiles.cell[i]!] && !lake(i) ? 0 : 1;
     for (const e of extractEdges(mask, W, H)) this.coastLines.push(...e.lines);
+    // Lake shores: the pixel edges between lake tiles and land, unsmoothed (they match the tiles).
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const a = lake(i);
+        if (x < W - 1 && a !== lake(i + 1) && !world.water[tiles.cell[a ? i + 1 : i]!]) this.lakeEdges.push(x + 1, y, x + 1, y + 1);
+        if (y < H - 1 && a !== lake(i + W) && !world.water[tiles.cell[a ? i + W : i]!]) this.lakeEdges.push(x, y + 1, x + 1, y + 1);
+        const sea = (j: number) => !!world.water[tiles.cell[j]!] && !lake(j);
+        const land = (j: number) => !world.water[tiles.cell[j]!];
+        if (x < W - 1 && ((sea(i) && land(i + 1)) || (land(i) && sea(i + 1)))) this.seaEdges.push(x + 1, y, x + 1, y + 1);
+        if (y < H - 1 && ((sea(i) && land(i + W)) || (land(i) && sea(i + W)))) this.seaEdges.push(x, y + 1, x + 1, y + 1);
+      }
+    }
 
     this.drawRelief();
     this.placeNames(tiles);
@@ -215,16 +236,24 @@ export class MapDecor {
     const inv = 1 / pxPerTile;
 
     this.coast.clear();
-    for (const line of this.coastLines) {
+    // Up close the coast is drawn on tile edges, so it never cuts a tile (v0.2 pixel water).
+    const pixelCoast = pxPerTile >= PIXEL_COAST_FROM;
+    if (pixelCoast) {
+      for (let k = 0; k < this.seaEdges.length; k += 4) this.coast.moveTo(this.seaEdges[k]!, this.seaEdges[k + 1]!).lineTo(this.seaEdges[k + 2]!, this.seaEdges[k + 3]!);
+      this.coast.stroke({ width: 1.1 * inv, color: COAST_INK, alpha: 0.7, cap: "square" });
+    }
+    for (const line of pixelCoast ? [] : this.coastLines) {
       this.coast.moveTo(line[0]!, line[1]!);
       for (let k = 2; k < line.length; k += 2) this.coast.lineTo(line[k]!, line[k + 1]!);
     }
     this.coast.stroke({ width: Math.max(4 * inv, 0.6), color: 0xdfe9ef, alpha: 0.16, join: "round" });
-    for (const line of this.coastLines) {
+    for (const line of pixelCoast ? [] : this.coastLines) {
       this.coast.moveTo(line[0]!, line[1]!);
       for (let k = 2; k < line.length; k += 2) this.coast.lineTo(line[k]!, line[k + 1]!);
     }
-    this.coast.stroke({ width: 1.1 * inv, color: COAST_INK, alpha: 0.7, join: "round" });
+    if (!pixelCoast) this.coast.stroke({ width: 1.1 * inv, color: COAST_INK, alpha: 0.7, join: "round" });
+    for (let k = 0; k < this.lakeEdges.length; k += 4) this.coast.moveTo(this.lakeEdges[k]!, this.lakeEdges[k + 1]!).lineTo(this.lakeEdges[k + 2]!, this.lakeEdges[k + 3]!);
+    this.coast.stroke({ width: 1.1 * inv, color: COAST_INK, alpha: 0.7, cap: "square" });
 
     this.relief.visible = pxPerTile >= RELIEF_FROM;
     this.trees.visible = this.relief.visible;

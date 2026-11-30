@@ -23,3 +23,10 @@ from rendering so the swap only touches the draw layer; UI/text stays HTML.
 - Sim advances caravans per hourly tick; renderer interpolates along the polyline per frame.
 - Carry goods (ties to economy); can be raided/blockaded in war.
 - Related: macro-march-movement-design.md.
+
+## Armies as dots (user, 2026-11-30)
+
+- Army icons change with their composition (levies, men-at-arms types, cavalry…). Later.
+- Zoomed in, an army shows as **dots** (its men) with only a **minimal banner indicator**;
+  battles read as dots vs dots, while the resolution stays CK3-style (numbers, phases,
+  advantage) — the dots are representation only.

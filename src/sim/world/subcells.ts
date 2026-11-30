@@ -89,6 +89,51 @@ export function rasterizeRivers(world: Pick<World, "width" | "height" | "water" 
   return { river: out, links };
 }
 
+// ---------- water depth (v0.2): shallow can be waded, deep cannot ----------
+
+export const DEPTH_NONE = 0, DEPTH_SHALLOW = 1, DEPTH_MEDIUM = 2, DEPTH_DEEP = 3;
+
+/**
+ * Depth class per tile: sea and lakes from Azgaar height (sea level 20; tiles
+ * store height × 2.5), smoothed over neighbouring water so bands follow the
+ * shore instead of cell facets; rivers from their size class. Land is 0.
+ * Built once per world; the map's colours and the movement rules both use it.
+ */
+export function depthField(world: Pick<World, "width" | "height" | "water">, cell: Uint16Array, height: Uint8Array, river: Uint8Array): Uint8Array {
+  const W = world.width, H = world.height;
+  const wet = (i: number) => !!world.water[cell[i]!];
+  let a = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) a[i] = wet(i) ? height[i]! / 2.5 : 20;
+  // Three box-blur passes over the water (land counts as the shore, at sea level).
+  for (let pass = 0; pass < 3; pass++) {
+    const b = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (!wet(i)) {
+          b[i] = 20;
+          continue;
+        }
+        let sum = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+          sum += a[yy * W + xx]!;
+          n++;
+        }
+        b[i] = sum / n;
+      }
+    }
+    a = b;
+  }
+  const out = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    if (wet(i)) out[i] = a[i]! >= 17 ? DEPTH_SHALLOW : a[i]! >= 11 ? DEPTH_MEDIUM : DEPTH_DEEP;
+    else if (river[i]) out[i] = Math.min(DEPTH_DEEP, river[i]!);
+  }
+  return out;
+}
+
 /** A stable small integer from a pair of ints. */
 function hash2(a: number, b: number): number {
   let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) >>> 0;

@@ -24,9 +24,9 @@ const BIOME: RGB[] = [
 const FOREST_BIOMES = new Set([5, 6, 7, 8, 9, 12]);
 const ROCK: RGB = [150, 140, 126];
 const SNOW: RGB = [236, 236, 232];
-const DEEP: RGB = [52, 78, 104];
-const SHELF: RGB = [96, 128, 150];
-const LAKE: RGB = [98, 134, 158];
+/** v0.2 depth colour code, per tile (pixel bands): shallow (wadeable), medium, deep. */
+const SEA: RGB[] = [[0, 0, 0], [104, 142, 162], [74, 104, 130], [50, 74, 100]];
+const LAKE: RGB[] = [[0, 0, 0], [112, 150, 170], [88, 122, 148], [66, 96, 124]];
 
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -35,8 +35,6 @@ function hash(i: number): number {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-
-const SHELF_TILES = 14;
 
 /** Separable box blur, `passes` times, on a byte field. */
 function blur(src: Uint8Array, W: number, H: number, passes: number): Float32Array {
@@ -58,31 +56,6 @@ function blur(src: Uint8Array, W: number, H: number, passes: number): Float32Arr
   }
   b = a;
   return b;
-}
-
-/** Tiles from the nearest land tile (BFS), capped at `max`. */
-function distanceToLand(world: World, tiles: WorldTiles, W: number, H: number, max: number): Uint8Array {
-  const d = new Uint8Array(W * H).fill(max);
-  let frontier: number[] = [];
-  for (let i = 0; i < W * H; i++) {
-    if (!world.water[tiles.cell[i]!]) {
-      d[i] = 0;
-      frontier.push(i);
-    }
-  }
-  for (let step = 1; step < max && frontier.length; step++) {
-    const next: number[] = [];
-    for (const i of frontier) {
-      const x = i % W;
-      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
-        if (j < 0 || j >= W * H || d[j]! <= step) continue;
-        d[j] = step;
-        next.push(j);
-      }
-    }
-    frontier = next;
-  }
-  return d;
 }
 
 /** Smooth value noise on a 24-tile lattice, for parchment blotches. */
@@ -111,7 +84,6 @@ export function bakeTerrain(world: World, tiles: WorldTiles): HTMLCanvasElement 
   const px = img.data;
   const hgt = blur(tiles.height, W, H, 2);
   const at = (x: number, y: number) => hgt[Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))]!;
-  const coastDist = distanceToLand(world, tiles, W, H, SHELF_TILES);
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -120,14 +92,10 @@ export function bakeTerrain(world: World, tiles: WorldTiles): HTMLCanvasElement 
       const h = hgt[i]! / 2.5; // back to Azgaar 0..100
       let c: RGB;
       if (world.water[cell]) {
-        if (world.lake[cell]) c = LAKE;
-        else {
-          // Shelf fades out with distance from the shore; open sea is flat.
-          const t = 1 - coastDist[i]! / SHELF_TILES;
-          c = mix(DEEP, SHELF, t * t);
-          const n = 1 + (hash(i >> 3) - 0.5) * 0.03;
-          c = [c[0] * n, c[1] * n, c[2] * n];
-        }
+        // Depth bands, tile by tile: light where it can be waded, dark where it is deep.
+        const band = (world.lake[cell] ? LAKE : SEA)[tiles.depth[i]!]!;
+        const n = 1 + (hash(i) - 0.5) * 0.04;
+        c = [band[0] * n, band[1] * n, band[2] * n];
       } else {
         // Pixel patchwork: sample the biome a little off-tile so biome edges
         // dither into patches, and speckle forests with darker crowns.
