@@ -97,7 +97,7 @@
 
 ### Decision #1 — Ownership as a *computed* field over an influence function, not a *directly mutated* flag (HIGH risk if deferred)
 
-The Marches' already-designed territorial system uses influence maps: each castle/tower/army emits influence that decays radially; a tile's owner is whichever faction has the highest net influence there (allied minus enemy). This is the eventual system (see `Planning/design.md` §10).
+The Marches' already-designed territorial system uses influence maps: each castle/tower/army emits influence that decays radially; a tile's owner is whichever faction has the highest net influence there (allied minus enemy). This is the eventual system (see `.planning/reference/design.md` §10).
 
 The naive genre-standard shortcut — direct tile-owner mutation driven by border-adjacent attack resolution (what Crownage, OpenFront, Conquest.io, and FrontWars all visibly do) — is NOT the same data model. It treats ownership as authoritative state that combat events flip directly, tile by tile.
 

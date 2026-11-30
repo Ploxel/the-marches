@@ -116,7 +116,7 @@ See "Current Milestone: v2.0 Browser Sandbox (Grid Pivot)" above for the target-
 
 ## Context
 
-**Project provenance:** Conceptual design document authored in Spanish ("Diseño de MMO Estratégico Masivo.docx"), translated/extracted to English at `Planning/design.md`. All future artifacts in English for token efficiency.
+**Project provenance:** Conceptual design document authored in Spanish ("Diseño de MMO Estratégico Masivo.docx"), translated/extracted to English at `.planning/reference/design.md`. All future artifacts in English for token efficiency.
 
 **Existing assets:**
 
@@ -126,8 +126,8 @@ See "Current Milestone: v2.0 Browser Sandbox (Grid Pivot)" above for the target-
 - `Mapa/Eryndor Cells 2026-05-27-16-31.geojson` — cells geojson
 - `Mapa/Eryndor Full 2026-05-28-07-06.json` — full world JSON (re-exported 2026-05-28; this is the canonical import source)
 - `Mapa/Eryndor Rivers 2026-05-27-16-31.geojson` — rivers geojson
-- `Planning/design.md` — full design doc (13 sections, 372 lines)
-- `Planning/Diseño de MMO Estratégico Masivo.docx` — original Spanish source
+- `.planning/reference/design.md` — full design doc (13 sections, 372 lines)
+- `.planning/reference/Diseño de MMO Estratégico Masivo.docx` — original Spanish source
 
 **Map pipeline math:** Azgaar burg coordinates normalize to deterministic [0,1] space via `x_rel = x_burg / graphWidth`, `y_rel = y_burg / graphHeight` — letting the server ingest the JSON on first boot and instantiate ECS entities (castles, NPC garrisons, exploitable resources, political borders). The normalized [0,1] space then maps onto the 13,000 km world for the Micro 1:1 view via floating-origin transforms.
 

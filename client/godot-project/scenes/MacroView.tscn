@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3 uid="uid://macro_view_scene"]
-
-[node name="MacroView" type="MacroView"]
-script = null
-
-[node name="NetClient" type="NetClient" parent="."]

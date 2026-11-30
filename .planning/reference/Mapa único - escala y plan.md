@@ -1,6 +1,6 @@
 # Mapa único de The Marches — escala y plan
 
-> 2026-11-29. Mapa de referencia elegido por el usuario: `Planning/ref-map/` (biomas, altura, altura + relieve; capturas de 1919×1079).
+> 2026-11-29. Mapa de referencia elegido por el usuario: `.planning/reference/ref-map/` (biomas, altura, altura + relieve; capturas de 1919×1079).
 
 ## Medidas del mapa de referencia
 - **Escala:** la barra de 0–800 km mide 203 px → **≈ 3,94 km por píxel**.
@@ -56,4 +56,4 @@
 
 ## Qué exportar desde Azgaar
 - En *Tools → Export*: el **JSON completo** ("full"). También el archivo **.map** (copia de seguridad, recarga en Azgaar).
-- Dejar ambos en `Planning/ref-map/`.
+- Dejar ambos en `.planning/reference/ref-map/`.

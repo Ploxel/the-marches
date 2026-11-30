@@ -1,18 +1,8 @@
-# Rust
-/target/
-**/target/
-*.pdb
-
-# Node / Vite (v2.0 Browser Sandbox)
+# Node / Vite
 node_modules/
 dist/
 dist-ssr/
 *.local
-
-# Godot
-.godot/
-client/godot-project/.godot/
-*.import
 
 # OS / editor
 Thumbs.db
@@ -23,8 +13,6 @@ Thumbs.db
 
 # Replay / runtime artifacts
 *.replay
-world_hash.txt
-cells.bin
 
 # Local env
 .env
