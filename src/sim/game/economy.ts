@@ -21,6 +21,7 @@ import { UNITS } from "./units";
 import { applyLosses } from "./armyUnits";
 import { DAYS_PER_MONTH, DAYS_PER_WEEK, dateOf, isWeekTick } from "./calendar";
 import { harvestFactors } from "./climate";
+import { levyYield } from "./levies";
 import { SKY_NAMES, seasonLabel } from "../world/weather";
 
 
@@ -75,6 +76,7 @@ export function countyTaxParts(state: GameState, county: County): Part[] | null 
     { label: "Land", value: land },
     { label: `Harvest (${seasonLabel(dateOf(state.tick).month, h.w.climate).toLowerCase()})`, value: land * (h.season - 1) },
     { label: `Weather (${SKY_NAMES[h.w.sky].toLowerCase()})`, value: land * h.season * (h.weather - 1) },
+    { label: "Men away at war", value: land * h.season * h.weather * (levyYield(state, county.id) - 1) },
     { label: "Development", value: 1 + county.development / 50, mul: true },
     { label: "Control", value: county.control / 100, mul: true },
     { label: held.label, value: held.tax, mul: true },

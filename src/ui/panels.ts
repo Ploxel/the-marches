@@ -3,7 +3,7 @@
 // time on the right. Static markup is rebuilt only when it changes so
 // buttons and inputs stay usable.
 import { availableLevies, armiesOf, countyTerrain, maxArmies, siegeDaysNeeded } from "../sim/game/armies";
-import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdingCost, regimentCap, regimentsOfRealm } from "../sim/game/actions";
+import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
 import { PEOPLE_PER_HOUSEHOLD, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
@@ -14,7 +14,7 @@ const GUILD_LABEL: Record<string, string> = {
   pottery: "Pottery", inn: "Inns", luxury: "Luxury", learning: "Learning", religion: "Faith", military: "Watch", waterfront: "Waterfront",
   governance: "Halls", milling: "Mills",
 };
-import { atWar as realmAtWar, countyTax, countyTaxParts, domainLimit } from "../sim/game/economy";
+import { atWar as realmAtWar, countyTax, countyTaxParts } from "../sim/game/economy";
 import { partsTip, tipAttr } from "./tooltip";
 import { renderWindow } from "./windows";
 import { weatherLine, weatherTip } from "./weatherUi";
@@ -401,10 +401,10 @@ function renderRaise(state: GameState, rally: number): string {
   let html = header("Raise army", `Rally at ${countyName(state, rally)} · ${armiesOf(state, p.id).length}/${maxArmies(p)} armies`);
   html += `<div class="spSection">Levies — <span id="raiseLevyText"></span></div>`;
   html += `<input id="raiseLevy" type="range" min="0" max="100" step="5" value="100" />`;
-  html += `<div class="spSub">${formatCount(levies)} available from ${nCounties} ${nCounties === 1 ? "county" : "counties"}. Levies are cheap but weak (dmg ${LEVY.damage}, tough ${LEVY.toughness}). Distant levies take longer to gather.</div>`;
+  html += `<div class="spSub">${formatCount(levies)} available from ${nCounties} ${nCounties === 1 ? "county" : "counties"}. Levies are peasants: weak per man, and while they are away their counties lose them and 20 % of their harvest. Distant levies take longer to gather.</div>`;
   html += `<div class="spSection">Men-at-arms</div><div id="raiseRegs">`;
   html += regs.length
-    ? regs.map((r) => `<label class="spCheck"><input type="checkbox" value="${r.id}" checked /> ${UNITS[r.type].label} <span class="spSub">${Math.round(r.size)} men</span></label>`).join("")
+    ? regs.map((r) => `<label class="spCheck"><input type="checkbox" value="${r.id}" checked /> ${UNITS[r.type].label} <span class="spSub">${Math.round(r.size)} men · exp ${Math.round((r.experience ?? 0) * 100)} %</span></label>`).join("")
     : `<div class="spSub">No regiments at home — buy some under Men-at-arms.</div>`;
   html += `</div><div class="spSection">Commander</div><select id="raiseCmd"><option value="0">None</option>`;
   html += chars.map((c, k) => `<option value="${c.id}" ${k === 0 ? "selected" : ""}>${c.name} — Martial ${c.martial}, ${c.trait}</option>`).join("");
@@ -415,16 +415,27 @@ function renderRaise(state: GameState, rally: number): string {
 function renderMaa(state: GameState): string {
   const p = state.realms[state.playerId]!;
   const owned = regimentsOfRealm(state, p.id);
-  let html = header("Men-at-arms", `${owned.length}/${regimentCap(state, p)} regiments · 100 men each · domain ${countiesOf(state, p.id).length}/${domainLimit(state, p)}`);
-  html += `<table class="spTable"><tr><th>Type</th><th>Dmg</th><th>Tough</th><th>Counters</th><th>Own</th><th></th></tr>`;
+  const cap = regimentCap(state, p);
+  const mp = manpowerOf(state, p), mpMax = maxManpower(state, p);
+  let html = header("Men-at-arms", `Trained, permanent troops · ${owned.length}/${cap} regiments`);
+  html += `<div class="spRow"${tipAttr(partsTip("Regiment limit", regimentCapParts(state, p), cap, "regiments", "Expandable: more counties, barracks and duchy titles each allow more regiments.", 0))}><span>Regiments</span><b>${owned.length} / ${cap}</b></div>`;
+  html += `<div class="spRow"${tipAttr(partsTip("Manpower", [{ label: "Trained men available", value: mp }], mpMax, "max", `3 % of your people can be trained as soldiers. Recruiting a regiment takes its men from here, and so does replacing losses; it refills over about two years.`, 0))}><span>Manpower</span>${bar((mp / Math.max(1, mpMax)) * 100, "#86b46c")}<b>${formatCount(mp)} / ${formatCount(mpMax)}</b></div>`;
+  html += `<div class="spRow"><span>Knights</span><b>${owned.filter((r) => r.type === "knights").length} / ${knightCap(state, p)} lances</b><span class="spSub">one per castle</span></div>`;
+  html += `<table class="spTable"><tr><th>Type</th><th title="Damage per man">Dmg</th><th title="Toughness per man">Tgh</th><th title="Discipline">Disc</th><th title="km per day">Spd</th><th>Own</th><th></th></tr>`;
+  html += `<tr class="dim"><td>${LEVY.label}</td><td>${LEVY.damage}</td><td>${LEVY.toughness}</td><td>${LEVY.discipline}</td><td>${LEVY.speed}</td><td>—</td><td class="spSub">75 % eff.</td></tr>`;
   for (const t of REGIMENT_TYPES) {
     const u = UNITS[t];
     const why = buyBlocker(state, p, t);
     const n = owned.filter((r) => r.type === t).length;
-    html += `<tr><td>${u.label}</td><td>${u.damage}</td><td>${u.toughness}</td><td class="spSub">${u.counters.map((c) => UNITS[c].label).join(", ") || "—"}</td><td>${n}</td>
-      <td><button class="spBtn" data-act="buy" data-arg="${t}" ${why ? "disabled" : ""} title="${why ?? `Upkeep ${u.upkeep}/mo raised, half at home`}">Buy<small>${u.cost}g</small></button></td></tr>`;
+    const tip = `<div class="tipTitle">${u.label}</div>${u.blurb}<table><tr><td>Men per regiment</td><td>${u.size}</td></tr><tr><td>Counters</td><td>${u.counters.map((c) => UNITS[c].label).join(", ") || "—"}</td></tr><tr><td>Charge shock</td><td>${u.shock || "—"}</td></tr><tr><td>Ranged</td><td>${u.ranged ? "shoots over the line" : "—"}</td></tr><tr><td>Upkeep</td><td>${u.upkeep}/mo raised, half at home</td></tr></table>`;
+    html += `<tr${tipAttr(tip)}><td>${u.label}</td><td>${u.damage}</td><td>${u.toughness}</td><td>${u.discipline}</td><td>${u.speed}</td><td>${n}</td>
+      <td><button class="spBtn" data-act="buy" data-arg="${t}" ${why ? "disabled" : ""} title="${why ?? `${u.cost} gold, ${u.size} manpower`}">Buy<small>${u.cost}g · ${u.size}</small></button></td></tr>`;
   }
-  html += `</table><div class="spSub">Counters halve the damage of the units they counter. Regiments at home refill and cost half upkeep.</div>`;
+  html += `</table><div class="spSub">Only as many men fight at once as the field is wide: quality beats numbers. Counters strike harder at what they counter. Regiments gain experience in battle.</div>`;
+  if (owned.length) {
+    html += `<div class="spSection">Your regiments</div>`;
+    html += owned.map((r) => `<div class="spRow"><span>${UNITS[r.type].label}</span><b>${Math.round(r.size)}/${UNITS[r.type].size}</b><span class="spSub">exp ${Math.round((r.experience ?? 0) * 100)} % · ${r.army ? "in the field" : "at home"}</span></div>`).join("");
+  }
   return html;
 }
 

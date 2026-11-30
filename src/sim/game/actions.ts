@@ -2,11 +2,33 @@
 // building, converting holdings, buying men-at-arms.
 import { BUILDINGS, BUILDING_SLOTS, CONVERT_COST, UNITS } from "./units";
 import type { BuildingId, GameState, HoldingKind, Realm, RegimentType } from "./types";
+import { titlesOf } from "./duchies";
 
 const REGIMENT_REFILL_PER_DAY = 1;
 
-export function regimentCap(_state: GameState, realm: Realm): number {
-  return 2 + Math.ceil(realm.counties / 4);
+/** v0.4: men-at-arms cap, expandable as in CK3 — land, barracks and titles each add regiments. */
+export function regimentCapParts(state: GameState, realm: Realm): { label: string; value: number }[] {
+  let barracks = 0;
+  for (let c = 0; c < state.countyOwner.length; c++) if (state.countyOwner[c] === realm.id && state.counties[c]!.buildings.includes("barracks")) barracks++;
+  return [
+    { label: "Crown", value: 2 },
+    { label: `Counties (${realm.counties}, one per 4)`, value: Math.ceil(realm.counties / 4) },
+    { label: `Barracks (${barracks})`, value: barracks },
+    { label: "Duchy titles", value: titlesOf(state, realm.id).length },
+  ];
+}
+export function regimentCap(state: GameState, realm: Realm): number {
+  return regimentCapParts(state, realm).reduce((s, p) => s + p.value, 0);
+}
+
+/** v0.4 (EU5 manpower): trained men a realm can field — 3 % of its people; refills in about two years. */
+export const MANPOWER_SHARE = 0.03;
+const MANPOWER_REFILL_DAYS = 720;
+export function maxManpower(_state: GameState, realm: Realm): number {
+  return Math.round(realm.population * MANPOWER_SHARE);
+}
+export function manpowerOf(state: GameState, realm: Realm): number {
+  return realm.manpower ?? maxManpower(state, realm);
 }
 
 export function regimentsOfRealm(state: GameState, realmId: number) {
@@ -27,12 +49,14 @@ export function buyBlocker(state: GameState, realm: Realm, type: RegimentType): 
   if (regimentsOfRealm(state, realm.id).length >= regimentCap(state, realm)) return "Regiment limit reached — more counties raise it.";
   if (type === "knights" && regimentsOfRealm(state, realm.id).filter((r) => r.type === "knights").length >= knightCap(state, realm)) return "One lance of knights per castle you hold.";
   if (realm.gold < UNITS[type].cost) return `Not enough gold — need ${UNITS[type].cost}.`;
+  if (manpowerOf(state, realm) < UNITS[type].size) return `Not enough manpower — need ${UNITS[type].size} trained men.`;
   return null;
 }
 
 export function buyRegiment(state: GameState, realm: Realm, type: RegimentType): boolean {
   if (buyBlocker(state, realm, type)) return false;
   realm.gold -= UNITS[type].cost;
+  realm.manpower = manpowerOf(state, realm) - UNITS[type].size;
   state.regiments.push({ id: state.nextRegimentId++, owner: realm.id, type, size: UNITS[type].size, army: 0, experience: 0 });
   return true;
 }
@@ -67,10 +91,20 @@ export function convertHolding(state: GameState, realm: Realm, county: number, h
 
 /** Daily: regiments at home slowly refill to full strength; new recruits dilute their experience (v0.4). */
 export function militaryTick(state: GameState): void {
+  // Manpower grows back toward 3 % of the people.
+  for (const realm of state.realms) {
+    if (!realm?.alive || realm.kind === "minor") continue;
+    const max = maxManpower(state, realm);
+    realm.manpower = Math.min(max, manpowerOf(state, realm) + max / MANPOWER_REFILL_DAYS);
+  }
   for (const r of state.regiments) {
     const full = UNITS[r.type].size;
     if (r.army || r.size >= full) continue;
-    const add = Math.min(full - r.size, REGIMENT_REFILL_PER_DAY * (full / 100));
+    const realm = state.realms[r.owner];
+    // Losses are replaced from manpower; with none left, the regiment stays short.
+    const add = Math.min(full - r.size, REGIMENT_REFILL_PER_DAY * (full / 100), realm ? manpowerOf(state, realm) : 0);
+    if (add <= 0) continue;
+    if (realm) realm.manpower = manpowerOf(state, realm) - add;
     r.experience = ((r.experience ?? 0) * r.size) / (r.size + add);
     r.size += add;
   }

@@ -41,6 +41,8 @@ export interface Realm {
   vassalSince: number;
   /** D-67: tyranny felt toward the liege (opinion malus, decays). */
   tyranny: number;
+  /** v0.4: trained men available to recruit and reinforce men-at-arms (EU5's manpower). Missing in old saves. */
+  manpower?: number;
 }
 
 /** D-63: a group of counties (CK3 duchy), generated per match. */

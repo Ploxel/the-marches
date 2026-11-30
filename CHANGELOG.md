@@ -11,6 +11,10 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 - **Knights**: noble lances of 50, each knight worth about ten levies; one lance per castle you hold. Mounted Sergeants for armoured horse of common birth.
 - **Cavalry charge**: shock to the enemy's morale in the first days, blunted by spears. **Counters** hit harder (spears against horse, heavy foot against spears, horse against archers). **Flanking**: a much wider front wraps around a narrow one (+50 % damage, morale loss).
 - Results: 3,000 knights rout 10,000 levies with ~1 % losses; 500 knights are swallowed by them; spearmen holding the line beat as many knights.
+- **Manpower** (EU5): 3 % of your people can be trained as soldiers; recruiting men-at-arms and replacing their losses draws on it, and it refills over about two years. Top bar, Military and Men-at-arms windows show it.
+- **Levies leave their fields** (EU5): raising levies takes the men out of their counties' population, and only survivors come home when you disband; deserters walk home. While a county's men are away its harvest is 20 % lower (shown in the tax tooltip).
+- **Expandable regiment limit** (CK3): 2 + one per 4 counties + one per barracks + one per duchy title, with a breakdown tooltip.
+- **Men-at-arms window**: damage, toughness, discipline and speed per type, manpower and gold costs, knights per castle, experience of each regiment.
 - **March speeds by troop**: levies 18 km/day, foot 18–20, knights 26, sergeants 28, light horse 34; an army moves at its slowest troop. Roads now ×1.1–×1.4 (a royal road ≈ a Roman road).
 
 ## [0.3.0] — 2026-11-30

@@ -4,7 +4,7 @@
 // windows for systems still to come, each saying what it will hold.
 import type { GameState } from "../sim/game/types";
 import { armiesOf, availableLevies, maxArmies } from "../sim/game/armies";
-import { regimentCap, regimentsOfRealm } from "../sim/game/actions";
+import { manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf, rulerOf } from "../sim/game/characters";
 import { countiesOf, countyName, levyCap } from "../sim/game/counties";
 import { countyTax, domainLimit, incomeParts, upkeepParts, vassalTribute, TAX_SHARE } from "../sim/game/economy";
@@ -126,7 +126,8 @@ export function renderWindow(state: GameState, id: string): string {
       let h = head("Military", `${mine.length} / ${maxArmies(p)} armies in the field`);
       const levyTotal = countiesOf(state, p.id).reduce((s, c) => s + levyCap(state, c), 0);
       h += row("Levies ready", `${formatCount(availableLevies(state, p.id))} / ${formatCount(levyTotal)}`, partsTip("Levies", [], levyTotal, "men", "Peasants called to arms from your counties; they refill over about four months."));
-      h += row("Men-at-arms", `${regimentsOfRealm(state, p.id).length} / ${regimentCap(state, p)} regiments`);
+      h += row("Men-at-arms", `${regimentsOfRealm(state, p.id).length} / ${regimentCap(state, p)} regiments`, partsTip("Regiment limit", regimentCapParts(state, p), regimentCap(state, p), "regiments", "Expandable: more counties, barracks and duchy titles.", 0));
+      h += row("Manpower", `${formatCount(manpowerOf(state, p))} / ${formatCount(maxManpower(state, p))}`, partsTip("Manpower", [], maxManpower(state, p), "trained men", "3 % of your people. Recruiting and reinforcing men-at-arms draws on it; it refills over about two years.", 0));
       h += `<div class="row2"><button class="spBtn" data-act="winRaise" ${mine.length >= maxArmies(p) ? "disabled" : ""}>Raise army</button><button class="spBtn" data-act="winMaa">Men-at-arms</button></div>`;
       h += section("Armies");
       h += mine.length
@@ -135,10 +136,10 @@ export function renderWindow(state: GameState, id: string): string {
       const regs = regimentsOfRealm(state, p.id);
       if (regs.length) {
         h += section("Regiments");
-        h += regs.map((r) => row(UNITS[r.type].label, `${Math.round(r.size)} men${r.army ? " · in the field" : " · at home"}`)).join("");
+        h += regs.map((r) => row(UNITS[r.type].label, `${Math.round(r.size)} men · exp ${Math.round((r.experience ?? 0) * 100)} %${r.army ? " · in the field" : " · at home"}`)).join("");
       }
-      h += section("Standing troops");
-      h += soonBox("Fewer levies, more trained troops: expandable unit caps (as in CK3), knights and professional soldiers far stronger per man than peasants.");
+      h += section("Sieges and supply");
+      h += soonBox("Siege engines, breaches and assaults (CK3), food carried by armies and supply depots (EU5).");
       return h;
     }
     case "vassals": {

@@ -165,7 +165,11 @@ export function raiseArmy(state: GameState, realmId: number, rally: number, opts
   }
   const men = levies + regs.reduce((s, r) => s + r.size, 0);
   if (men < MIN_ARMY * 2) return null;
-  for (const [id, n] of Object.entries(levyFrom)) state.counties[+id]!.levies -= n;
+  // v0.4 (EU5): the men leave their fields — the county's population drops until they come home.
+  for (const [id, n] of Object.entries(levyFrom)) {
+    state.counties[+id]!.levies -= n;
+    addCountyPop(state, +id, -n);
+  }
   const commander = characterById(state, opts.commander);
   const army = newArmy(state, realmId, rally);
   army.size = men;
@@ -200,8 +204,12 @@ function releaseArmy(state: GameState, army: Army): void {
 
 export function disbandArmy(state: GameState, army: Army): boolean {
   if (state.countyOwner[army.county] !== army.owner || army.battle) return false;
+  // Survivors go home: back to the levy pool and the population of the county that sent them
+  // (or, if that county was lost, they settle where the army disbands).
   for (const [id, n] of Object.entries(army.levyFrom)) {
-    if (state.countyOwner[+id] === army.owner) state.counties[+id]!.levies += n;
+    const home = state.countyOwner[+id] === army.owner ? +id : army.county;
+    if (home === +id) state.counties[home]!.levies += n;
+    addCountyPop(state, home, n);
   }
   releaseArmy(state, army);
   state.armies = state.armies.filter((a) => a !== army);

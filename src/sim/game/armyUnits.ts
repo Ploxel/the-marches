@@ -1,7 +1,7 @@
 // Composition helpers for armies made of levies + men-at-arms (D-42, D-43).
 import { LEVY, UNITS, type UnitStats } from "./units";
 import type { Army, GameState, Regiment } from "./types";
-import { addCountyPop, takeRealmPop } from "./counties";
+import { addCountyPop } from "./counties";
 
 export function regimentsOf(state: GameState, army: Army): Regiment[] {
   const out: Regiment[] = [];
@@ -38,18 +38,17 @@ export function groupsOf(state: GameState, army: Army): Group[] {
 function takeLevies(state: GameState, army: Army, dead: number, killsPopulation: boolean): void {
   dead = Math.min(dead, army.levies);
   if (dead <= 0) return;
-  // The dead are missed at home: each county that sent men loses its share (v0.2).
-  if (killsPopulation) {
+  // v0.4: raised levies already left their counties' population (armies.ts). The dead never come back;
+  // deserters (killsPopulation = false) walk home to the counties that sent them.
+  if (!killsPopulation) {
     let sent = 0;
     for (const k of Object.keys(army.levyFrom)) sent += army.levyFrom[+k]!;
-    let missing = dead;
     if (sent > 0) {
       for (const k of Object.keys(army.levyFrom)) {
         const c = +k;
-        if (state.countyOwner[c] === army.owner) missing += addCountyPop(state, c, (-dead * army.levyFrom[c]!) / sent);
+        if (state.countyOwner[c] === army.owner) addCountyPop(state, c, (dead * army.levyFrom[c]!) / sent);
       }
     }
-    if (missing > 1e-6) takeRealmPop(state, army.owner, missing); // home lost or unknown: spread it
   }
   const share = army.levies > 0 ? dead / army.levies : 0;
   for (const k of Object.keys(army.levyFrom)) army.levyFrom[+k] = army.levyFrom[+k]! * (1 - share);

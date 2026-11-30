@@ -6,7 +6,7 @@ import { grantCounty } from "../../src/sim/game/vassals";
 import { setCountyOwner } from "../../src/sim/game/territory";
 import { characterById } from "../../src/sim/game/characters";
 import { applyLosses } from "../../src/sim/game/armyUnits";
-import { raiseArmy } from "../../src/sim/game/armies";
+import { disbandArmy, raiseArmy } from "../../src/sim/game/armies";
 import type { GameState } from "../../src/sim/game/types";
 import { nearestCountyOfKind, started } from "./helpers";
 
@@ -78,21 +78,22 @@ describe("population per county", () => {
     expect(countyPopCap(state, state.counties[c]!)).toBeGreaterThan(people);
   });
 
-  test("levies killed in battle are missed in the counties that sent them", () => {
+  test("raised levies leave their fields; only survivors come home (v0.4)", () => {
     const state = started(3, true);
     const p = state.realms[state.playerId]!;
     seedRealmPopulation(state, p.id, 6000);
     for (const c of ownCounties(state, p.id)) state.counties[c]!.levies = 500;
+    const total = p.population;
     const army = raiseArmy(state, p.id, p.capital, { levyShare: 1, regiments: [], commander: 0 })!;
     expect(army).toBeTruthy();
-    const homes = Object.keys(army.levyFrom).map(Number);
-    const before = homes.map((c) => state.counties[c]!.population);
-    const total = p.population;
+    const raised = army.levies;
+    expect(p.population).toBeCloseTo(total - raised, 6);
     applyLosses(state, army, army.levies / 2);
-    expect(p.population).toBeLessThan(total);
-    homes.forEach((c, i) => {
-      if (army.levyFrom[c]! > 0) expect(state.counties[c]!.population).toBeLessThan(before[i]!);
-    });
+    expect(p.population).toBeCloseTo(total - raised, 6); // the dead were already gone from home
+    army.county = p.capital;
+    army.state = "idle";
+    expect(disbandArmy(state, army)).toBe(true);
+    expect(p.population).toBeCloseTo(total - raised / 2, 0);
     expect(Math.abs(sumOf(state, p.id) - p.population)).toBeLessThan(1e-6);
   });
 
