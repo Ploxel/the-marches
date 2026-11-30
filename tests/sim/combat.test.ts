@@ -60,3 +60,32 @@ describe("quality over numbers", () => {
     expect(Math.max(...widths)).toBe(BASE_WIDTH);
   });
 });
+
+describe("CK3-style sieges", () => {
+  test("siege engines breach walls; without them a fort only falls to time or hunger", async () => {
+    const { fortLevel, dailySiege } = await import("../../src/sim/game/armies");
+    const state = started(31, true);
+    const p = state.realms[state.playerId]!;
+    const enemy = state.realms.find((r) => r?.kind === "kingdom" && r.alive)!;
+    forceWar(state, p.id, enemy.id);
+    const goal = enemy.capital;
+    state.counties[goal]!.buildings.push("walls");
+    expect(fortLevel(state, goal)).toBeGreaterThanOrEqual(3);
+    const army = side(state, p.id, p.capital, 3000, [["spearmen", 1000], ["siegeEngines", 100]]);
+    army.county = goal;
+    army.readyTick = 0;
+    army.state = "idle";
+    for (const r of state.realms) if (r && r.id !== p.id) r.nextThinkTick = Infinity;
+    state.armies = state.armies.filter((a) => a.owner !== enemy.id);
+    step(state);
+    expect(army.state).toBe("siege");
+    const withEngines = dailySiege(state, army).rate;
+    // Without the engines the same host besieges more slowly…
+    const engineIds = army.regiments.filter((id) => state.regiments.find((r) => r.id === id)!.type === "siegeEngines");
+    army.regiments = army.regiments.filter((id) => !engineIds.includes(id));
+    expect(dailySiege(state, army).rate).toBeLessThan(withEngines);
+    // …and cannot storm unbreached walls.
+    const { assaultBlocker } = await import("../../src/sim/game/armies");
+    expect(assaultBlocker(state, army)).toMatch(/walls hold/);
+  });
+});

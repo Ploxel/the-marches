@@ -12,6 +12,7 @@ import { applyLosses, groupsOf, recountArmy, regimentsOf } from "./armyUnits";
 
 import { countiesOfRealm, countyDistance, sameRealm, vassalsOf } from "./territory";
 import { LEVY_SHARE } from "./economy";
+import { UNITS } from "./units";
 import { atWar, canEnter, hostileHeld, setMarchHome } from "./diplomacy";
 import { battlesTick, setRouter } from "./battles";
 import type { Army, County, GameState, Realm } from "./types";
@@ -37,7 +38,6 @@ const MOVE_COST: Record<number, number> = {
 const MIN_ARMY = 12;
 const SIEGE_BASE_DAYS = 30;
 const SIEGE_MAX_DAYS = 240;
-const ASSAULT_MIN_PROGRESS = 0.3;
 const ATTRITION_PER_DAY = 0.004; // of men above the supply limit
 
 export function maxArmies(realm: Realm): number {
@@ -381,28 +381,101 @@ export function garrison(state: GameState, county: number): number {
   return Math.round((80 + data.development * 10) * holdingStats(data).defence * walls * capital);
 }
 
+// ---------- sieges (v0.4, after CK3): fort levels, siege engines, events, breaches ----------
+
+/** How fortified a county is: its main holding (castle 2, city or temple 1, rural 0), walls +2, the capital +1. */
+export function fortLevel(state: GameState, county: number): number {
+  const data = state.counties[county]!;
+  const built = data.holdings.some((h) => h.daysLeft <= 0);
+  const holding = !built ? 0 : data.kind === "castle" ? 2 : 1;
+  const owner = state.realms[state.countyOwner[county]!];
+  return holding + (data.buildings.includes("walls") ? 2 : 0) + (owner?.capital === county ? 1 : 0);
+}
+
+/** Siege progress needed (in days at the base rate of 1/day): 30 + 25 per fort level, more with development. */
 export function siegeDaysNeeded(state: GameState, county: number): number {
   const data = state.counties[county]!;
-  const walls = data.buildings.includes("walls") ? 1.6 : 1;
-  const owner = state.realms[state.countyOwner[county]!];
-  const capital = owner?.capital === county ? 1.4 : 1;
-  return Math.min(SIEGE_MAX_DAYS, SIEGE_BASE_DAYS * (1 + data.development / 60) * holdingStats(data).defence * walls * capital);
+  return Math.min(SIEGE_MAX_DAYS, (SIEGE_BASE_DAYS + 25 * fortLevel(state, county)) * (1 + data.development / 120));
 }
+
+/** Engine crews in the besieging armies of `owner` here (25 men each). */
+function engineCrews(state: GameState, county: number, owner: number): number {
+  let crews = 0;
+  for (const a of state.armies) {
+    if (a.owner !== owner || a.county !== county) continue;
+    for (const r of regimentsOf(state, a)) if (UNITS[r.type].siege && r.size >= 5) crews += r.size / UNITS[r.type].size;
+  }
+  return crews;
+}
+
+/** Daily siege progress (before dividing by the days needed), CK3's formula on our scale. */
+export function dailySiege(state: GameState, army: Army): { rate: number; parts: { label: string; value: number }[] } {
+  const county = army.county;
+  const besiegers = menIn(state, county, army.owner);
+  const over = Math.max(0, besiegers - garrison(state, county));
+  const crews = engineCrews(state, county, army.owner);
+  const fort = fortLevel(state, county);
+  const parts = [
+    { label: "Base", value: 1 },
+    { label: `Men above the garrison (${formatMen(over)})`, value: 0.05 * (over / 200) },
+    { label: `Siege engines (${crews.toFixed(1)} crews)`, value: Math.min(4, crews) * (UNITS.siegeEngines.siege ?? 0) },
+  ];
+  let rate = parts.reduce((s, p) => s + p.value, 0);
+  // Strong forts barely notice a siege without engines (CK3's fort-level table).
+  const noEngines = crews < 0.5 ? (fort >= 5 ? 0.5 : fort >= 3 ? 0.7 : 1) : 1;
+  const sick = 1 + 0.1 * (army.siegeSickness ?? 0) + 0.1 * (army.siegeSupplies ?? 0);
+  rate = Math.max(0.5, rate) * noEngines * sick * siegeWeather(state, county);
+  if (noEngines < 1) parts.push({ label: "Fort without engines", value: noEngines - 1 });
+  return { rate, parts };
+}
+const formatMen = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(Math.round(n)));
 
 export function siegeProgress(_state: GameState, army: Army): number {
   return army.state === "siege" ? army.siege : 0;
 }
 
-export function assaultBlocker(_state: GameState, army: Army): string | null {
+const SIEGE_EVENT_DAYS = 20;
+/** Every 20 days something happens at the walls (CK3's siege events). */
+function siegeEvent(state: GameState, army: Army): void {
+  const fort = fortLevel(state, army.county);
+  const crews = engineCrews(state, army.county, army.owner);
+  const breach = crews >= 0.5 && (army.siegeWalls ?? 0) < 2 ? Math.max(5, 30 - 2 * fort) : 0;
+  const table: [string, number][] = [["stalemate", 20], ["desertion", 20], ["starvation", (army.siegeSupplies ?? 0) < 2 ? 15 : 0], ["disease", (army.siegeSickness ?? 0) < 2 ? 15 : 0], ["breach", breach]];
+  const total = table.reduce((s, [, w]) => s + w, 0);
+  let roll = state.rng() * total;
+  let event = "stalemate";
+  for (const [name, w] of table) {
+    if ((roll -= w) <= 0) {
+      event = name;
+      break;
+    }
+  }
+  const need = siegeDaysNeeded(state, army.county);
+  const text: Record<string, string> = {
+    desertion: "Defenders slip away over the walls",
+    starvation: "Hunger grips the defenders",
+    disease: "Sickness spreads behind the walls",
+    breach: "The walls are breached",
+  };
+  if (event === "desertion") army.siege += 5 / need;
+  if (event === "starvation") army.siegeSupplies = (army.siegeSupplies ?? 0) + 1;
+  if (event === "disease") army.siegeSickness = (army.siegeSickness ?? 0) + 1;
+  if (event === "breach") army.siegeWalls = (army.siegeWalls ?? 0) + 1;
+  if (event !== "stalemate" && army.owner === state.playerId) {
+    state.events.push({ tick: state.tick, kind: "info", text: `Siege of ${countyName(state, army.county)}: ${text[event]}.`, realm: army.owner });
+  }
+}
+
+export function assaultBlocker(state: GameState, army: Army): string | null {
   if (army.state !== "siege") return "Only a besieging army can assault.";
-  if (army.siege < ASSAULT_MIN_PROGRESS) return `The walls aren't breached yet (${Math.round(army.siege * 100)}% / ${ASSAULT_MIN_PROGRESS * 100}%).`;
+  if (fortLevel(state, army.county) >= 2 && !(army.siegeWalls ?? 0)) return "The walls hold: bring siege engines to breach them, or starve the defenders out.";
   return null;
 }
 
-/** Men an assault would cost now. */
+/** Men an assault would cost now: less the wider the breach and the further the siege. */
 export function assaultCost(state: GameState, army: Army): number {
-  // Storming walls is a bloodbath: at least 4× the garrison or 15 % of the army, less the deeper the breach.
-  return Math.round(Math.max(garrison(state, army.county) * 4, army.size * 0.15) * (1 - army.siege * 0.5));
+  const breach = (army.siegeWalls ?? 0) >= 2 ? 0.6 : 1;
+  return Math.round(Math.max(garrison(state, army.county) * 4, army.size * 0.15) * (1 - army.siege * 0.5) * breach);
 }
 
 /** D-52: storm the county now at a heavy price. */
@@ -417,9 +490,17 @@ export function assault(state: GameState, army: Army): boolean {
   }
   if (army.size < MIN_ARMY) return false;
   captureCounty(state, army, "storms");
-  army.siege = 0;
+  resetSiege(army);
   army.state = "idle";
   return true;
+}
+
+function resetSiege(army: Army): void {
+  army.siege = 0;
+  army.siegeWalls = 0;
+  army.siegeSupplies = 0;
+  army.siegeSickness = 0;
+  army.siegeNext = 0;
 }
 
 /** D-57: a finished siege occupies the county (or liberates our own); land changes hands only at peace. */
@@ -498,20 +579,26 @@ export function armiesTick(state: GameState): void {
     const owner = state.countyOwner[army.county]!;
     if (army.state === "idle" && owner === army.owner) army.morale = Math.min(1, army.morale + 0.01);
 
-    // Siege: progress scales with the army's size against the garrison.
+    // v0.4 siege (CK3): daily progress from men above the garrison and engines; events every 20 days.
     if (hostileHeld(state, army.owner, army.county) && !army.path.length) {
+      if (army.state !== "siege") {
+        resetSiege(army);
+        army.siegeNext = state.tick + SIEGE_EVENT_DAYS;
+      }
       army.state = "siege";
-      const besiegers = menIn(state, army.county, army.owner);
-      const strength = Math.max(0.25, Math.min(1.5, besiegers / (3 * garrison(state, army.county))));
-      army.siege += (strength / siegeDaysNeeded(state, army.county)) * siegeWeather(state, army.county);
+      army.siege += dailySiege(state, army).rate / siegeDaysNeeded(state, army.county);
+      if (state.tick >= (army.siegeNext ?? 0)) {
+        army.siegeNext = state.tick + SIEGE_EVENT_DAYS;
+        siegeEvent(state, army);
+      }
       if (army.siege >= 1) {
         captureCounty(state, army);
-        for (const a of state.armies) if (a.county === army.county && a.owner === army.owner) a.siege = 0;
+        for (const a of state.armies) if (a.county === army.county && a.owner === army.owner) resetSiege(a);
         army.state = "idle";
       }
     } else if (army.state === "siege") {
       army.state = "idle";
-      army.siege = 0;
+      resetSiege(army);
     }
   }
 

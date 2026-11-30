@@ -113,7 +113,7 @@ const WIDTH_BY_TERRAIN: Record<number, number> = {
   [Terrain.Mountains]: 0.45,
 };
 /** Who takes the front first: armour and spears, then horse, then the levies behind. */
-const FRONT_ORDER: Record<string, number> = { heavyInfantry: 0, spearmen: 1, knights: 2, heavyCavalry: 3, lightCavalry: 4, levy: 5 };
+const FRONT_ORDER: Record<string, number> = { heavyInfantry: 0, spearmen: 1, knights: 2, heavyCavalry: 3, lightCavalry: 4, levy: 5, siegeEngines: 9 };
 /** Ranged troops shoot from behind the line, up to this share of the width. */
 const RANGED_WIDTH = 0.5;
 /** Morale shock from charging horse in the first days (per day, scaled by the charging share of the front). */

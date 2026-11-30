@@ -98,9 +98,11 @@ describe("supply and sieges", () => {
     army.state = "idle";
     // Keep the minor from fielding a defence for this test.
     state.realms[state.countyOwner[goal]!]!.nextThinkTick = Infinity;
+    state.counties[goal]!.buildings.push("walls"); // v0.4: walled → fort level ≥ 2, needs a breach
     step(state);
     expect(army.state).toBe("siege");
-    expect(assaultBlocker(state, army)).not.toBeNull();
+    expect(assaultBlocker(state, army)).toMatch(/walls hold/);
+    army.siegeWalls = 1; // engines breached them
     army.siege = 0.5;
     const before = army.size;
     const gar = garrison(state, goal);

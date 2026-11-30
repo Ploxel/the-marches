@@ -58,7 +58,7 @@ export interface Duchy {
 export type ArmyState = "gathering" | "idle" | "moving" | "battle" | "siege" | "routed";
 export type HoldingKind = "castle" | "city" | "temple";
 export type BuildingId = "farms" | "barracks" | "walls" | "market" | "stables";
-export type RegimentType = "spearmen" | "heavyInfantry" | "archers" | "lightCavalry" | "heavyCavalry" | "knights";
+export type RegimentType = "spearmen" | "heavyInfantry" | "archers" | "lightCavalry" | "heavyCavalry" | "knights" | "siegeEngines";
 export type Trait = "Organizer" | "Hill Fighter" | "Forest Fighter" | "Aggressive" | "Cautious";
 
 /** A settlement founded at a chosen spot (Phase 1.4b): city, castle or temple. */
@@ -143,6 +143,11 @@ export interface Army {
   readyTick: number;
   /** Siege progress 0..1 on the county it stands in (D-52). */
   siege: number;
+  /** v0.4 CK3-style siege state (missing in old saves = 0): walls breached 0..2, defenders' supplies and sickness 0..2, next siege event tick. */
+  siegeWalls?: number;
+  siegeSupplies?: number;
+  siegeSickness?: number;
+  siegeNext?: number;
   /** Battle id while fighting, 0 otherwise (D-48). */
   battle: number;
 }

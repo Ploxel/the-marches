@@ -6,7 +6,7 @@ import { armyUpkeep, atWar, incomeParts, maxPopulation, populationGrowth, upkeep
 import type { GameEvent, GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, activeCalendar, formatDate, formatLongDate, formatTime } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
-import { advantage, armiesOf, assaultBlocker, assaultCost, availableLevies, countyTerrain, garrison, menIn, supplyLimit } from "../sim/game/armies";
+import { advantage, armiesOf, assaultBlocker, dailySiege, fortLevel, siegeDaysNeeded, assaultCost, availableLevies, countyTerrain, garrison, menIn, supplyLimit } from "../sim/game/armies";
 import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap } from "../sim/game/counties";
@@ -229,7 +229,17 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     $("armyWeatherRow").dataset.tip = weatherTip(state, army.county, army.owner);
     const sieging = army.state === "siege";
     $("armySiegeRow").classList.toggle("hidden", !sieging);
+    $("armySiegeInfo").classList.toggle("hidden", !sieging);
     $("armySiege").style.width = `${Math.round(army.siege * 100)}%`;
+    if (sieging) {
+      // v0.4: CK3-style siege state with its breakdown.
+      const ds = dailySiege(state, army);
+      const stage = (n: number | undefined, words: string[]) => words[Math.min(2, n ?? 0)];
+      const walls = stage(army.siegeWalls, ["intact", "breached", "wide open"]);
+      $("armySiegeInfo").textContent = `Fort ${fortLevel(state, army.county)} · walls ${walls}`;
+      $("armySiegeRow").dataset.tip = partsTip("Siege progress per day", ds.parts, ds.rate, "/day",
+        `${Math.round(army.siege * 100)} % of ${Math.round(siegeDaysNeeded(state, army.county))} needed. Walls ${walls}; defenders' supplies ${stage(army.siegeSupplies, ["full", "short", "starving"])}, sickness ${stage(army.siegeSickness, ["none", "spreading", "rife"])}. Something happens at the walls every 20 days; only siege engines can breach them.`, 2);
+    }
     const mine = army.owner === state.playerId;
     const why = assaultBlocker(state, army);
     const assaultBtn = $<HTMLButtonElement>("assaultBtn");

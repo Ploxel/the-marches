@@ -26,7 +26,7 @@ const MAX_UPKEEP_SHARE = 0.85;
 const THREAT_RANGE = 90; // px (~360 km)
 const PLAYER_GRACE_DAYS = 730;
 
-const AI_BUY_ORDER: RegimentType[] = ["spearmen", "archers", "heavyInfantry", "lightCavalry", "heavyCavalry", "spearmen", "archers"];
+const AI_BUY_ORDER: RegimentType[] = ["spearmen", "archers", "heavyInfantry", "siegeEngines", "lightCavalry", "heavyCavalry", "spearmen", "archers"];
 const AI_BUILD_ORDER: BuildingId[] = ["market", "barracks", "farms", "walls", "stables"];
 
 function homeRegimentIds(state: GameState, realmId: number): number[] {
