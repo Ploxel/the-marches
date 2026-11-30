@@ -228,7 +228,7 @@ export function startWar(state: GameState, attacker: number, target: number, cb:
   const d = state.realms[target]!;
   d.grudges[attacker] = (d.grudges[attacker] ?? 0) + 60;
   if (target === state.playerId || attacker === state.playerId || war.defenders.includes(state.playerId) || war.attackers.includes(state.playerId)) {
-    state.events.push({ tick: state.tick, kind: "attacked", text: `${a.name} declares war on ${d.name}: ${cbLabel(state, cb)}.`, realm: attacker });
+    state.events.push({ tick: state.tick, kind: "attacked", text: `${a.name} declares war on ${d.name}: ${cbLabel(state, cb)}.`, realm: attacker, about: [target, ...war.attackers, ...war.defenders] });
   }
   if (d.kind === "kingdom" && attacker === state.playerId) d.attitude = Math.max(-100, d.attitude - 30);
   return war;
@@ -319,7 +319,7 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
     if (!state.realms[army.owner]?.alive || !all.includes(army.owner) || canEnter(state, army.owner, army.county)) continue;
     marchHome(state, army.owner, army.id);
   }
-  if (all.includes(state.playerId) || (a.kind === "kingdom" && d.kind === "kingdom")) state.events.push({ tick: state.tick, kind: "info", text, realm: winner === 1 ? war.defender : war.attacker });
+  if (all.includes(state.playerId) || (a.kind === "kingdom" && d.kind === "kingdom")) state.events.push({ tick: state.tick, kind: "info", text, realm: winner === 1 ? war.defender : war.attacker, about: all });
 }
 
 /** D-66: `vassal` swears fealty to `liege` (normal obligations). */
@@ -378,7 +378,7 @@ export function proposePact(state: GameState, from: number, to: number, kind: Pa
   state.pacts = state.pacts.filter((p) => !((p.a === from && p.b === to) || (p.a === to && p.b === from)));
   state.pacts.push({ a: from, b: to, kind, until: state.tick + PACT_DAYS });
   if (from === state.playerId || to === state.playerId) {
-    state.events.push({ tick: state.tick, kind: "info", text: `${state.realms[from]!.name} and ${state.realms[to]!.name} sign ${kind === "alliance" ? "an alliance" : "a non-aggression pact"}.`, realm: to });
+    state.events.push({ tick: state.tick, kind: "info", text: `${state.realms[from]!.name} and ${state.realms[to]!.name} sign ${kind === "alliance" ? "an alliance" : "a non-aggression pact"}.`, realm: to, about: [from] });
   }
   return true;
 }

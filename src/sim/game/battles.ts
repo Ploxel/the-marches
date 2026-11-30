@@ -173,7 +173,7 @@ function startBattles(state: GameState): void {
     const owner = [attacker.owner, defender.owner];
     if (owner.includes(state.playerId)) {
       const other = state.realms[owner[0] === state.playerId ? owner[1]! : owner[0]!]!;
-      state.events.push({ tick: state.tick, kind: "attacked", text: `Battle of ${countyName(state, battle.county)} against ${other.name}!`, realm: other.id });
+      state.events.push({ tick: state.tick, kind: "attacked", text: `Battle of ${countyName(state, battle.county)} against ${other.name}!`, realm: other.id, about: owner });
     }
   }
 }
@@ -233,6 +233,7 @@ function endBattle(state: GameState, b: Battle): void {
         kind: won ? "conquest" : "attacked",
         text: `${won ? "Victory" : "Defeat"} at ${countyName(state, b.county)} vs ${other.name} — we lost ${ours}, they lost ${theirs}.`,
         realm: other.id,
+        about: [...b.owners],
       });
     }
   }

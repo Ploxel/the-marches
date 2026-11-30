@@ -415,6 +415,7 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
     kind: army.owner === state.playerId ? "conquest" : defenderId === state.playerId ? "attacked" : "info",
     text: `${attacker.name} ${verb} ${countyName(state, county)} from ${defender.name}.`,
     realm: army.owner,
+    about: [defenderId],
   });
 }
 

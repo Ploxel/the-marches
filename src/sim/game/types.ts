@@ -261,6 +261,8 @@ export interface GameEvent {
   kind: GameEventKind;
   text: string;
   realm: number;
+  /** Every realm the event concerns besides `realm` (v0.2: the feed shows only the player's). */
+  about?: number[];
 }
 
 export interface MatchResult {

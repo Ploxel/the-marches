@@ -3,18 +3,19 @@
 // settlers in progress above it, event feed (bottom-right), toasts and end
 // screen.
 import { armyUpkeep, atWar, maxPopulation, populationGrowth } from "../sim/game/economy";
-import type { GameState } from "../sim/game/types";
+import type { GameEvent, GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, formatDate } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
 import { advantage, armiesOf, assaultBlocker, assaultCost, availableLevies, countyTerrain, garrison, maxArmies, menIn, supplyLimit } from "../sim/game/armies";
 import { regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
-import { countyName } from "../sim/game/counties";
+import { countiesOf, countyLandCap, countyName } from "../sim/game/counties";
+import { housingCap } from "../sim/game/houses";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { cbLabel, opinion, sideOf, warsOf, warscore } from "../sim/game/diplomacy";
 import { relationText } from "./panels";
-import { blocArea, topLiege, vassalsOf } from "../sim/game/territory";
+import { blocArea, blocOf, topLiege, vassalsOf } from "../sim/game/territory";
 
 export interface HudHandlers {
   onSpeed(speed: number): void;
@@ -145,7 +146,10 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
   $("popText").textContent = `${formatCount(player.population)} / ${formatCount(cap)}`;
   const war = player.alive && atWar(state, player);
   const growth = player.alive ? populationGrowth(state, player) * DAYS_PER_MONTH : 0;
-  $("popRate").textContent = `${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo${war ? " · war" : ""}`;
+  // v0.2: say why growth stalls when the homes, not the land, are the limit.
+  const homesFull = player.alive && countiesOf(state, player.id).some((c) => housingCap(c) < countyLandCap(state, c) && c.population >= housingCap(c) - 1);
+  $("popRate").textContent = `${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo${war ? " · war" : ""}${homesFull ? " · homes full" : ""}`;
+  $("popRate").title = homesFull ? "Some counties have no room left: open them and Build houses (or let the steward)." : "";
   const fielded = armiesOf(state, player.id).length;
   const cap2 = maxArmies(player);
   $("raiseInfo").textContent = `${fielded}/${cap2} · ${formatCount(availableLevies(state, player.id))} levies`;
@@ -222,7 +226,14 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
   // Event feed (newest on top)
   if (state.events.length > feedSeen) {
     feedSeen = state.events.length;
-    const relevant = state.events.slice(-FEED_SIZE).reverse();
+    // v0.2: only what concerns the player's realm and vassals — plus the fall of a kingdom.
+    const bloc = new Set(player.alive ? blocOf(state, player.id) : [player.id]);
+    const mine = (e: GameEvent) =>
+      bloc.has(e.realm) || (e.about ?? []).some((r) => bloc.has(r)) || (e.kind === "eliminated" && state.realms[e.realm]?.kind === "kingdom");
+    const relevant: GameEvent[] = [];
+    for (let i = state.events.length - 1; i >= 0 && relevant.length < FEED_SIZE && i >= state.events.length - 400; i--) {
+      if (mine(state.events[i]!)) relevant.push(state.events[i]!);
+    }
     $("feed").innerHTML = relevant
       .map((e) => `<div class="ev ${e.kind}"><span class="swatch" style="background:${hex(state.realms[e.realm]?.color ?? 0x888888)}"></span>${e.text}</div>`)
       .join("");

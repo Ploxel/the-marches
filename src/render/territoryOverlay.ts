@@ -178,6 +178,12 @@ export class TerritoryOverlay {
         data[p + 1] = g;
         data[p + 2] = b;
         data[p + 3] = on ? 120 : 25;
+      } else if (isVassal && (x - y + 9999) % 5 === 0) {
+        // Vassal land (v0.2): fine hatching in the vassal's own colour over the liege's fill.
+        data[p] = vr;
+        data[p + 1] = vg;
+        data[p + 2] = vb;
+        data[p + 3] = Math.min(255, fillAlpha + 45);
       } else {
         data[p] = r;
         data[p + 1] = g;

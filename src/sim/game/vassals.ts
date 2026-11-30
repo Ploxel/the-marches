@@ -37,7 +37,7 @@ export function offerVassalage(state: GameState, liege: Realm, target: Realm): b
   if (offerVassalageBlocker(state, liege, target)) return false;
   makeVassal(state, target, liege.id);
   if (liege.id === state.playerId || target.id === state.playerId || liege.kind === "kingdom") {
-    state.events.push({ tick: state.tick, kind: "info", text: `${target.name} swears fealty to ${liege.name}.`, realm: liege.id });
+    state.events.push({ tick: state.tick, kind: "info", text: `${target.name} swears fealty to ${liege.name}.`, realm: liege.id, about: [target.id] });
   }
   return true;
 }
@@ -71,15 +71,31 @@ export function grantCounty(state: GameState, realm: Realm, county: number, knig
   lord.obligation = 1;
   // The grantee is grateful.
   lord.tyranny = -10;
-  state.events.push({ tick: state.tick, kind: "info", text: `${k.name} is granted ${countyName(state, county)} and swears fealty to ${realm.name}.`, realm: realm.id });
+  state.events.push({ tick: state.tick, kind: "info", text: `${k.name} is granted ${countyName(state, county)} and swears fealty to ${realm.name}.`, realm: realm.id, about: [id] });
   return lord;
 }
 
-/** A vassal's colour: the liege's hue, shifted a little so neighbours differ. */
-function tint(color: number, seed: number): number {
-  const f = [0.78, 1.18, 0.9, 1.1][seed % 4]!;
-  const ch = (s: number) => Math.max(0, Math.min(255, Math.round(((color >> s) & 255) * f + (f > 1 ? 18 : 0))));
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+/**
+ * A vassal's colour (v0.2): the liege's hue turned 30-50° and lightened, so it
+ * reads as kin to the liege yet clearly its own; neighbours alternate direction.
+ */
+export function tint(color: number, seed: number): number {
+  const r = ((color >> 16) & 255) / 255, g = ((color >> 8) & 255) / 255, b = (color & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0;
+  const l = (max + min) / 2;
+  const d = max - min;
+  const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (d) h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + (seed % 2 ? 1 : -1) * (30 + (seed % 5) * 5) + 360) % 360;
+  const L = Math.min(0.72, l + 0.12);
+  const S = Math.max(0.45, sat);
+  const c = (1 - Math.abs(2 * L - 1)) * S;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = L - c / 2;
+  const [r1, g1, b1] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  const to = (v: number) => Math.round((v + m) * 255);
+  return (to(r1) << 16) | (to(g1) << 8) | to(b1);
 }
 
 export function revokeBlocker(state: GameState, liege: Realm, county: number): string | null {
@@ -97,7 +113,7 @@ export function revokeCounty(state: GameState, liege: Realm, county: number): bo
   for (const v of vassalsOf(state, liege.id)) state.realms[v]!.tyranny += TYRANNY;
   vassal.tyranny += TYRANNY / 2; // the victim feels it twice
   if (vassal.counties === 0) eliminate(state, vassal, liege.id);
-  state.events.push({ tick: state.tick, kind: "attacked", text: `${liege.name} revokes ${countyName(state, county)} from ${vassal.name}. The vassals cry tyranny.`, realm: liege.id });
+  state.events.push({ tick: state.tick, kind: "attacked", text: `${liege.name} revokes ${countyName(state, county)} from ${vassal.name}. The vassals cry tyranny.`, realm: liege.id, about: [vassal.id] });
   return true;
 }
 
@@ -132,7 +148,7 @@ export function absorbVassal(state: GameState, liege: Realm, vassal: Realm): boo
   }
   vassal.alive = false;
   vassal.liege = 0;
-  state.events.push({ tick: state.tick, kind: "info", text: `${liege.name} absorbs its vassal ${vassal.name}.`, realm: liege.id });
+  state.events.push({ tick: state.tick, kind: "info", text: `${liege.name} absorbs its vassal ${vassal.name}.`, realm: liege.id, about: [vassal.id] });
   return true;
 }
 
@@ -155,6 +171,7 @@ export function vassalsTick(state: GameState): void {
         kind: liege.id === state.playerId ? "attacked" : "info",
         text: `${v.name} rises against ${liege.name} for its independence!`,
         realm: v.id,
+        about: [liege.id],
       });
       for (const id of blocOf(state, v.id)) state.changed.push(...countiesOfRealm(state, id));
     }

@@ -117,6 +117,7 @@ export function eliminate(state: GameState, realm: Realm, by: number): void {
     kind: "eliminated",
     text: conqueror ? `${realm.name} has fallen to ${conqueror.name}.` : `${realm.name} has fallen.`,
     realm: realm.id,
+    about: by ? [by] : [],
   });
 }
 
