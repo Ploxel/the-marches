@@ -10,6 +10,8 @@ v2.0 is a deliberate architecture downgrade in service of design-validation spee
 
 ## Phases
 
+> **Web prototype versions:** releases are tracked in `VERSIONS-WEB.md` (v0.2 = current: fiefs + vassalage), with backlog items in `todos/pending/`. Phases below are the build log; versions are the release plan.
+
 **Phase Numbering:**
 
 - Integer phases (1, 2, 3): Planned milestone work
