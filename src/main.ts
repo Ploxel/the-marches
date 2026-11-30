@@ -26,6 +26,7 @@ import { RiverLayer } from "./render/rivers";
 import { RoadLayer } from "./render/roads";
 import { SubGrid } from "./sim/world/subcells";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
+import { initMapModes } from "./ui/mapModes";
 import { initHud, renderBattleReport, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
 const WORLD_URL = "/world/avantrere";
@@ -170,6 +171,7 @@ async function bootstrap(): Promise<void> {
   }, { passive: false });
   window.addEventListener("resize", () => session.camera.onResize());
 
+  const modes = initMapModes((m) => session?.overlay.setMode(m));
   let lastSpeed = 2;
   window.addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
@@ -193,6 +195,7 @@ async function bootstrap(): Promise<void> {
       speed = Math.min(5, Math.max(1, (speed || lastSpeed) + (e.key === "+" ? 1 : -1)));
       setSpeedDisplay(speed);
     }
+    if (e.key === "m" || e.key === "M") modes.cycle(e.shiftKey ? -1 : 1);
     if (e.key === "r") openRaiseNear(hoverCounty);
     if (e.key === "Delete" || e.key === "x") {
       const sel = session.armies.selected;
@@ -441,7 +444,10 @@ async function bootstrap(): Promise<void> {
     if (zoomed || frame % 5 === 0) session.borders.update(camera.scale);
     session.decor.update(camera.scale);
     // Realm colour steps back when zoomed in so the land and towns show (borders stay).
-    session.territory.alpha = camera.scale <= 2.5 ? 1 : Math.max(0.28, 1 - (camera.scale - 2.5) / 9);
+    const fade = camera.scale <= 2.5 ? 1 : 1 - (camera.scale - 2.5) / 9;
+    session.territory.alpha = Math.max(overlay.mapMode === "political" ? 0.28 : 0.6, fade);
+    if (overlay.mapMode !== modes.current()) overlay.setMode(modes.current()); // new match keeps the mode
+    if (frame % 10 === 0) modes.legend(overlay.legend);
     const tl = camera.screenToTile(0, 0);
     const br = camera.screenToTile(window.innerWidth, window.innerHeight);
     const view = { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };

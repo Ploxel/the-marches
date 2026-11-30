@@ -102,6 +102,16 @@
       #raiseBtn:disabled { background: #5d453b; color: #a99c84; }
 
       /* Bottom-left: selected army */
+      /* Bottom-left: map modes + legend (v0.3) */
+      #mapModes { left: 12px; bottom: 12px; padding: 6px; display: flex; flex-direction: column; gap: 5px; font-size: 11px; }
+      #modeBtns { display: flex; gap: 4px; }
+      .modeBtn {
+        background: rgba(255,255,255,0.05); border: 1px solid var(--panel-edge); color: var(--muted);
+        border-radius: 4px; font: 600 11px/1 "Segoe UI", sans-serif; padding: 5px 7px; cursor: pointer;
+      }
+      .modeBtn.on { color: #1b150e; background: var(--gold); border-color: var(--gold); }
+      #modeLegend { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+      #modeRamp { height: 8px; flex: 1; border-radius: 2px; background: linear-gradient(90deg, rgb(247,236,196), rgb(240,190,110), rgb(214,120,60), rgb(160,50,40), rgb(80,16,28)); }
       #armyPanel { left: 12px; bottom: 100px; width: 210px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
       #armyHead { display: flex; gap: 10px; align-items: center; }
       #armyName { font-size: 15px; }
@@ -239,6 +249,11 @@
       <button id="raiseBtn" class="actionBtn" type="button">Raise army<small id="raiseInfo">0/1</small></button>
       <button id="maaBtn" class="actionBtn" type="button">Men-at-arms<small id="maaInfo">0/2</small></button>
       <button id="diploBtn" class="actionBtn" type="button">Diplomacy<small id="diploInfo">at peace</small></button>
+    </div>
+
+    <div id="mapModes" class="panel">
+      <div id="modeBtns"></div>
+      <div id="modeLegend" class="hidden"><span>0</span><div id="modeRamp"></div><span id="modeMax"></span></div>
     </div>
 
     <div id="armyPanel" class="panel hidden">

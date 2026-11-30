@@ -1,0 +1,45 @@
+// Map-mode bar (v0.3): political, terrain and data modes (population, wealth,
+// development, control), bottom-left, with a legend for data modes.
+// Hotkey M cycles forward, Shift+M back.
+import { MAP_MODES, MAP_MODE_LABEL, type MapMode } from "../render/territoryOverlay";
+
+const KEYS: Record<MapMode, string> = { political: "P", terrain: "T", population: "Pop", wealth: "$", development: "Dev", control: "Ctl" };
+
+export function initMapModes(onMode: (m: MapMode) => void): { set(m: MapMode): void; cycle(dir: number): void; current(): MapMode; legend(l: { unit: string; max: number } | null): void } {
+  const bar = document.getElementById("modeBtns")!;
+  let mode: MapMode = "political";
+  const buttons = MAP_MODES.map((m) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "modeBtn";
+    b.textContent = KEYS[m];
+    b.title = `${MAP_MODE_LABEL[m]} map (M to cycle)`;
+    b.addEventListener("click", () => set(m));
+    bar.appendChild(b);
+    return b;
+  });
+  const set = (m: MapMode) => {
+    mode = m;
+    buttons.forEach((b, k) => b.classList.toggle("on", MAP_MODES[k] === m));
+    onMode(m);
+  };
+  set(mode);
+  const legendEl = document.getElementById("modeLegend")!;
+  const maxEl = document.getElementById("modeMax")!;
+  let lastLegend = "";
+  return {
+    set,
+    current: () => mode,
+    cycle(dir) {
+      const k = MAP_MODES.indexOf(mode);
+      set(MAP_MODES[(k + dir + MAP_MODES.length) % MAP_MODES.length]!);
+    },
+    legend(l) {
+      const txt = l ? `${Math.round(l.max).toLocaleString("en-US")}${l.unit ? ` ${l.unit}` : ""}+` : "";
+      if (txt === lastLegend) return;
+      lastLegend = txt;
+      legendEl.classList.toggle("hidden", !l);
+      maxEl.textContent = txt;
+    },
+  };
+}

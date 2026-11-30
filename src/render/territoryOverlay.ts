@@ -5,6 +5,7 @@
 // their neighbours) are repainted.
 import type { GameState } from "../sim/game/types";
 import { topLiege } from "../sim/game/territory";
+import { countyTax } from "../sim/game/economy";
 import type { WorldTiles } from "../sim/world/world";
 
 const KINGDOM_FILL_ALPHA = 118;
@@ -13,6 +14,42 @@ const MINOR_FILL_ALPHA = 135;
 const BAND = 3; // tiles of stronger colour inside realm borders
 const BAND_ALPHA = 90;
 const HOVER_BOOST = 45;
+
+/** Map modes (v0.3): what the overlay colours counties by. */
+export const MAP_MODES = ["political", "terrain", "population", "wealth", "development", "control"] as const;
+export type MapMode = (typeof MAP_MODES)[number];
+export const MAP_MODE_LABEL: Record<MapMode, string> = {
+  political: "Political",
+  terrain: "Terrain",
+  population: "Population",
+  wealth: "Wealth",
+  development: "Development",
+  control: "Control",
+};
+/** Data modes: value per county and how it reads in the legend. */
+const DATA: Partial<Record<MapMode, { value: (s: GameState, c: number) => number; max: (vals: Float64Array) => number; unit: string }>> = {
+  population: { value: (s, c) => s.counties[c]!.population, max: (v) => quantile(v, 0.97), unit: "people" },
+  wealth: { value: (s, c) => countyTax(s, s.counties[c]!), max: (v) => quantile(v, 0.97), unit: "gold/month" },
+  development: { value: (s, c) => s.counties[c]!.development, max: (v) => Math.max(10, quantile(v, 0.97)), unit: "" },
+  control: { value: (s, c) => s.counties[c]!.control, max: () => 100, unit: "%" },
+};
+/** Sequential ramp, pale straw → deep oxblood (readable over the terrain). */
+const RAMP: [number, number, number][] = [[247, 236, 196], [240, 190, 110], [214, 120, 60], [160, 50, 40], [80, 16, 28]];
+const DATA_ALPHA = 200;
+const REPAINT_DAYS = 7;
+
+function quantile(v: Float64Array, q: number): number {
+  const sorted = Array.from(v).filter((x) => x > 0).sort((a, b) => a - b);
+  return sorted.length ? Math.max(1, sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))]!) : 1;
+}
+
+export function rampColor(t: number): [number, number, number] {
+  const x = Math.max(0, Math.min(1, t)) * (RAMP.length - 1);
+  const k = Math.min(RAMP.length - 2, Math.floor(x));
+  const f = x - k;
+  const a = RAMP[k]!, b = RAMP[k + 1]!;
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
 
 function rgb(color: number): [number, number, number] {
   return [(color >> 16) & 255, (color >> 8) & 255, color & 255];
@@ -33,6 +70,11 @@ export class TerritoryOverlay {
   private occupied = new Int32Array(0);
   /** Top liege painted per county (D-68): repaint when fealty changes. */
   private top = new Int32Array(0);
+  private mode: MapMode = "political";
+  private values = new Float64Array(0);
+  /** Top of the current data scale (legend). */
+  scaleMax = 1;
+  private paintedTick = -1;
 
   constructor(private state: GameState, tiles: WorldTiles) {
     const { width: W, height: H } = state.world;
@@ -59,6 +101,35 @@ export class TerritoryOverlay {
       if (c >= 0) this.countyTiles[fill[c]!++] = i;
     }
     for (let c = 0; c < count; c++) this.paintCounty(c);
+  }
+
+  get mapMode(): MapMode {
+    return this.mode;
+  }
+
+  /** Legend for the current data mode, or null (political / terrain). */
+  get legend(): { unit: string; max: number } | null {
+    const d = DATA[this.mode];
+    return d ? { unit: d.unit, max: this.scaleMax } : null;
+  }
+
+  setMode(mode: MapMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.repaintAll();
+  }
+
+  private repaintAll(): void {
+    const d = DATA[this.mode];
+    const n = this.state.geo.count;
+    if (d) {
+      this.values = new Float64Array(n);
+      for (let c = 0; c < n; c++) this.values[c] = this.state.countyOwner[c] || this.mode === "population" ? d.value(this.state, c) : 0;
+      this.scaleMax = d.max(this.values);
+    }
+    for (let c = 0; c < n; c++) this.paintCounty(c);
+    this.paintedTick = this.state.tick;
+    this.dirty = true;
   }
 
   setHovered(realmId: number): void {
@@ -98,7 +169,10 @@ export class TerritoryOverlay {
         changed.push(c);
       }
     }
-    if (changed.length) {
+    if (this.mode !== "political") {
+      // Data modes: repaint everything once a week of game time (cheap, ~1 pass over the tiles).
+      if (this.state.tick - this.paintedTick >= REPAINT_DAYS || (changed.length && this.mode === "terrain")) this.repaintAll();
+    } else if (changed.length) {
       const todo = new Set<number>();
       for (const c of changed) {
         todo.add(c);
@@ -114,6 +188,7 @@ export class TerritoryOverlay {
   }
 
   private paintCounty(county: number): void {
+    if (this.mode !== "political") return this.paintData(county);
     const { state } = this;
     const W = state.world.width;
     const H = state.world.height;
@@ -190,6 +265,28 @@ export class TerritoryOverlay {
         data[p + 2] = b;
         data[p + 3] = fillAlpha;
       }
+    }
+  }
+
+  /** Data modes: one colour per county from the ramp; terrain mode clears the overlay. */
+  private paintData(county: number): void {
+    const data = this.img.data;
+    let r = 0, g = 0, b = 0, a = 0;
+    if (this.mode !== "terrain") {
+      const v = this.values[county] ?? 0;
+      if (v > 0) {
+        [r, g, b] = rampColor(v / this.scaleMax);
+        a = DATA_ALPHA;
+      } else {
+        [r, g, b, a] = [40, 34, 28, 120]; // nobody's land / nothing to show
+      }
+    }
+    for (let k = this.offset[county]!; k < this.offset[county + 1]!; k++) {
+      const p = this.countyTiles[k]! * 4;
+      data[p] = r;
+      data[p + 1] = g;
+      data[p + 2] = b;
+      data[p + 3] = a;
     }
   }
 }
