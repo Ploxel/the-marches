@@ -29,6 +29,8 @@ import { RoadLayer } from "./render/roads";
 import { SubGrid } from "./sim/world/subcells";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
+import { closeTopModal, gameMenuOpen, initMenus, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
+import { loadGame, saveBlocker, type SaveFile } from "./sim/game/save";
 import { initTooltips } from "./ui/tooltip";
 import { initHud, renderBattleReport, renderClock, renderMoon, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
@@ -71,12 +73,15 @@ async function bootstrap(): Promise<void> {
   let speed = 2; // Paradox speed level 0 (paused) .. 5
   let session: Session;
 
-  function newSession(seed: number, w: World, t: WorldTiles): Session {
+  /** A new match (kingdom from the main menu, or a backdrop behind it) or a loaded one. */
+  function newSession(from: { seed: number; name?: string; color?: number } | GameState, w: World, t: WorldTiles): Session {
     if (session) {
       app.stage.removeChild(session.world);
       session.world.destroy({ children: true });
     }
-    const state = createGame(w, { seed, tiles: t });
+    const state = "tick" in from
+      ? from
+      : createGame(w, { seed: from.seed, tiles: t, ...(from.name ? { playerName: from.name } : {}), ...(from.color !== undefined ? { playerColor: from.color } : {}) });
     const container = new Container();
     const terrain = new Sprite(terrainTex);
     const overlay = new TerritoryOverlay(state, t);
@@ -101,7 +106,10 @@ async function bootstrap(): Promise<void> {
     return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads, sun, weather };
   }
 
-  session = newSession(Math.floor(Math.random() * 1e6), world, tiles);
+  const randomSeed = () => Math.floor(Math.random() * 1e6);
+  // v0.3: the game opens on the main menu, over a live map.
+  session = newSession({ seed: randomSeed() }, world, tiles);
+  showMainMenu();
   if (import.meta.env.DEV) (window as unknown as { marches: () => Session }).marches = () => session;
 
   let pendingSelectRaise = false;
@@ -165,7 +173,44 @@ async function bootstrap(): Promise<void> {
     },
     onRestart: () => {
       closePanel();
-      session = newSession(Math.floor(Math.random() * 1e6), world, tiles);
+      session = newSession({ seed: randomSeed() }, world, tiles);
+      showMainMenu();
+    },
+  });
+
+  // ---------- menus (v0.3) ----------
+  let speedBeforeMenu = 0;
+  initMenus({
+    state: () => session.state,
+    onNewKingdom: (name, color) => {
+      closePanel();
+      session = newSession({ seed: randomSeed(), name, color }, world, tiles);
+    },
+    onLoad: (file) => {
+      const why = saveBlocker(file, world);
+      if (why) return why;
+      closePanel();
+      session = newSession(loadGame(file as SaveFile, world, tiles), world, tiles);
+      speed = 0; // a loaded game starts paused, Paradox-style
+      speedBeforeMenu = 0;
+      setSpeedDisplay(0);
+      const cap = session.state.realms[session.state.playerId]!.capital;
+      if (cap >= 0) {
+        const p = session.armies.seatOf(cap);
+        session.camera.centerOn(p.x, p.y, 3);
+      }
+      return null;
+    },
+    onGameMenu: (open) => {
+      if (open) {
+        speedBeforeMenu = speed;
+        speed = 0;
+      } else if (speed === 0) speed = speedBeforeMenu;
+      setSpeedDisplay(speed);
+    },
+    onExitToMain: () => {
+      closePanel();
+      session = newSession({ seed: randomSeed() }, world, tiles);
     },
   });
 
@@ -185,10 +230,20 @@ async function bootstrap(): Promise<void> {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     const s = session.state;
     if (e.key === "Escape") {
-      if (placing) cancelPlacing();
-      closePanel();
-      session.armies.selected = 0;
+      // v0.3: Esc closes the topmost thing; with nothing open it opens the game menu.
+      if (closeTopModal()) return;
+      if (gameMenuOpen()) return toggleGameMenu(false);
+      if (mainMenuOpen()) return;
+      const panelOpen = !document.getElementById("sidePanel")!.classList.contains("hidden");
+      if (placing || panelOpen || session.armies.selected || session.armies.selection.length) {
+        if (placing) cancelPlacing();
+        closePanel();
+        session.armies.selected = 0;
+        session.armies.selection = [];
+      } else toggleGameMenu(true);
+      return;
     }
+    if (mainMenuOpen() || gameMenuOpen()) return;
     if (e.key === " ") {
       e.preventDefault();
       if (speed > 0) lastSpeed = speed;

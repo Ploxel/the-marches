@@ -1,4 +1,4 @@
-// DOM HUD in Crownage's layout: realm card + leaderboard (top-left), hover
+// DOM HUD in Crownage's layout: realm card (top-left; the leaderboard moved to the game menu in v0.3), hover
 // card (top-centre), clock/speed (top-right), control bar (bottom-centre),
 // settlers in progress above it, event feed (bottom-right), toasts and end
 // screen.
@@ -53,7 +53,6 @@ const FEED_BIG = 80;
 let feedOpen = false;
 let feedAll = false;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-let lbOpen = true;
 let feedSeen = 0;
 
 export function initHud(h: HudHandlers): void {
@@ -87,11 +86,6 @@ export function initHud(h: HudHandlers): void {
   $("attackList").addEventListener("pointerdown", (e) => {
     const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-war]");
     if (chip) h.onOpenWar(Number(chip.dataset.war));
-  });
-  $("lbToggle").addEventListener("click", () => {
-    lbOpen = !lbOpen;
-    $("leaderboard").classList.toggle("hidden", !lbOpen);
-    $("lbToggle").textContent = lbOpen ? "LEADERBOARD ▾" : "LEADERBOARD ▸";
   });
 }
 
@@ -163,16 +157,6 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
   $("realmRank").textContent = player.alive
     ? `Kingdom · Rank #${rank} of ${ranked.length} · ${player.counties} counties${vassalsOf(state, player.id).length ? ` · ${vassalsOf(state, player.id).length} vassals` : ""}`
     : state.phase === "spawn" ? "Unfounded" : "Fallen";
-  if (lbOpen) {
-    const all = state.realms.filter((r) => r && r.id !== 0 && r.alive && !r.liege).sort((a, b) => size(b.id) - size(a.id));
-    const top = all.slice(0, 8);
-    if (player.alive && !top.includes(player)) top[7] = player;
-    $("leaderboard").innerHTML =
-      `<tr><td class="num">#</td><td>Realm</td><td class="num">Land</td><td class="num">Pop</td></tr>` +
-      top
-        .map((r) => `<tr class="${r.id === player.id ? "me" : ""}"><td class="num">${all.indexOf(r) + 1}</td><td><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</td><td class="num">${landPct(state, size(r.id))}</td><td class="num">${formatCount(r.population)}</td></tr>`)
-        .join("");
-  }
 
   // Control bar
   $("controlBar").classList.toggle("hidden", !player.alive);

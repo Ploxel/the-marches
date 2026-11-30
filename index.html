@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>The Marches</title>
+    <link rel="icon" href="brand/favicon.png" />
     <style>
       :root {
         --panel: rgba(22, 18, 13, 0.86);
@@ -103,6 +104,58 @@
       #raiseBtn:disabled { background: #5d453b; color: #a99c84; }
 
       /* Bottom-left: selected army */
+
+      /* ---------- Menus (v0.3) ---------- */
+      body.inMenu #realmCard, body.inMenu #clockPanel, body.inMenu #controlBar, body.inMenu #feed, body.inMenu #mapModes,
+      body.inMenu #spawnToast, body.inMenu #hoverCard, body.inMenu #attackList, body.inMenu #topBar, body.inMenu #leftRail, body.inMenu #outliner { display: none !important; }
+      #mainMenu { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-columns: minmax(320px, 520px) 1fr; background:
+        radial-gradient(ellipse at 70% 50%, rgba(10, 9, 7, 0.15), rgba(10, 9, 7, 0.75) 70%),
+        linear-gradient(90deg, rgba(10, 9, 7, 0.96) 0%, rgba(10, 9, 7, 0.88) 34%, rgba(10, 9, 7, 0.2) 70%); }
+      #mmColumn { display: flex; flex-direction: column; justify-content: center; gap: 28px; padding: 48px max(32px, 6vw); }
+      #mmBrand { display: flex; align-items: center; gap: 22px; }
+      #mmLogo { height: 150px; width: auto; filter: drop-shadow(0 4px 18px rgba(0,0,0,0.6)); }
+      #mmTitle { font-family: var(--serif); font-size: clamp(34px, 4vw, 52px); letter-spacing: 0.12em; line-height: 1.05; color: #efe6d2; margin: 0; }
+      #mmSub { font-size: 13px; color: var(--muted); letter-spacing: 0.18em; text-transform: uppercase; margin-top: 6px; }
+      #mmButtons { display: flex; flex-direction: column; gap: 8px; max-width: 300px; }
+      .mmBtn { font-family: var(--serif); font-size: 17px; letter-spacing: 0.08em; text-align: left; color: var(--ink); background: linear-gradient(90deg, rgba(226,176,74,0.10), rgba(226,176,74,0)); border: none; border-left: 2px solid rgba(226,176,74,0.45); padding: 10px 16px; cursor: pointer; transition: background 0.15s, border-color 0.15s, padding 0.15s; }
+      .mmBtn:hover, .mmBtn:focus-visible { background: linear-gradient(90deg, rgba(226,176,74,0.24), rgba(226,176,74,0)); border-left-color: var(--gold); padding-left: 22px; outline: none; }
+      .mmBtn:disabled { color: #6f6656; cursor: default; border-left-color: rgba(226,176,74,0.15); padding-left: 16px; background: none; }
+      .mmBtn small { display: block; font-family: "Segoe UI", sans-serif; font-size: 11px; letter-spacing: 0.02em; color: var(--muted); margin-top: 2px; }
+      #mmFoot { display: flex; gap: 16px; align-items: center; color: var(--muted); font-size: 12px; }
+      #mmFoot button { background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+      .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(10, 9, 7, 0.55); }
+      .modalBox { position: static; padding: 22px 26px; min-width: 320px; max-width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; display: flex; flex-direction: column; gap: 14px; font-size: 13px; }
+      .modalBox h2 { font-family: var(--serif); font-weight: 400; letter-spacing: 0.08em; margin: 0; font-size: 22px; color: var(--ink); }
+      .modalBox .rule { height: 1px; background: linear-gradient(90deg, rgba(226,176,74,0.6), rgba(226,176,74,0)); }
+      .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+      .btn { font-family: var(--serif); font-size: 14px; letter-spacing: 0.05em; background: rgba(255,255,255,0.05); color: var(--ink); border: 1px solid var(--panel-edge); border-radius: 4px; padding: 8px 16px; cursor: pointer; }
+      .btn:hover { border-color: var(--gold); }
+      .btn.primary { background: var(--gold); color: #1b150e; border-color: var(--gold); }
+      .btn.danger { border-color: rgba(208,87,63,0.6); color: #f0a08e; }
+      .btn.wide { width: 100%; text-align: left; }
+      #setupPreview { display: flex; align-items: center; gap: 16px; }
+      #setupBanner { width: 54px; height: 72px; }
+      #setupName { font-family: var(--serif); font-size: 24px; letter-spacing: 0.06em; }
+      #setupTincture { color: var(--muted); font-size: 12px; }
+      label.field { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+      #kingdomName { font: 16px "Segoe UI", sans-serif; color: var(--ink); background: rgba(0,0,0,0.3); border: 1px solid var(--panel-edge); border-radius: 4px; padding: 9px 10px; }
+      #kingdomName:focus { outline: 1px solid var(--gold); }
+      #tinctures { display: grid; grid-template-columns: repeat(6, 36px); gap: 8px; }
+      .tincture { width: 36px; height: 36px; border-radius: 4px; border: 2px solid rgba(0,0,0,0.4); cursor: pointer; }
+      .tincture.on { outline: 2px solid var(--gold); outline-offset: 2px; }
+      #gameMenu .modalBox { min-width: 280px; gap: 8px; }
+      #gmHead { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+      #gmDate { color: var(--muted); font-size: 12px; }
+      #gmSaved { color: var(--green); font-size: 12px; min-height: 14px; }
+      #leaderboardBody { border-collapse: collapse; width: 100%; font-size: 13px; }
+      #leaderboardBody th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: 0.06em; padding: 4px 6px; }
+      #leaderboardBody td { padding: 4px 6px; border-top: 1px solid rgba(214,178,110,0.12); white-space: nowrap; }
+      #leaderboardBody .num { text-align: right; }
+      #leaderboardBody tr.me td { color: var(--gold); }
+      .dim { color: var(--muted); font-size: 11px; }
+      #menuBtn { font-size: 15px; padding: 4px 9px; }
+      @media (max-width: 760px) { #mainMenu { grid-template-columns: 1fr; } #mmLogo { height: 100px; } }
+
       /* Tooltips (v0.3) */
       #tip { position: fixed; z-index: 50; pointer-events: none; padding: 8px 10px; font-size: 12px; max-width: 300px; }
       #tip table { border-collapse: collapse; width: 100%; }
@@ -233,8 +286,6 @@
           <div id="realmRank">Unfounded</div>
         </div>
       </div>
-      <button id="lbToggle" type="button">LEADERBOARD ▾</button>
-      <table id="leaderboard"></table>
     </div>
 
     <div id="hoverCard" class="panel hidden">
@@ -254,6 +305,7 @@
       <button class="speedBtn" data-speed="3" type="button" title="Speed 3: a day every three seconds (key 3)">3</button>
       <button class="speedBtn" data-speed="4" type="button" title="Speed 4: three days per second, no day and night (key 4)">4</button>
       <button class="speedBtn" data-speed="5" type="button" title="Speed 5: a month per second, no day and night (key 5)">5</button>
+      <button id="menuBtn" class="speedBtn" type="button" title="Game menu (Esc)" aria-label="Game menu">☰</button>
     </div>
 
     <div id="attackList" class="panel"></div>
@@ -315,6 +367,92 @@
     </div>
     <div id="spawnToast" class="panel serif">Choose your starting county<small>Click an unclaimed county with room around it. Scroll to zoom, drag to pan.</small></div>
     <div id="toast" class="panel hidden"></div>
+
+
+    <!-- Main menu (v0.3) -->
+    <div id="mainMenu" class="hidden">
+      <div id="mmColumn">
+        <div id="mmBrand">
+          <img id="mmLogo" src="brand/logo-stone.webp" alt="" />
+          <div>
+            <h1 id="mmTitle">The Marches</h1>
+            <div id="mmSub">Avantrere · 1100 AC</div>
+          </div>
+        </div>
+        <div id="mmButtons">
+          <button class="mmBtn" id="mmNew" type="button">New kingdom<small>Name your realm, raise your banner, choose your land</small></button>
+          <button class="mmBtn" id="mmLoad" type="button">Load game<small>Open a save file from this device</small></button>
+          <button class="mmBtn" id="mmMulti" type="button" disabled>Multiplayer<small>The persistent world — in development</small></button>
+          <button class="mmBtn" id="mmSettings" type="button">Settings</button>
+          <button class="mmBtn" id="mmCredits" type="button">Credits</button>
+        </div>
+        <div id="mmFoot"><span id="versionTag"></span><button id="musicToggle" type="button">Music: on</button></div>
+      </div>
+      <div></div>
+    </div>
+
+    <div id="setupModal" class="modal hidden">
+      <div class="modalBox panel">
+        <h2>Found your kingdom</h2>
+        <div class="rule"></div>
+        <div id="setupPreview"><div id="setupBanner" class="banner"></div><div><div id="setupName"></div><div id="setupTincture"></div></div></div>
+        <label class="field" for="kingdomName">Name of the realm<input id="kingdomName" type="text" maxlength="28" autocomplete="off" /></label>
+        <div class="field">Banner<div id="tinctures"></div></div>
+        <div class="dim">Next you choose your starting county on the map. More of your ruler and dynasty will be yours to shape in later versions.</div>
+        <div class="row"><button class="btn" id="setupBack" type="button">Back</button><button class="btn primary" id="setupStart" type="button">Choose your land</button></div>
+      </div>
+    </div>
+
+    <div id="gameMenu" class="modal hidden">
+      <div class="modalBox panel">
+        <div id="gmHead"><h2 id="gmTitle"></h2><span id="gmDate"></span></div>
+        <div class="rule"></div>
+        <button class="btn wide" id="gmResume" type="button">Resume</button>
+        <button class="btn wide" id="gmSave" type="button">Save game to file</button>
+        <button class="btn wide" id="gmLoad" type="button">Load game from file</button>
+        <button class="btn wide" id="gmLeaderboard" type="button">Leaderboard</button>
+        <button class="btn wide" id="gmSettings" type="button">Settings</button>
+        <button class="btn wide danger" id="gmExit" type="button">Exit to main menu</button>
+        <div id="gmExitConfirm" class="hidden row"><span class="dim">Unsaved progress is lost.</span><button class="btn danger" id="gmExitYes" type="button">Exit</button></div>
+        <div id="gmSaved"></div>
+      </div>
+    </div>
+
+    <div id="leaderboardModal" class="modal hidden">
+      <div class="modalBox panel">
+        <h2>Leaderboard</h2>
+        <div class="rule"></div>
+        <table id="leaderboardBody"></table>
+        <div class="row"><button class="btn" data-close="leaderboardModal" type="button">Close</button></div>
+      </div>
+    </div>
+
+    <div id="settingsModal" class="modal hidden">
+      <div class="modalBox panel">
+        <h2>Settings</h2>
+        <div class="rule"></div>
+        <div class="dim">Coming soon: music and sound volume, interface scale, language, keybindings, autosave.</div>
+        <div class="row"><button class="btn" data-close="settingsModal" type="button">Close</button></div>
+      </div>
+    </div>
+
+    <div id="creditsModal" class="modal hidden">
+      <div class="modalBox panel">
+        <h2>The Marches</h2>
+        <div class="rule"></div>
+        <div>A feudal world simulator by Ploxel.</div>
+        <div class="dim">World generated with Azgaar's Fantasy Map Generator. Town plans follow the Voronoi-wards method of watabou's Medieval Fantasy City Generator (method only). Trade support values after S. John Ross, <i>Medieval Demographics Made Easy</i>. Rendering: PixiJS. Font: Marcellus SC.</div>
+        <div class="row"><button class="btn" data-close="creditsModal" type="button">Close</button></div>
+      </div>
+    </div>
+
+    <div id="noticeModal" class="modal hidden">
+      <div class="modalBox panel">
+        <div id="menuNotice"></div>
+        <div class="row"><button class="btn" data-close="noticeModal" type="button">OK</button></div>
+      </div>
+    </div>
+    <input id="saveInput" type="file" accept=".json,application/json" hidden />
 
     <div id="outcome" class="hidden">
       <div id="outcomeBox" class="panel">
