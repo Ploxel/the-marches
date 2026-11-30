@@ -15,6 +15,7 @@ import { ABSORB_GOLD_PER_COUNTY, absorbBlocker, absorbVassal, grantBlocker, gran
 import { domainLimit } from "./economy";
 import { charactersOf } from "./characters";
 import type { Army, BuildingId, CasusBelli, GameState, Realm, RegimentType } from "./types";
+import { buildRoad, roadCost, roadLevel } from "./roads";
 
 export const BOT_THINK_INTERVAL = 6; // days
 const WAR_LEVY_READY = 0.5;
@@ -320,6 +321,33 @@ function mobilise(state: GameState, realm: Realm): void {
   });
 }
 
+/**
+ * v0.2: a kingdom builds roads sparingly — one project at a time, only with
+ * gold to spare. Bridges over great rivers inside its land come first (they
+ * open the way), then the capital's links and its busiest counties; tracks
+ * and dirt roads mostly, paved roads around the capital.
+ */
+function buildRoads(state: GameState, realm: Realm): void {
+  if (state.rng() > 0.3) return;
+  if (Object.values(state.roads).some((r) => r.owner === realm.id && r.building)) return;
+  const mine = new Set(countiesOfRealm(state, realm.id));
+  let best: { a: number; b: number; score: number } | null = null;
+  for (const a of mine) {
+    for (const l of state.links[a]!) {
+      if (l.sea || !mine.has(l.to) || l.to < a) continue;
+      const level = roadLevel(state, a, l.to);
+      const capital = a === realm.capital || l.to === realm.capital;
+      if (level >= (capital ? 3 : 2)) continue;
+      const cost = roadCost(state, l, a, level + 1);
+      if (realm.gold < Math.max(150, cost.gold * 3)) continue;
+      const people = (state.counties[a]!.population + state.counties[l.to]!.population) / 1000;
+      const score = ((l.river === 3 && !level ? 5 : 0) + (capital ? 2 : 0) + people) / Math.max(0.5, cost.gold / 100);
+      if (!best || score > best.score) best = { a, b: l.to, score };
+    }
+  }
+  if (best) buildRoad(state, realm, best.a, best.b);
+}
+
 export function botThink(state: GameState, realm: Realm): void {
   for (const k of Object.keys(realm.grudges)) {
     const v = realm.grudges[+k]! * 0.92;
@@ -328,6 +356,7 @@ export function botThink(state: GameState, realm: Realm): void {
   }
   realm.attitude = Math.min(60, realm.attitude + 1);
   invest(state, realm);
+  buildRoads(state, realm);
   manageRealm(state, realm);
   considerPacts(state, realm);
   considerWar(state, realm);

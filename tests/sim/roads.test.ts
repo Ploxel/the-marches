@@ -81,3 +81,19 @@ describe("roads", () => {
     expect(roadBlocker(s, p, foreign, l.to)).toMatch(/your realm/);
   });
 });
+
+describe("AI roads", () => {
+  test("kingdoms build a few roads over the years, one project at a time", () => {
+    const s = started(8);
+    for (let d = 0; d < 365 * 6; d++) {
+      step(s);
+      for (const r of s.realms) if (r && r.alive && r.kind === "kingdom") {
+        const busy = Object.values(s.roads).filter((x) => x.owner === r.id && x.building).length;
+        expect(busy).toBeLessThanOrEqual(1);
+      }
+    }
+    const ai = Object.values(s.roads).filter((r) => r.owner !== s.playerId && r.level > 0);
+    expect(ai.length).toBeGreaterThan(5);
+    expect(ai.every((r) => r.level <= 3)).toBe(true);
+  });
+});

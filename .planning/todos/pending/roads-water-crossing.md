@@ -20,3 +20,10 @@ main road to a town plan (append-only, nothing moves).
 - **Very shallow** water (fords, shallow sea/lake) can be crossed on foot, **slower**.
 - **Deep** water must be **gone around**.
 - Sea and lakes follow the same rule until navies exist.
+
+## Status (2026-11-30)
+
+Built on the v0.2 branch: depth colour code (tiles.depth), crossing rules option B
+(routes.ts), CK3-style embarking (sea links), hand-built roads with 4 levels and bridges
+(roads.ts, render/roads.ts), AI roads. Still open: roads cut by war / sabotage, decay when
+upkeep is unpaid, caravans on roads (v0.5), navies (replace embarking at sea).
