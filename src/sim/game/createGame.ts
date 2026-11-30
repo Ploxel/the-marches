@@ -39,6 +39,8 @@ export interface GameOptions {
   kingdoms: number;
   minors: number;
   playerName: string;
+  /** Banner colour chosen in the main menu (v0.3). */
+  playerColor: number;
   /** The world's tiles: water crossings and sea routes are read from them (v0.2). */
   tiles?: WorldTiles;
 }
@@ -71,7 +73,7 @@ function holdingFor(rng: () => number): HoldingKind {
 }
 
 export function createGame(world: World, options: Partial<GameOptions> = {}): GameState {
-  const opts: GameOptions = { seed: 7, kingdoms: 8, minors: 45, playerName: "Your Realm", ...options };
+  const opts: GameOptions = { seed: 7, kingdoms: 8, minors: 45, playerName: "Your Realm", playerColor: PLAYER_COLOR, ...options };
   const geo = generateCounties(world, opts.seed);
   // Without tiles (bare tests) armies move over the county borders with no water rules.
   const links = opts.tiles
@@ -127,7 +129,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
 
   generateDuchies(state);
 
-  const player = makeRealm(1, opts.playerName, PLAYER_COLOR, "player");
+  const player = makeRealm(1, opts.playerName, opts.playerColor, "player");
   player.alive = false; // until spawned
   state.realms.push(player);
 

@@ -1,3 +1,4 @@
+import type { Rng } from "../rng";
 // Game state (Phase 01.35: one fixed world, county-level ownership). Plain
 // data only — no DOM, no Pixi. County ownership lives in one typed array
 // written only by territory.ts (single writer, D-14).
@@ -305,7 +306,7 @@ export interface GameState {
   changed: number[];
   events: GameEvent[];
   result: MatchResult | null;
-  rng: () => number;
+  rng: Rng;
 }
 
 /** Share of all land (by area) a realm needs for a dominance win. */
