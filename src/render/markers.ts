@@ -76,6 +76,8 @@ interface Town {
   rural: boolean;
   pop: number;
   peak: number;
+  /** Holding kind (castle, city, temple); none while rural. */
+  holding?: "castle" | "city" | "temple";
 }
 
 // ---------- which building houses which trade ----------
@@ -324,7 +326,12 @@ export class Markers {
     const profile = townProfile(t.pop, seed, kind, site);
     const tier = profile.tier;
     const bs = plan.buildings;
-    const n = Math.min(bs.length, roofsOf(profile));
+    // v0.4: a castle is a fortress with a village at its gate; a temple a walled precinct with a hamlet.
+    const fort = !t.rural && (t.holding === "castle" || t.holding === "temple") ? t.holding : null;
+    const fortR = fort ? Math.round(Math.max(7, Math.min(22, 6 + tier * 1.8))) : 0;
+    const fcx = Math.floor(plan.x * SUB), fcy = Math.floor(plan.y * SUB);
+    const inFort = (b: { x: number; y: number }) => !!fort && Math.max(Math.abs(b.x * SUB - fcx), Math.abs(b.y * SUB - fcy)) <= fortR + 3;
+    const n = Math.floor(Math.min(bs.length, roofsOf(profile)) * (fort === "castle" ? 0.4 : fort === "temple" ? 0.55 : 1));
     // Night: about a third of the houses have a lit window; the square keeps a lantern glow.
     {
       const w = Math.max(0.045, 1.6 / pxPerTile);
@@ -340,7 +347,7 @@ export class Markers {
     const built = new Set<number>();
     for (let k = 0; k < nPeak; k++) built.add(bs[k]!.patch);
     if (!t.rural) built.add(plan.plaza);
-    const walled = !t.rural && (has("walls") || tier >= WALLED_TIER);
+    const walled = !t.rural && !fort && (has("walls") || tier >= WALLED_TIER);
     const wallSet = new Set<number>([plan.plaza]);
     if (walled) for (let k = 0; k < Math.floor(n * 0.6); k++) wallSet.add(bs[k]!.patch);
     const dry = (sx: number, sy: number) => !this.grid.isWaterSub(sx, sy);
@@ -451,6 +458,7 @@ export class Markers {
         for (let q = 0; q < cells.length; q++) ruins.push(cells[q]!);
         continue;
       }
+      if (inFort(b) || (fort && b.landmark)) continue; // the fortress / precinct stands here
       const same = (sx: number, sy: number) => cellAt(sx, sy) === k;
       const patch = plan.patches[b.patch]!;
       const h = hashes[k]!;
@@ -513,6 +521,10 @@ export class Markers {
         }
       }
     }
+    if (fort) {
+      this.drawFort(fort, fcx, fcy, fortR, realm.color, capital, near, lineW);
+      return;
+    }
     if (!near) return;
     // Stalls in rows on the square, around a well.
     const sq = plan.patches[plan.plaza]!;
@@ -534,6 +546,87 @@ export class Markers {
     this.fillCells(this.roofs, white, 0xefe6d2);
     this.fillCells(this.roofs, [scx, scy], 0x5f86a6);
     if (capital && !bs.some((b) => b.landmark)) this.drawBanner(scx, scy - 1, realm.color);
+  }
+
+  /**
+   * v0.4: a castle holding is a fortress — curtain wall with corner and side towers, a gatehouse on the
+   * south, a bailey with stables and barracks, a moat where the ground is dry, the keep in the middle with
+   * its banner. A temple holding is a walled precinct: a cross-shaped church, a cloister and gardens.
+   * Square and axis-aligned on the subcell grid, like everything else drawn on it.
+   */
+  private drawFort(kind: "castle" | "temple", cx: number, cy: number, R: number, banner: number, capital: boolean, near: boolean, lineW: number): void {
+    const dry = (sx: number, sy: number) => !this.grid.isWaterSub(sx, sy);
+    const ring = (r0: number, r1: number) => {
+      const out: number[] = [];
+      for (let dy = -r1; dy <= r1; dy++) for (let dx = -r1; dx <= r1; dx++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dy));
+        if (d >= r0 && d <= r1 && dry(cx + dx, cy + dy)) out.push(cx + dx, cy + dy);
+      }
+      return out;
+    };
+    const rect = (x0: number, y0: number, w: number, h: number) => {
+      const out: number[] = [];
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (dry(x, y)) out.push(x, y);
+      return out;
+    };
+    const solidOutline = (g: Graphics, cells: number[], alpha = 0.7) => {
+      if (!near) return;
+      const set = new Set<number>();
+      for (let q = 0; q < cells.length; q += 2) set.add(cells[q]! * 65536 + cells[q + 1]!);
+      this.outlineCells(g, cells, (sx, sy) => set.has(sx * 65536 + sy), INK, lineW, alpha);
+    };
+    if (kind === "castle") {
+      // Moat (dry ground only), then the bailey, the curtain wall, towers and gatehouse.
+      if (R >= 9) this.fillCells(this.ground, ring(R + 2, R + 3), 0x5e7f96, 0.9);
+      this.fillCells(this.ground, ring(0, R - 1), 0xb7aa86);
+      const wall = ring(R - 1, R);
+      this.fillCells(this.top, wall, 0x8f8a80);
+      const towers: number[] = [];
+      const t = 2;
+      for (const [x, y] of [[-R, -R], [R, -R], [-R, R], [R, R], [0, -R], [-R, 0], [R, 0]]) towers.push(...this.block(cx + x!, cy + y!, t * 2 + 1));
+      this.fillCells(this.top, towers, 0x7f7a71);
+      const gate = [...this.block(cx - 3, cy + R, 3), ...this.block(cx + 3, cy + R, 3)];
+      this.fillCells(this.top, gate, 0x6c675f);
+      this.fillCells(this.top, rect(cx - 1, cy + R - 1, 3, 2), 0x4a3c2c); // the gate
+      // Bailey buildings along the inner wall: stables, barracks, the hall.
+      const inner = R - 3;
+      this.fillCells(this.roofs, rect(cx - inner, cy - inner, Math.max(3, inner), 3), 0x8a5a3a);
+      this.fillCells(this.roofs, rect(cx + 2, cy - inner, Math.max(3, inner - 2), 3), 0x7b5233);
+      this.fillCells(this.roofs, rect(cx - inner, cy + 2, 3, Math.max(3, inner - 3)), 0x8a5a3a);
+      // The keep: a square tower with a courtyard and its own corner turrets.
+      const k = Math.max(3, Math.round(R * 0.38));
+      this.fillCells(this.top, this.block(cx, cy - 1, 2 * k - 1), 0x7d786f);
+      this.fillCells(this.top, this.block(cx, cy - 1, Math.max(1, 2 * k - 5)), 0xa59f93);
+      const turrets: number[] = [];
+      for (const [x, y] of [[-k, -k], [k, -k], [-k, k], [k, k]]) turrets.push(...this.block(cx + x!, cy - 1 + y!, 3));
+      this.fillCells(this.top, turrets, 0x6f6a62);
+      solidOutline(this.top, [...wall, ...towers, ...gate]);
+      solidOutline(this.top, [...this.block(cx, cy - 1, 2 * k - 1), ...turrets]);
+      if (capital || near) this.drawBanner(cx, cy - k - 2, banner);
+    } else {
+      // Precinct wall, gardens, cloister and church.
+      this.fillCells(this.ground, ring(0, R - 1), 0x9fae74);
+      const wall = ring(R, R);
+      this.fillCells(this.top, wall, 0xa79f90);
+      // Garden beds in rows.
+      const beds: number[] = [];
+      for (let y = cy + 2; y < cy + R - 1; y += 2) for (let x = cx - R + 2; x < cx - 1; x++) if (dry(x, y)) beds.push(x, y);
+      this.fillCells(this.ground, beds, 0x6f8f4a);
+      // Cloister: a square walk round an open garth.
+      const c = Math.max(3, Math.round(R * 0.32));
+      const shift = Math.max(c + 1, R - c - 2); // the south-east corner, inside the precinct wall
+      const cl = ring(c - 1, c).map((v) => v + shift);
+      this.fillCells(this.roofs, cl, 0x8c4b3a);
+      // The church: a long nave east–west with a transept, crossing tower, stone roof.
+      const L = Math.max(7, Math.round(R * 1.3)), w = Math.max(2, Math.round(R * 0.28));
+      const nave = rect(cx - Math.floor(L / 2), cy - Math.floor(R / 2) - Math.floor(w / 2), L, w);
+      const tran = rect(cx + Math.floor(L / 6) - Math.floor(w / 2), cy - Math.floor(R / 2) - Math.floor(L / 3), w, Math.round(L * 0.66));
+      this.fillCells(this.roofs, [...nave, ...tran], 0x707884);
+      this.fillCells(this.top, this.block(cx + Math.floor(L / 6), cy - Math.floor(R / 2), w + 1), 0x5e6570);
+      solidOutline(this.roofs, [...nave, ...tran], 0.8);
+      solidOutline(this.top, wall, 0.5);
+      if (capital) this.drawBanner(cx - Math.floor(L / 2), cy - Math.floor(R / 2) - w, banner);
+    }
   }
 
   /** A banner on a pole, standing on a subcell. */
@@ -668,7 +761,7 @@ export class Markers {
       const s = this.seat(c);
       return [{ id: RURAL_ID + c, county: c, cell: state.geo.counties[c]!.seat, name: state.geo.counties[c]!.name, ...s, principal: true, rural: true, pop: pops[0]!, peak: pops[0]! * ratio }];
     }
-    return built.map((h, k) => ({ id: h.id, county: c, cell: h.cell, name: h.name, ...this.origin(h), principal: k === 0, rural: false, pop: pops[k]!, peak: pops[k]! * ratio }));
+    return built.map((h, k) => ({ id: h.id, county: c, cell: h.cell, name: h.name, ...this.origin(h), principal: k === 0, rural: false, pop: pops[k]!, peak: pops[k]! * ratio, holding: h.kind }));
   }
 
   redrawSettlements(pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null = null): void {
