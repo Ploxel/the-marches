@@ -6,7 +6,7 @@ Created 2026-11-30. Maps todos in `todos/pending/` to versions of the web protot
 | Ver | Theme | Contents | Todos |
 |---|---|---|---|
 | v0.1.0 ✅ | Released 2026-11-30 (tag `v0.1.0`, see `CHANGELOG.md`) | core sim (phase 01) · Crownage look (01.1) · single Azgaar map (01.35) · counties, armies, battles, sieges (01.2–01.4) · diplomacy (01.5) · duchies + vassals (02 slice 1) | — |
-| v0.2 | **Next.** Fiefs + vassalage (rest of P2) | population per county (first) · smaller buildings → manual sprawl · fixes: vassal colour, granted-county pop 0, event-log filter | population-per-county, urban-sprawl-manual |
+| v0.2 | **In progress** (branch `ccr-f3e2828c-qrt4h4`). Fiefs + vassalage (rest of P2) | ✅ population per county · ✅ smaller buildings · ✅ manual sprawl (houses cap population) · ✅ fixes: vassal colour, granted-county pop 0, event-log filter — awaiting playtest | ~~population-per-county~~, ~~urban-sprawl-manual~~ (done/) |
 | v0.3 | Time + UI | hour clock + per-system tick rates · ledger rework (flag top-left, ruler tab, CK bottom county ledger, tabs) · small expandable event log · tooltips · pause/speeds/hotkeys · map modes · icons | clock-hours-tick-rates, ui-ledgers-tooltips-eventlog, map-modes |
 | v0.4 | WebGL + dots | Pixi/WebGL renderer (sim decoupled) · villager + garrison dots (1 dot = N at macro) · replay determinism test · perf budget | dots-webgl-caravans, replay-determinism-test |
 | v0.5 | Economy + logistics — **first full loop** | resources per cell · regional prices · A* routes · caravans · roads · seasons/weather · army supply + attrition | regional-economy, dots-webgl-caravans, supply-attrition-seasons |
