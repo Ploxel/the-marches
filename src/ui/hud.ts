@@ -12,6 +12,8 @@ import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap } from "../sim/game/counties";
 import { partsTip } from "./tooltip";
+import { MOON_DAYS, moonPhaseName } from "../render/sunlight";
+import { weatherLine, weatherTip } from "./weatherUi";
 import { atSea } from "../sim/game/routes";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { cbLabel, opinion, sideOf, warsOf, warscore } from "../sim/game/diplomacy";
@@ -118,6 +120,25 @@ export function showToast(message: string): void {
 const signed = (n: number) => (n >= 0 ? `+${n.toFixed(1)}` : n.toFixed(1));
 const landPct = (state: GameState, area: number) => `${((area / state.world.landArea) * 100).toFixed(1)}%`;
 
+let lastMoon = -1;
+/** Moon phase next to the clock (v0.3): lit side right while waxing. */
+export function renderMoon(day: number): void {
+  const p = (((day % MOON_DAYS) + MOON_DAYS) % MOON_DAYS) / MOON_DAYS;
+  const step = Math.round(p * 32);
+  if (step === lastMoon) return;
+  lastMoon = step;
+  const r = 6;
+  const k = Math.cos(p * Math.PI * 2); // 1 new .. -1 full
+  const waxing = p < 0.5;
+  const rx = Math.abs(k) * r;
+  const lit = waxing ? 1 : 0;
+  const term = waxing ? (k > 0 ? 0 : 1) : k > 0 ? 1 : 0;
+  const el = $("moon");
+  el.innerHTML = `<svg viewBox="-7 -7 14 14" width="14" height="14" aria-hidden="true"><circle r="${r}" fill="#2a2f3d" stroke="#8a8f9e" stroke-width="0.6"/>` +
+    `<path d="M0,${-r} A${r},${r} 0 0 ${lit} 0,${r} A${rx},${r} 0 0 ${term} 0,${-r}Z" fill="#efe6c8"/></svg>`;
+  el.title = moonPhaseName(day);
+}
+
 let lastClock = "";
 /** Clock (every frame, v0.3): weekday, date and era; the time minute by minute at the speeds that show day and night. */
 export function renderClock(state: GameState, dayFrac: number, showTime: boolean): void {
@@ -222,6 +243,8 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     const limit = supplyLimit(state, army.county, army.owner);
     $("armySupply").textContent = `${formatCount(men)} / ${formatCount(limit)}${men > limit ? " · attrition!" : ""}`;
     $("armySupply").style.color = men > limit ? "var(--red)" : "";
+    $("armyWeather").textContent = weatherLine(state, army.county);
+    $("armyWeatherRow").dataset.tip = weatherTip(state, army.county, army.owner);
     const sieging = army.state === "siege";
     $("armySiegeRow").classList.toggle("hidden", !sieging);
     $("armySiege").style.width = `${Math.round(army.siege * 100)}%`;
@@ -330,7 +353,7 @@ export function renderHover(state: GameState, county: number): void {
   const terrain = TERRAIN_TEXT[countyTerrain(state, county)] ?? "";
   const km2 = Math.round(state.geo.counties[county]!.area * state.world.kmPerTile ** 2);
   if (!realm) {
-    $("hoverStats").innerHTML = `<span>Unclaimed · ${terrain}</span><span><b>${formatCount(km2)}</b> km²</span>`;
+    $("hoverStats").innerHTML = `<span>Unclaimed · ${terrain} · ${weatherLine(state, county)}</span><span><b>${formatCount(km2)}</b> km²</span>`;
     return;
   }
   const kind = realm.liege ? `Vassal of ${state.realms[topLiege(state, realm.id)]!.name}` : realm.kind === "minor" ? "Minor polity" : realm.kind === "player" ? "Your kingdom" : "Kingdom";
@@ -341,5 +364,5 @@ export function renderHover(state: GameState, county: number): void {
       ? ` · <b>${relationText(state, owner)}</b> · opinion ${Math.round(opinion(state, owner, state.playerId))}`
       : "";
   $("hoverStats").innerHTML =
-    `<span>${realm.name} · ${kind}${att}</span><span>${terrain}</span><span>Land <b>${landPct(state, realm.area)}</b></span>${occText}`;
+    `<span>${realm.name} · ${kind}${att}</span><span>${terrain} · ${weatherLine(state, county)}</span><span>Land <b>${landPct(state, realm.area)}</b></span>${occText}`;
 }

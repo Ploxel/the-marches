@@ -10,7 +10,8 @@ import { armiesOf, findPath, maxArmies } from "./sim/game/armies";
 import { canEnter } from "./sim/game/diplomacy";
 import { topLiege } from "./sim/game/territory";
 import { DAYLIGHT_MAX_SPEED, SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
-import { Sunlight } from "./render/sunlight";
+import { Sunlight, darkness, moonlight } from "./render/sunlight";
+import { WeatherLayer } from "./render/weatherLayer";
 import type { GameState, HoldingKind } from "./sim/game/types";
 import { HOLDING_MIN_SPACING, holdingBlocker } from "./sim/game/actions";
 import type { World, WorldTiles } from "./sim/world/world";
@@ -29,7 +30,7 @@ import { SubGrid } from "./sim/world/subcells";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
 import { initTooltips } from "./ui/tooltip";
-import { initHud, renderBattleReport, renderClock, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
+import { initHud, renderBattleReport, renderClock, renderMoon, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
 const WORLD_URL = `${import.meta.env.BASE_URL}world/avantrere`; // relative builds (tablet/artifact) too
 const DRAG_THRESHOLD_PX = 6;
@@ -49,6 +50,7 @@ interface Session {
   rivers: RiverLayer;
   roads: RoadLayer;
   sun: Sunlight;
+  weather: WeatherLayer;
 }
 
 async function bootstrap(): Promise<void> {
@@ -87,15 +89,16 @@ async function bootstrap(): Promise<void> {
     const rivers = new RiverLayer(w, t, subgrid);
     const roads = new RoadLayer(state, t, subgrid);
     const sun = new Sunlight(w.width, w.height);
+    const weather = new WeatherLayer(w, t);
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
-    container.addChild(terrain, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, sun.sprite, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
+    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads, sun };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads, sun, weather };
   }
 
   session = newSession(Math.floor(Math.random() * 1e6), world, tiles);
@@ -502,8 +505,17 @@ async function bootstrap(): Promise<void> {
     session.armies.dayFrac = state.phase === "play" ? dayFrac : 0;
     const daylight = speed === 0 ? lastLitSpeed <= DAYLIGHT_MAX_SPEED : speed <= DAYLIGHT_MAX_SPEED;
     if (speed > 0) lastLitSpeed = speed;
-    session.sun.update(dayFrac * 24, daylight && state.phase === "play", dt / 1000);
+    const day = state.tick + dayFrac;
+    const moon = moonlight(day);
+    session.sun.update(dayFrac * 24, daylight && state.phase === "play", dt / 1000, moon);
+    session.weather.update(day, performance.now(), camera.scale);
+    // Town lights: as dark as it is at the view's centre (local solar time), when day and night show.
+    const viewX = camera.screenToTile(window.innerWidth / 2, 0).x / state.world.width;
+    const localHour = dayFrac * 24 + (Math.max(0, Math.min(1, viewX)) - 0.5) * 4;
+    markers.lights.alpha = session.sun.strength * darkness(((localHour % 24) + 24) % 24);
+    markers.lights.visible = markers.lights.alpha > 0.02;
     renderClock(state, dayFrac, daylight);
+    renderMoon(day);
     session.armies.update(camera.scale, dt / 1000);
     if (overlay.update()) overlayTex.source.update();
     frame++;

@@ -80,16 +80,31 @@ export function temperatureAt(x: number, y: number, biome: number, height: numbe
   return c.mean + c.swing * seasonWave(day) - lapse + anomaly;
 }
 
-/** How hard a front is raining or snowing here (0 none .. 1 the worst of storms). */
-export function precipitationAt(x: number, y: number, biome: number, day: number): number {
+/** Rain threshold a front must pass here today (lower = wetter land, wetter season). */
+function rainThreshold(biome: number, day: number): number {
   const c = biomeOf(biome);
-  const t = day;
-  const front = valueNoise((x - FRONT_TILES_PER_DAY * t) / FRONT_SCALE, (y + 2.5 * t) / (FRONT_SCALE * 0.7)) * 0.65 +
-    valueNoise((x - 26 * t) / 24 + 97, (y - 4 * t) / 24 + 31) * 0.35;
   const summer = Math.max(0, seasonWave(day));
   const wet = Math.min(0.92, c.wet + c.wetSeason * summer - (c.wetSeason ? c.wetSeason * 0.5 * Math.max(0, -seasonWave(day)) : 0));
-  const threshold = 1 - wet * 0.62 - 0.2;
-  return Math.max(0, Math.min(1, (front - threshold) / Math.max(0.12, 1 - threshold)));
+  return 1 - wet * 0.62 - 0.2;
+}
+
+/** The weather fronts: smooth noise drifting east and slowly changing shape (0..1). */
+export function frontAt(x: number, y: number, day: number): number {
+  const t = day;
+  return valueNoise((x - FRONT_TILES_PER_DAY * t) / FRONT_SCALE, (y + 2.5 * t) / (FRONT_SCALE * 0.7)) * 0.65 +
+    valueNoise((x - 26 * t) / 24 + 97, (y - 4 * t) / 24 + 31) * 0.35;
+}
+
+/** How hard a front is raining or snowing here (0 none .. 1 the worst of storms). */
+export function precipitationAt(x: number, y: number, biome: number, day: number): number {
+  const threshold = rainThreshold(biome, day);
+  return Math.max(0, Math.min(1, (frontAt(x, y, day) - threshold) / Math.max(0.12, 1 - threshold)));
+}
+
+/** Cloud cover for the map (0..1): clouds gather a little before the rain starts. */
+export function cloudAt(x: number, y: number, biome: number, day: number): number {
+  const threshold = rainThreshold(biome, day) - 0.12;
+  return Math.max(0, Math.min(1, (frontAt(x, y, day) - threshold) / 0.3));
 }
 
 /** The weather from temperature and precipitation. */

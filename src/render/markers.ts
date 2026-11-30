@@ -40,6 +40,9 @@ const LOD2 = 4 / TOWN_SCALE;
 const S = TOWN_SCALE;
 /** Town plans generated per redraw at most; the rest show as outlines until their turn. */
 const PLANS_PER_REDRAW = 3;
+/** Night lights: window glints and town glow. */
+const WINDOW = 0xffd27a;
+const LIGHT = 0xff9a3c;
 /** Synthetic ids for rural hamlets (no holding: they gather at the county seat). */
 const RURAL_ID = 1_000_000;
 
@@ -140,6 +143,8 @@ export class Markers {
   private layouts = new Map<string, Layout>();
   private chimneys: number[] = []; // x, y pairs of smoking houses on screen
   readonly feedback = new Graphics();
+  /** Lit windows and town glow at night (v0.3): drawn above the sunlight layer, additive; alpha = darkness. */
+  readonly lights = new Graphics();
   /** Placement ghost: where a new settlement would stand and its spacing ring. */
   private ghostG = new Graphics();
   private signature = "";
@@ -152,6 +157,8 @@ export class Markers {
     this.settlements.eventMode = "none";
     this.feedback.eventMode = "none";
     this.settlements.addChild(this.ground, this.roofs, this.top, this.smoke, this.names, this.ghostG);
+    this.lights.eventMode = "none";
+    this.lights.blendMode = "add";
   }
 
   /** Dry ground for a building or field: not sea, lake or a river's water strip (subcell exact). */
@@ -301,6 +308,9 @@ export class Markers {
       // Far view: an outline sized like the built-up area, no plan needed.
       const radius = Math.max(0.6 * S, Math.sqrt(roofsOf(townProfile(t.pop, seed, kind))) * 0.2 * S);
       ground.circle(t.x, t.y, radius).fill({ color: URBAN, alpha: 0.8 }).stroke({ width: 0.8 / pxPerTile, color: INK, alpha: 0.5 });
+      // Night: a warm glow the size of the town, brighter at its heart.
+      this.lights.circle(t.x, t.y, radius * 1.1).fill({ color: LIGHT, alpha: 0.18 });
+      this.lights.circle(t.x, t.y, radius * 0.5).fill({ color: LIGHT, alpha: 0.32 });
       if (capital) ground.circle(t.x, t.y, Math.max(radius * 1.3, 5 / pxPerTile)).stroke({ width: 1.5 / pxPerTile, color: realm.color, alpha: 0.95 });
       return;
     }
@@ -314,6 +324,17 @@ export class Markers {
     const tier = profile.tier;
     const bs = plan.buildings;
     const n = Math.min(bs.length, roofsOf(profile));
+    // Night: about a third of the houses have a lit window; the square keeps a lantern glow.
+    {
+      const w = Math.max(0.045, 1.6 / pxPerTile);
+      for (let k = 0; k < n; k++) {
+        const b = bs[k]!;
+        if (lotHash(b) > 0.36) continue;
+        this.lights.rect(b.x - w / 2, b.y - w / 2, w, w);
+      }
+      this.lights.fill({ color: WINDOW, alpha: 0.85 });
+      if (!t.rural) this.lights.circle(plan.x, plan.y, Math.sqrt(n) * 0.03 + 0.15).fill({ color: LIGHT, alpha: 0.16 });
+    }
     const nPeak = Math.min(bs.length, Math.max(n, roofsOf(townProfile(t.peak, seed, kind, site))));
     const built = new Set<number>();
     for (let k = 0; k < nPeak; k++) built.add(bs[k]!.patch);
@@ -678,6 +699,7 @@ export class Markers {
     this.roofs.clear();
     this.top.clear();
     this.chimneys = [];
+    this.lights.clear();
     const pad = view ? { x0: view.x0 - 20, y0: view.y0 - 20, x1: view.x1 + 20, y1: view.y1 + 20 } : null;
     const live = new Set<number>();
     for (let c = 0; c < state.countyOwner.length; c++) {

@@ -16,6 +16,7 @@ const GUILD_LABEL: Record<string, string> = {
 };
 import { atWar as realmAtWar, countyTax, countyTaxParts, domainLimit } from "../sim/game/economy";
 import { partsTip, tipAttr } from "./tooltip";
+import { weatherLine, weatherTip } from "./weatherUi";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
 import { BUILDINGS, BUILDING_IDS, BUILDING_SLOTS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
@@ -230,6 +231,7 @@ function renderCounty(state: GameState, id: number): string {
   }
   if (!mine) html += `<button class="spBtn wide" data-act="realm" data-arg="${ownerId}">${owner.liege === state.playerId ? "Your vassal" : "Diplomacy with"} ${owner.name}</button>`;
   html += duchySection(state, id);
+  html += `<div class="spRow"${tipAttr(weatherTip(state, id, state.playerId))}><span>Weather</span><b>${weatherLine(state, id)}</b></div>`;
   html += `<div class="spRow"><span>Development</span><b>${county.development.toFixed(1)}</b></div>`;
   html += `<div class="spRow"><span>Control</span>${bar(county.control, county.control < 60 ? "#d0573f" : "#86b46c")}<b>${Math.round(county.control)}%</b></div>`;
   if (ownerId) {

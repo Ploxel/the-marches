@@ -62,6 +62,7 @@
 
       /* Top-right: clock + speed */
       #clockPanel { top: 12px; right: 12px; padding: 6px 8px; display: flex; gap: 6px; align-items: center; }
+      #moon { display: inline-flex; width: 14px; height: 14px; }
       #clock { font-size: 14px; min-width: 300px; text-align: center; font-variant-numeric: tabular-nums; }
       .speedBtn {
         background: rgba(255,255,255,0.05); border: 1px solid var(--panel-edge); color: var(--muted);
@@ -245,6 +246,7 @@
     </div>
 
     <div id="clockPanel" class="panel">
+      <span id="moon"></span>
       <span id="clock" class="serif">Hearthday, 1 Deepfrost 1100 AC</span>
       <button class="speedBtn" data-speed="0" type="button" title="Pause (Space)">❚❚</button>
       <button class="speedBtn" data-speed="1" type="button" title="Speed 1: an hour per second (key 1)">1</button>
@@ -290,6 +292,7 @@
       <div class="armyRow"><span>Advantage here</span><b id="armyAdv">0</b></div>
       <div class="armyRow"><span>Upkeep</span><b id="armyUpkeep">0</b></div>
       <div class="armyRow" title="Men this county can feed. Above it, armies lose men every day."><span>Supply</span><b id="armySupply">0</b></div>
+      <div class="armyRow" id="armyWeatherRow"><span>Weather</span><b id="armyWeather"></b></div>
       <div class="armyRow" id="armySiegeRow"><span>Siege</span><div class="bar small"><div id="armySiege" class="barFill" style="background:#e2b04a"></div></div></div>
       <div class="armyBtns">
         <button id="assaultBtn" type="button">Assault</button>
