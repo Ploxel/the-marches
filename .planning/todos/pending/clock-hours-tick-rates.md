@@ -22,3 +22,7 @@ So the hour tick matters for pacing: at that speed armies and caravans must move
 and economy/aging cannot use the same clock (a game year would take 15+ real days). The real-time
 pace ratio is left to the implementation ("como vayas viendo"). The v0.3 clock shows the hour already,
 but only as display: the sim still steps one day at a time.
+
+**Decision 2026-11-30 (multiplayer time):** one authoritative clock on the server; every player sees
+the same game time and the same day/night. Not each player's local time. Fixed real:game ratio,
+1 game day per real hour or slower. Character aging on its own slower clock.
