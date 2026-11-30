@@ -3,7 +3,7 @@ type: todo
 created: 2026-11-30
 source: user design intent (web prototype review)
 area: client/render + sim/logistics
-suggested_phase: web P2-P3
+suggested_phase: web v0.4 (dots/WebGL), v0.5 (caravans)
 ---
 
 # Mini-dots (villagers, garrison, caravans) on WebGL
