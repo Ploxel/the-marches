@@ -16,6 +16,8 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
   - farmland by climate: temperate towns farmed from scattered farmsteads, dry lands only along rivers (plus a few gardens), cold lands in small fields by the town; water mills on rivers;
   - houses keep out of the drawn rivers; main roads cross them on bridges;
   - county panel: site (coast, river, climate), clergy, watchmen, noble households, trades by guild.
+- **Living towns, top-down** (replaces the pixel sprites): towns are drawn from above as plain shapes. The plan follows the well-known *Voronoi wards* approach (as in watabou's Medieval Fantasy City Generator — studied for the method only; it is GPL-3.0, so none of its code is used): wards from a spiral of seed points, streets along ward edges, main roads from the square toward the neighbouring counties, blocks cut into building lots by splitting along their longest side. Wards by location (market square, keep, cathedral, merchants, patricians, one craft quarter per guild, watch, slums, farmland ring). Roofs coloured by ward and wealth with outline, ridge and shadow; the keep with courtyard and towers; walls along the inner wards' outline with towers and gatehouses; stalls on the square; strip fields with farmsteads and mills in the outer wards.
+- **Stable town plans**: a town's roads now come only from the fixed geography (neighbouring counties), so founding a settlement nearby no longer reshuffles it.
 - **Smaller towns**: houses, plots and landmarks drawn at half size; max zoom doubled (96 px/tile).
 
 ### Fixed
@@ -26,8 +28,8 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Known issues
 
-- Walls are an outline of the inner town: they can cut through a few houses and run over water.
-- Town plans are built progressively (15 per redraw, worst pass ~60 ms) the first time a wide area is seen at mid zoom; until then towns show as outlines.
+- Walls follow the inner wards' outline and can run along or across a river.
+- Town plans are built progressively (6 per redraw, worst pass ~45 ms) the first time a wide area is seen at mid zoom; until then towns show as outlines.
 - In 2-3 game years no county passes ~2,000 people, so the big tiers (Small city and up) only appear after long games or with farms and development.
 - Trade support values are approximations, not checked against the source.
 - At max zoom the terrain is visibly pixelated (96 px per 4 km tile).

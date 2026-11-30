@@ -1,7 +1,7 @@
 // v0.2 living towns: demographic profiles (sim) and growing street plans (render, pure).
 import { describe, expect, test } from "vitest";
-import { TRADES, TIER_POP, PEOPLE_PER_ROOF, roadsForTier, roofsOf, townPopulations, townProfile, townSite, tradeCount, settlementTier, type TownSite } from "../../src/sim/game/towns";
-import { planTown, revealedKey, type Lot } from "../../src/render/townPlan";
+import { TRADES, TIER_POP, roadsForTier, roofsOf, townPopulations, townProfile, townSite, tradeCount, settlementTier, type TownSite } from "../../src/sim/game/towns";
+import { QUARTER_GUILDS, circumference, planTown, pointInConvex, polyArea } from "../../src/render/townPlan";
 import { step } from "../../src/sim/game/step";
 import { started } from "./helpers";
 
@@ -98,90 +98,65 @@ describe("town profiles", () => {
   });
 });
 
-describe("town plans", () => {
-  const input = (seed: number) => ({
-    seed,
-    x: 100,
-    y: 100,
-    roads: [{ a: 0, len: 40 }, { a: 2.1, len: 35 }, { a: 4.0, len: 50 }],
-    isLand: () => true,
-    scale: 0.5,
-  });
-
-  test("deterministic, ordered by reveal key, with spaced lots", () => {
-    const a = planTown(input(7));
-    const b = planTown(input(7));
-    expect(a.lots).toEqual(b.lots);
-    for (let i = 1; i < a.lots.length; i++) expect(a.lots[i]!.key).toBeGreaterThanOrEqual(a.lots[i - 1]!.key);
-    const gap = 0.24 * 0.5;
-    for (let i = 0; i < a.lots.length; i++) {
-      for (let j = i + 1; j < a.lots.length; j++) {
-        expect(Math.hypot(a.lots[i]!.x - a.lots[j]!.x, a.lots[i]!.y - a.lots[j]!.y)).toBeGreaterThanOrEqual(gap - 1e-9);
-      }
-    }
-  });
-
-  test("room for a great city, growing out from the square along the main roads first", () => {
-    const plan = planTown(input(11));
-    expect(plan.lots.length).toBeGreaterThanOrEqual(roofs(TIER_POP[8]!));
-    const first = plan.lots.slice(0, 20);
-    expect(first.every((l) => l.rank === 0)).toBe(true);
-    const avg = (ls: typeof plan.lots) => ls.reduce((s, l) => s + l.d, 0) / ls.length;
-    expect(avg(first)).toBeLessThan(avg(plan.lots.slice(-50)));
-    expect(plan.lots.some((l) => l.rank === 1)).toBe(true);
-    expect(plan.lots.some((l) => l.rank === 2)).toBe(true);
-    expect(revealedKey(plan, 30)).toBeLessThan(revealedKey(plan, 200));
-  });
-
-  test("streets stop at the water and lots stay on land", () => {
-    const plan = planTown({ ...input(3), isLand: (x: number) => x < 101.5 });
-    expect(plan.lots.every((l) => l.x < 101.5)).toBe(true);
-    for (const st of plan.streets) for (let i = 0; i < st.pts.length; i += 2) if (i > 0) expect(st.pts[i]!).toBeLessThan(101.5);
-  });
-});
-
-describe("town plans: growth stages", () => {
-  const six = (seed: number) => ({
+describe("town plans (top-down wards)", () => {
+  const input = (seed: number, extra: Partial<Parameters<typeof planTown>[0]> = {}) => ({
     seed,
     x: 100,
     y: 100,
     roads: [0, 1, 2, 3, 4, 5].map((k) => ({ a: k * 1.05 + 0.2, len: 40 })),
     isLand: () => true,
     scale: 0.5,
-  });
-  const roofsAt = (tier: number) => Math.round(2 + TIER_POP[tier - 1]! / PEOPLE_PER_ROOF);
-
-  test("a village fills two roads; new roads open as the town reaches each size", () => {
-    for (const seed of [1, 2, 3, 4, 5]) {
-      const plan = planTown(six(seed));
-      const roadsBy = (n: number) => new Set(plan.lots.slice(0, n).filter((l) => l.rank === 0).map((l) => l.road)).size;
-      expect(roadsBy(roofsAt(2) - 3)).toBeLessThanOrEqual(2); // a village
-      expect(roadsBy(roofsAt(8) + 30)).toBeGreaterThanOrEqual(5); // a big city
-    }
+    seat: "castle" as const,
+    ...extra,
   });
 
-  test("dense core, looser suburbs", () => {
-    const plan = planTown(six(9));
-    const spacing = (ls: Lot[]) => {
-      let sum = 0;
-      for (const l of ls) {
-        let best = Infinity;
-        for (const o of plan.lots) if (o !== l) best = Math.min(best, Math.hypot(o.x - l.x, o.y - l.y));
-        sum += best;
-      }
-      return sum / ls.length;
-    };
-    const core = plan.lots.filter((l) => l.d < 2 * 0.5);
-    const outer = plan.lots.filter((l) => l.d > 6 * 0.5);
-    expect(spacing(core)).toBeLessThan(spacing(outer));
+  test("deterministic, ordered by reveal key", () => {
+    const a = planTown(input(7));
+    const b = planTown(input(7));
+    expect(a.buildings).toEqual(b.buildings);
+    for (let i = 1; i < a.buildings.length; i++) expect(a.buildings[i]!.key).toBeGreaterThanOrEqual(a.buildings[i - 1]!.key);
   });
 
-  test("some towns grow in rings; lots by the water know it", () => {
-    const ringed = [...Array(20).keys()].map((s) => planTown(six(s + 1))).filter((p) => p.ringed);
-    expect(ringed.length).toBeGreaterThan(2);
-    expect(ringed.length).toBeLessThan(14);
-    const shore = planTown({ ...six(3), isLand: (x: number) => x < 102 });
-    expect(shore.lots.some((l) => l.water)).toBe(true);
-    expect(shore.lots.some((l) => !l.water)).toBe(true);
+  test("buildings never overlap and stay on dry land", () => {
+    const plan = planTown(input(3, { isLand: (x: number) => x < 101.2 }));
+    const bs = plan.buildings;
+    expect(bs.length).toBeGreaterThan(30);
+    for (const b of bs) for (let k = 0; k < b.poly.length; k += 2) expect(b.poly[k]!).toBeLessThan(101.2);
+    for (const a of bs) for (const o of bs) if (a !== o) expect(pointInConvex(o.poly, a.x, a.y)).toBe(false);
+    expect(bs.some((b) => b.water)).toBe(true);
+  });
+
+  test("room for a metropolis; wards by location", () => {
+    const plan = planTown(input(11));
+    expect(plan.buildings.length).toBeGreaterThanOrEqual(roofs(TIER_POP[8]!));
+    const wards = new Set(plan.patches.map((p) => p.ward));
+    for (const w of ["market", "castle", "merchant", "patriciate", "craft", "common", "slum"]) expect(wards.has(w as never)).toBe(true);
+    expect(plan.patches[plan.plaza]!.ward).toBe("market");
+    expect(plan.patches.filter((p) => p.ward === "craft").map((p) => p.guild).sort()).toEqual([...QUARTER_GUILDS].sort());
+    expect(plan.buildings.filter((b) => b.landmark).length).toBe(1); // the keep
+  });
+
+  test("grows from the square, main-road frontage first", () => {
+    const plan = planTown(input(5));
+    const bs = plan.buildings;
+    const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    expect(avg(bs.slice(0, 25).map((b) => b.d))).toBeLessThan(avg(bs.slice(-60).map((b) => b.d)));
+    const share = (list: typeof bs) => list.filter((b) => b.onRoad).length / list.length;
+    expect(share(bs.slice(0, 40))).toBeGreaterThan(share(bs));
+  });
+
+  test("a wall follows the outline of the inner wards", () => {
+    const plan = planTown(input(9));
+    const inner = new Set(plan.buildings.slice(0, 100).map((b) => b.patch));
+    inner.add(plan.plaza);
+    const ring = circumference(plan, inner)!;
+    expect(ring.length).toBeGreaterThanOrEqual(12);
+    expect(Math.abs(polyArea(ring))).toBeGreaterThan(Math.abs(polyArea(plan.patches[plan.plaza]!.poly)) * 3);
+  });
+
+  test("a hamlet is small and has no quarters", () => {
+    const plan = planTown(input(4, { rural: true, seat: undefined }));
+    expect(plan.patches.filter((p) => p.ward !== "farm").length).toBeLessThan(20);
+    expect(plan.patches.some((p) => p.ward === "craft")).toBe(false);
   });
 });

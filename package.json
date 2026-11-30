@@ -11,9 +11,11 @@
   },
   "dependencies": {
     "@fontsource/marcellus-sc": "^5.3.0",
+    "d3-delaunay": "6.0.4",
     "pixi.js": "8.23.0"
   },
   "devDependencies": {
+    "@types/d3-delaunay": "6.0.4",
     "typescript": "7.0.2",
     "vite": "^8.4.0",
     "vitest": "5.1.2"
