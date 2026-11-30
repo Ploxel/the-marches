@@ -1,6 +1,6 @@
 // Realm actions shared by player commands and AI (D-38, D-39, D-43):
 // building, converting holdings, buying men-at-arms.
-import { BUILDINGS, BUILDING_SLOTS, CONVERT_COST, REGIMENT_SIZE, UNITS } from "./units";
+import { BUILDINGS, BUILDING_SLOTS, CONVERT_COST, UNITS } from "./units";
 import type { BuildingId, GameState, HoldingKind, Realm, RegimentType } from "./types";
 
 const REGIMENT_REFILL_PER_DAY = 1;
@@ -13,8 +13,19 @@ export function regimentsOfRealm(state: GameState, realmId: number) {
   return state.regiments.filter((r) => r.owner === realmId);
 }
 
+/** v0.4: one lance of knights per castle you hold (CK3-style expandable cap). */
+export function knightCap(state: GameState, realm: Realm): number {
+  let n = 0;
+  for (let c = 0; c < state.countyOwner.length; c++) {
+    if (state.countyOwner[c] !== realm.id) continue;
+    for (const h of state.counties[c]!.holdings) if (h.daysLeft <= 0 && h.kind === "castle") n++;
+  }
+  return n;
+}
+
 export function buyBlocker(state: GameState, realm: Realm, type: RegimentType): string | null {
   if (regimentsOfRealm(state, realm.id).length >= regimentCap(state, realm)) return "Regiment limit reached — more counties raise it.";
+  if (type === "knights" && regimentsOfRealm(state, realm.id).filter((r) => r.type === "knights").length >= knightCap(state, realm)) return "One lance of knights per castle you hold.";
   if (realm.gold < UNITS[type].cost) return `Not enough gold — need ${UNITS[type].cost}.`;
   return null;
 }
@@ -22,7 +33,7 @@ export function buyBlocker(state: GameState, realm: Realm, type: RegimentType): 
 export function buyRegiment(state: GameState, realm: Realm, type: RegimentType): boolean {
   if (buyBlocker(state, realm, type)) return false;
   realm.gold -= UNITS[type].cost;
-  state.regiments.push({ id: state.nextRegimentId++, owner: realm.id, type, size: REGIMENT_SIZE, army: 0 });
+  state.regiments.push({ id: state.nextRegimentId++, owner: realm.id, type, size: UNITS[type].size, army: 0, experience: 0 });
   return true;
 }
 
@@ -54,10 +65,14 @@ export function convertHolding(state: GameState, realm: Realm, county: number, h
   return true;
 }
 
-/** Daily: regiments at home slowly refill to full strength. */
+/** Daily: regiments at home slowly refill to full strength; new recruits dilute their experience (v0.4). */
 export function militaryTick(state: GameState): void {
   for (const r of state.regiments) {
-    if (!r.army && r.size < REGIMENT_SIZE) r.size = Math.min(REGIMENT_SIZE, r.size + REGIMENT_REFILL_PER_DAY);
+    const full = UNITS[r.type].size;
+    if (r.army || r.size >= full) continue;
+    const add = Math.min(full - r.size, REGIMENT_REFILL_PER_DAY * (full / 100));
+    r.experience = ((r.experience ?? 0) * r.size) / (r.size + add);
+    r.size += add;
   }
 }
 

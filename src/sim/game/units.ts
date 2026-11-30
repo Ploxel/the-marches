@@ -11,17 +11,36 @@ export interface UnitStats {
   upkeep: number; // gold per month per regiment, raised
   counters: RegimentType[];
   cavalry: boolean;
+  /** v0.4 army rework (EU5 + CK3): trained men hold together and strike harder. */
+  discipline: number;
+  /** March speed (km/day); an army moves at its slowest troop. */
+  speed: number;
+  /** Men per regiment (knights come in lances of 50). */
+  size: number;
+  /** Morale shock dealt by each man in the first days of a battle (cavalry charge). */
+  shock: number;
+  /** Ranged troops shoot over the front line: they fight outside the combat width. */
+  ranged: boolean;
+  blurb: string;
 }
 
 export const REGIMENT_SIZE = 100;
-export const LEVY: UnitStats = { label: "Levies", damage: 10, toughness: 10, pursuit: 0, cost: 0, upkeep: 0, counters: [], cavalry: false };
+/**
+ * Levies are peasants with whatever they own (EU5: −20 % discipline, 75 % efficiency against trained troops):
+ * per man they are the weakest thing on the field. Their strength is numbers — but only as many men fight
+ * at once as the field is wide (battles.ts), so numbers count far less than in v0.3.
+ */
+export const LEVY: UnitStats = { label: "Levies", damage: 8, toughness: 8, pursuit: 0, cost: 0, upkeep: 0, counters: [], cavalry: false, discipline: 0.8, speed: 18, size: 0, shock: 0, ranged: false, blurb: "Peasants called from their fields." };
+/** Levies deal this share of their damage (their poor arms and training, EU5's levy combat efficiency). */
+export const LEVY_EFFICIENCY = 0.75;
 
 export const UNITS: Record<RegimentType, UnitStats> = {
-  spearmen: { label: "Spearmen", damage: 22, toughness: 24, pursuit: 0, cost: 120, upkeep: 2.2, counters: ["lightCavalry", "heavyCavalry"], cavalry: false },
-  heavyInfantry: { label: "Heavy Infantry", damage: 34, toughness: 26, pursuit: 0, cost: 170, upkeep: 3, counters: ["spearmen"], cavalry: false },
-  archers: { label: "Archers", damage: 38, toughness: 9, pursuit: 0, cost: 110, upkeep: 2, counters: ["heavyInfantry"], cavalry: false },
-  lightCavalry: { label: "Light Cavalry", damage: 22, toughness: 14, pursuit: 30, cost: 140, upkeep: 2.6, counters: ["archers"], cavalry: true },
-  heavyCavalry: { label: "Heavy Cavalry", damage: 80, toughness: 26, pursuit: 15, cost: 300, upkeep: 5.5, counters: [], cavalry: true },
+  spearmen: { label: "Spearmen", damage: 16, toughness: 20, pursuit: 0, cost: 150, upkeep: 2.6, counters: ["lightCavalry", "heavyCavalry", "knights"], cavalry: false, discipline: 1, speed: 20, size: 100, shock: 0, ranged: false, blurb: "Hold the line; the bane of horsemen." },
+  heavyInfantry: { label: "Heavy Infantry", damage: 16, toughness: 16, pursuit: 0, cost: 180, upkeep: 3.2, counters: ["spearmen"], cavalry: false, discipline: 1.05, speed: 18, size: 100, shock: 0, ranged: false, blurb: "Armoured foot that breaks spear walls." },
+  archers: { label: "Archers", damage: 16, toughness: 6, pursuit: 0, cost: 110, upkeep: 2, counters: ["heavyInfantry"], cavalry: false, discipline: 1, speed: 20, size: 100, shock: 0, ranged: true, blurb: "Shoot over the line; weak if caught." },
+  lightCavalry: { label: "Light Cavalry", damage: 14, toughness: 10, pursuit: 30, cost: 140, upkeep: 2.6, counters: ["archers"], cavalry: true, discipline: 1, speed: 34, size: 100, shock: 0.5, ranged: false, blurb: "Fast; rides down archers and fleeing men." },
+  heavyCavalry: { label: "Mounted Sergeants", damage: 26, toughness: 18, pursuit: 15, cost: 280, upkeep: 5, counters: [], cavalry: true, discipline: 1.05, speed: 28, size: 100, shock: 1, ranged: false, blurb: "Armoured horsemen of common birth." },
+  knights: { label: "Knights", damage: 38, toughness: 26, pursuit: 20, cost: 400, upkeep: 7.5, counters: [], cavalry: true, discipline: 1.15, speed: 26, size: 50, shock: 2.5, ranged: false, blurb: "Noble lances: each knight is worth eight to twelve levies. One lance per castle you hold." },
 };
 export const REGIMENT_TYPES = Object.keys(UNITS) as RegimentType[];
 

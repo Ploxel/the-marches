@@ -17,7 +17,7 @@ import { atWar as atWarWith } from "./diplomacy";
 export const TAX_SHARE = [0.1, 0.2, 0.3] as const;
 export const LEVY_SHARE = [0.15, 0.3, 0.45] as const;
 import { rulerOf } from "./characters";
-import { REGIMENT_SIZE, UNITS } from "./units";
+import { UNITS } from "./units";
 import { applyLosses } from "./armyUnits";
 import { DAYS_PER_MONTH, DAYS_PER_WEEK, dateOf, isWeekTick } from "./calendar";
 import { harvestFactors } from "./climate";
@@ -165,7 +165,7 @@ function supplyDistance(state: GameState, army: Army): number {
 function regimentUpkeep(state: GameState, reg: Regiment): number {
   const stats = UNITS[reg.type];
   const stables = stats.cavalry && countiesOf(state, reg.owner).some((c) => c.buildings.includes("stables")) ? 0.7 : 1;
-  return stats.upkeep * (reg.size / REGIMENT_SIZE) * stables;
+  return stats.upkeep * (reg.size / stats.size) * stables;
 }
 
 /** Gold/month an army costs right now (D-33, D-43). */

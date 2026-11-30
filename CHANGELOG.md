@@ -2,6 +2,17 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
+## [Unreleased] — v0.4 army rework (branch `ccr-f3e2828c-qrt4h4`)
+
+### Changed
+
+- **Quality over numbers** (after EU5 and CK3): only as many men fight at once as the field is wide (2,400 on open ground, ×0.7 in forests and hills, ×0.45 in mountains, ×0.85 across a river); the rest wait behind and step in as the front falls. Armour and spears take the front, then horse, then levies; archers shoot from behind the line.
+- **Discipline**: trained troops strike harder and lose heart slower; levies fight at 75 % efficiency with −20 % discipline. **Experience** (0–100 %): regiments learn in battle (+5 % per victory); up to −50 % damage taken and +20 % dealt; fresh recruits dilute it.
+- **Knights**: noble lances of 50, each knight worth about ten levies; one lance per castle you hold. Mounted Sergeants for armoured horse of common birth.
+- **Cavalry charge**: shock to the enemy's morale in the first days, blunted by spears. **Counters** hit harder (spears against horse, heavy foot against spears, horse against archers). **Flanking**: a much wider front wraps around a narrow one (+50 % damage, morale loss).
+- Results: 3,000 knights rout 10,000 levies with ~1 % losses; 500 knights are swallowed by them; spearmen holding the line beat as many knights.
+- **March speeds by troop**: levies 18 km/day, foot 18–20, knights 26, sergeants 28, light horse 34; an army moves at its slowest troop. Roads now ×1.1–×1.4 (a royal road ≈ a Roman road).
+
 ## [0.3.0] — 2026-11-30
 
 ### Added

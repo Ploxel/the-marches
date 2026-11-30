@@ -8,6 +8,7 @@ import { Terrain } from "../world/terrain";
 import { treasuryCombatFactor } from "./economy";
 import { characterById, commanderFate } from "./characters";
 import { applyGroupLoss, applyLosses, groupsOf, recountArmy, type Group } from "./armyUnits";
+import { LEVY_EFFICIENCY } from "./units";
 import { countyName } from "./counties";
 import { atWar, recordBattle } from "./diplomacy";
 import type { AdvantageFactor, Army, Battle, GameState } from "./types";
@@ -79,7 +80,7 @@ function counterMod(group: Group, enemy: Group[]): number {
   let countering = 0;
   for (const g of enemy) if (g.stats.counters.includes(group.type as never)) countering += g.men;
   if (!countering) return 1;
-  return 1 - 0.5 * Math.min(1, countering / Math.max(group.men, 1));
+  return 1 - 0.65 * Math.min(1, countering / Math.max(group.men, 1));
 }
 
 function traitMul(state: GameState, armies: Army[], kind: "damage" | "loss"): number {
@@ -99,34 +100,130 @@ function sideMorale(armies: Army[]): number {
   return armies.reduce((s, a) => s + a.morale * a.size, 0) / men;
 }
 
-/** Damage dealt by `from` against `to` this day. */
-function damage(state: GameState, from: Army[], to: Army[], advDiff: number): number {
-  const enemy = to.flatMap((a) => groupsOf(state, a));
-  let dmg = 0;
-  for (const a of from) {
-    for (const g of groupsOf(state, a)) dmg += g.men * g.stats.damage * counterMod(g, enemy) * (0.5 + a.morale * 0.5) * treasuryCombatFactor(state.realms[a.owner]!);
-  }
-  return dmg * (1 + ADVANTAGE_STEP * Math.max(0, advDiff)) * traitMul(state, from, "damage") * (0.85 + state.rng() * 0.3);
+// ---------- v0.4 combat: the front line, quality over numbers ----------
+
+/** Men per side who can fight at once on open ground; the rest wait behind and step in as the front falls. */
+export const BASE_WIDTH = 2400;
+const WIDTH_BY_TERRAIN: Record<number, number> = {
+  [Terrain.Sand]: 0.9,
+  [Terrain.Plains]: 1,
+  [Terrain.Grassland]: 1,
+  [Terrain.Forest]: 0.7,
+  [Terrain.Hills]: 0.7,
+  [Terrain.Mountains]: 0.45,
+};
+/** Who takes the front first: armour and spears, then horse, then the levies behind. */
+const FRONT_ORDER: Record<string, number> = { heavyInfantry: 0, spearmen: 1, knights: 2, heavyCavalry: 3, lightCavalry: 4, levy: 5 };
+/** Ranged troops shoot from behind the line, up to this share of the width. */
+const RANGED_WIDTH = 0.5;
+/** Morale shock from charging horse in the first days (per day, scaled by the charging share of the front). */
+const SHOCK_MORALE = 0.03;
+const SHOCK_DAYS = 6;
+
+/** How many men a side can put in the line here. */
+export function combatWidth(state: GameState, county: number): number {
+  const w = BASE_WIDTH * (WIDTH_BY_TERRAIN[seatTerrain(state, county)] ?? 1);
+  return Math.round(countyHasRiver(state, county) ? w * 0.85 : w);
 }
 
-/** Spread damage over a side's groups by headcount; returns men lost. */
-function absorb(state: GameState, armies: Army[], dmg: number): number {
-  const total = sideMen(armies);
+interface Engaged {
+  army: Army;
+  group: Group;
+  men: number;
+}
+
+/** The men of a side in the fight today: melee up to the width in front order, ranged behind them. */
+export function frontLine(state: GameState, armies: Army[], width: number): Engaged[] {
+  const all: Engaged[] = [];
+  for (const a of armies) for (const g of groupsOf(state, a)) all.push({ army: a, group: g, men: g.men });
+  const melee = all.filter((e) => !e.group.stats.ranged).sort((x, y) => (FRONT_ORDER[x.group.type] ?? 9) - (FRONT_ORDER[y.group.type] ?? 9));
+  const out: Engaged[] = [];
+  let room = width;
+  for (const e of melee) {
+    if (room <= 0) break;
+    const men = Math.min(e.men, room);
+    out.push({ ...e, men });
+    room -= men;
+  }
+  let shots = width * RANGED_WIDTH;
+  for (const e of all.filter((x) => x.group.stats.ranged)) {
+    if (shots <= 0) break;
+    const men = Math.min(e.men, shots);
+    out.push({ ...e, men });
+    shots -= men;
+  }
+  return out;
+}
+
+const exp = (g: Group) => g.reg?.experience ?? 0;
+
+/** Damage the front of one side deals this day (before advantage). */
+function damage(state: GameState, from: Engaged[], to: Engaged[], advDiff: number, armies: Army[]): number {
+  const enemy = to.map((e) => ({ ...e.group, men: e.men }));
+  let dmg = 0;
+  for (const e of from) {
+    const st = e.group.stats;
+    const levy = e.group.type === "levy" ? LEVY_EFFICIENCY : 1;
+    // v0.4: troops that counter what stands in front of them strike it harder (spears against horse…).
+    const countered = enemy.reduce((n, g) => n + (st.counters.includes(g.type as never) ? g.men : 0), 0);
+    const counterBonus = 1 + 0.8 * Math.min(1, countered / Math.max(1, enemy.reduce((n, g) => n + g.men, 0)));
+    dmg += e.men * st.damage * st.discipline * levy * counterBonus * (1 + exp(e.group) * 0.2) * counterMod(e.group, enemy) *
+      (0.5 + e.army.morale * 0.5) * treasuryCombatFactor(state.realms[e.army.owner]!);
+  }
+  return dmg * (1 + ADVANTAGE_STEP * Math.max(0, advDiff)) * traitMul(state, armies, "damage") * (0.85 + state.rng() * 0.3);
+}
+
+/** The front takes the blow: losses by toughness, discipline and experience; morale falls with the dead. */
+function absorb(state: GameState, armies: Army[], front: Engaged[], dmg: number, shock: number): number {
+  const total = front.reduce((s, e) => s + e.men, 0);
   if (!total) return 0;
   const lossMul = traitMul(state, armies, "loss");
+  const before = new Map(armies.map((a) => [a, a.size] as const));
+  for (const e of front) {
+    const st = e.group.stats;
+    const men = Math.min(e.men, ((dmg * (e.men / total) * CASUALTY_K) / (st.toughness * st.discipline)) * (1 - exp(e.group) / 2) * lossMul);
+    applyGroupLoss(state, e.army, e.group, men);
+  }
   let lost = 0;
   for (const a of armies) {
-    const before = a.size;
-    for (const g of groupsOf(state, a)) {
-      const men = Math.min(g.men, ((dmg * (g.men / total) * CASUALTY_K) / g.stats.toughness) * lossMul);
-      applyGroupLoss(state, a, g, men);
-    }
     recountArmy(state, a);
-    const l = before - a.size;
+    const b = before.get(a)!;
+    const l = b - a.size;
     lost += l;
-    a.morale = Math.max(0, a.morale - (l / Math.max(before, 1)) * 2.2);
+    // Undisciplined hosts lose heart faster; a cavalry charge shakes the line.
+    const disc = groupsOf(state, a).reduce((s, g) => s + g.men * g.stats.discipline, 0) / Math.max(1, a.size);
+    a.morale = Math.max(0, a.morale - ((l / Math.max(b, 1)) * 2.2) / Math.max(0.5, disc) - shock / Math.max(0.5, disc));
   }
   return lost;
+}
+
+/** Flanking (EU5): a front much wider than the enemy's wraps around it — up to +50 % damage. */
+function flankBonus(front: Engaged[], enemyFront: Engaged[]): number {
+  const mine = front.reduce((s, e) => s + e.men, 0);
+  const theirs = enemyFront.reduce((s, e) => s + e.men, 0);
+  if (!theirs || mine <= theirs) return 1;
+  return 1 + 0.5 * Math.min(1, (mine / theirs - 1) / 2);
+}
+/** Morale lost each day by a front that is surrounded (enemy front ≥ 1.5× its own). */
+function surrounded(front: Engaged[], enemyFront: Engaged[]): number {
+  const mine = front.reduce((s, e) => s + e.men, 0);
+  const theirs = enemyFront.reduce((s, e) => s + e.men, 0);
+  if (!mine || theirs < mine * 1.5) return 0;
+  return 0.012 * Math.min(1, (theirs / mine - 1.5) / 3);
+}
+
+/** Charging horse per man of the enemy's front (0 none .. 1 a wall of knights); spears facing it blunt the charge. */
+function shockOf(front: Engaged[], enemyFront: Engaged[]): number {
+  const charge = front.reduce((s, e) => s + e.men * e.group.stats.shock, 0);
+  const them = enemyFront.reduce((s, e) => s + e.men, 0);
+  if (!them) return 0;
+  const spears = enemyFront.reduce((s, e) => s + (e.group.stats.counters.includes("knights") ? e.men : 0), 0) / them;
+  return Math.min(1, charge / them) * (1 - 0.8 * spears);
+}
+
+/** Regiments in the fight learn: experience rises each day of battle. */
+function learn(front: Engaged[]): void {
+  for (const e of front) if (e.group.reg) e.group.reg.experience = Math.min(1, (e.group.reg.experience ?? 0) + 0.008);
 }
 
 function pursuitPower(state: GameState, armies: Army[]): number {
@@ -205,6 +302,8 @@ function endBattle(state: GameState, b: Battle): void {
       } else {
         a.state = a.path.length ? "moving" : "idle";
         a.morale = Math.min(1, a.morale + 0.1);
+        // v0.4: victory teaches more than any drill.
+        for (const g of groupsOf(state, a)) if (g.reg) g.reg.experience = Math.min(1, (g.reg.experience ?? 0) + 0.05);
       }
     }
   }
@@ -281,10 +380,17 @@ export function battlesTick(state: GameState): void {
     }
 
     const mul = b.phase === "maneuver" ? MANEUVER_DAMAGE : 1;
-    const d0 = damage(state, s0, s1, diff) * mul;
-    const d1 = damage(state, s1, s0, -diff) * mul;
-    b.losses[0] += absorb(state, s0, d1);
-    b.losses[1] += absorb(state, s1, d0);
+    // v0.4: only the front line fights; ranged troops shoot from behind it.
+    const width = combatWidth(state, b.county);
+    const f0 = frontLine(state, s0, width);
+    const f1 = frontLine(state, s1, width);
+    const d0 = damage(state, f0, f1, diff, s0) * mul * flankBonus(f0, f1);
+    const d1 = damage(state, f1, f0, -diff, s1) * mul * flankBonus(f1, f0);
+    const charging = b.days <= SHOCK_DAYS ? SHOCK_MORALE : 0;
+    b.losses[0] += absorb(state, s0, f0, d1, shockOf(f1, f0) * charging + surrounded(f0, f1));
+    b.losses[1] += absorb(state, s1, f1, d0, shockOf(f0, f1) * charging + surrounded(f1, f0));
+    learn(f0);
+    learn(f1);
 
     if (b.phase === "maneuver" && b.phaseDay >= MANEUVER_DAYS) {
       b.phase = "main";

@@ -8,7 +8,7 @@ import { Terrain } from "../world/terrain";
 import { MinHeap } from "./heap";
 import { addCountyPop, countiesOf, countyName, holdingStats } from "./counties";
 import { characterById } from "./characters";
-import { applyLosses, recountArmy, regimentsOf } from "./armyUnits";
+import { applyLosses, groupsOf, recountArmy, regimentsOf } from "./armyUnits";
 
 import { countiesOfRealm, countyDistance, sameRealm, vassalsOf } from "./territory";
 import { LEVY_SHARE } from "./economy";
@@ -451,9 +451,13 @@ export function dailyMarch(state: GameState, army: Army): number {
   return speedOf(state, army) / Math.max(0.5, marchDays(state, army.county, next)) / weather;
 }
 
+/** March speed relative to the 22 km/day baseline of linkDays: the slowest troop sets the pace (v0.4). */
 export function speedOf(state: GameState, army: Army): number {
   const c = characterById(state, army.commander);
-  return c?.alive && c.trait === "Organizer" ? 1.25 : 1;
+  let slowest = Infinity;
+  for (const g of groupsOf(state, army)) slowest = Math.min(slowest, g.stats.speed);
+  const pace = Number.isFinite(slowest) ? slowest / MARCH_KM_PER_DAY : 1;
+  return pace * (c?.alive && c.trait === "Organizer" ? 1.25 : 1);
 }
 
 export function armiesTick(state: GameState): void {

@@ -11,8 +11,8 @@ import { Terrain } from "../world/terrain";
 
 export const ROAD_NAMES = ["", "Track", "Dirt road", "Paved road", "Royal road"] as const;
 export const MAX_ROAD = 4;
-/** March speed multiplier on a road of each level. */
-export const ROAD_SPEED = [1, 1.25, 1.5, 1.75, 2];
+/** March speed multiplier on a road of each level (v0.4: a royal road is a Roman road, ~30 km/day on foot). */
+export const ROAD_SPEED = [1, 1.1, 1.2, 1.3, 1.4];
 /** Gold per km to build each level (from the one below), and days per km. */
 const GOLD_PER_KM = [0, 0.15, 0.35, 0.7, 1.2];
 const DAYS_PER_KM = [0, 0.5, 0.8, 1.2, 1.6];

@@ -56,7 +56,7 @@ export interface Duchy {
 export type ArmyState = "gathering" | "idle" | "moving" | "battle" | "siege" | "routed";
 export type HoldingKind = "castle" | "city" | "temple";
 export type BuildingId = "farms" | "barracks" | "walls" | "market" | "stables";
-export type RegimentType = "spearmen" | "heavyInfantry" | "archers" | "lightCavalry" | "heavyCavalry";
+export type RegimentType = "spearmen" | "heavyInfantry" | "archers" | "lightCavalry" | "heavyCavalry" | "knights";
 export type Trait = "Organizer" | "Hill Fighter" | "Forest Fighter" | "Aggressive" | "Cautious";
 
 /** A settlement founded at a chosen spot (Phase 1.4b): city, castle or temple. */
@@ -103,6 +103,8 @@ export interface Regiment {
   owner: number;
   type: RegimentType;
   size: number;
+  /** v0.4: battle experience 0..1 — up to −50 % damage taken, +20 % damage dealt (EU5). Missing in old saves = 0. */
+  experience?: number;
   /** Army it marches with, 0 when at home. */
   army: number;
 }

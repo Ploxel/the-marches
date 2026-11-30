@@ -1,0 +1,62 @@
+// v0.4 army rework: quality over numbers. Each knight is worth roughly ten levies; spears hold horse.
+import { describe, expect, test } from "vitest";
+import { step } from "../../src/sim/game/step";
+import { raiseArmy } from "../../src/sim/game/armies";
+import { forceWar, started } from "./helpers";
+import type { GameState, RegimentType } from "../../src/sim/game/types";
+import { UNITS } from "../../src/sim/game/units";
+
+function side(state: GameState, realm: number, county: number, levies: number, regs: [RegimentType, number][]) {
+  for (const c of state.counties) if (state.countyOwner[c.id] === realm) c.levies = 0;
+  state.counties[county]!.levies = levies;
+  const ids: number[] = [];
+  for (const [t, men] of regs) for (let k = 0; k < Math.round(men / UNITS[t].size); k++) {
+    const id = state.nextRegimentId++;
+    state.regiments.push({ id, owner: realm, type: t, size: UNITS[t].size, army: 0, experience: 0 });
+    ids.push(id);
+  }
+  return raiseArmy(state, realm, county, { levyShare: 1, regiments: ids, commander: 0 })!;
+}
+
+function fight(a: [number, [RegimentType, number][]], b: [number, [RegimentType, number][]]) {
+  const state = started(31, true);
+  const p = state.realms[state.playerId]!;
+  const enemy = state.realms.find((r) => r?.kind === "kingdom" && r.alive)!;
+  forceWar(state, enemy.id, p.id);
+  for (const r of state.regiments) r.army = -1; // keep the starting regiments out
+  const A = side(state, p.id, p.capital, ...a);
+  const B = side(state, enemy.id, enemy.capital, ...b);
+  A.readyTick = 0;
+  B.readyTick = 0;
+  B.county = A.county; // B arrives and attacks; A defends
+  B.path = [A.county];
+  B.state = "moving";
+  const men = [A.size, B.size];
+  for (let t = 0; t < 200 && !state.reports.length; t++) step(state);
+  const r = state.reports[0]!;
+  return { aWins: r.winner === p.id, aLost: r.losses[1] / men[0]!, bLost: r.losses[0] / men[1]! };
+}
+
+describe("quality over numbers", () => {
+  test("3,000 knights rout 10,000 levies and barely bleed", () => {
+    const r = fight([0, [["knights", 3000]]], [10000, []]);
+    expect(r.aWins).toBe(true);
+    expect(r.aLost).toBeLessThan(0.05);
+  });
+  test("but 500 knights are swallowed by 10,000 levies", () => {
+    expect(fight([0, [["knights", 500]]], [10000, []]).aWins).toBe(false);
+  });
+  test("spearmen holding the line beat as many knights", () => {
+    expect(fight([0, [["spearmen", 1000]]], [0, [["knights", 1000]]]).aWins).toBe(true);
+  });
+  test("between levies, numbers still win", () => {
+    expect(fight([10000, []], [4000, []]).aWins).toBe(true);
+  });
+  test("a narrow field (mountains) lets fewer men fight", async () => {
+    const { combatWidth, BASE_WIDTH } = await import("../../src/sim/game/battles");
+    const s = started(31, true);
+    const widths = s.geo.counties.map((c) => combatWidth(s, c.id));
+    expect(Math.min(...widths)).toBeLessThan(BASE_WIDTH * 0.6);
+    expect(Math.max(...widths)).toBe(BASE_WIDTH);
+  });
+});
