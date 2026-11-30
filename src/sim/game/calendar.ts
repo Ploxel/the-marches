@@ -3,6 +3,13 @@
 // which is what lockstep multiplayer will need later.
 export const DAYS_PER_MONTH = 30; // economy convention: monthly flows accrue 1/30 per day
 export const START_YEAR = 1100;
+/**
+ * Weekly cycle (v0.3, after Victoria 3): slow systems — population, control,
+ * development, levies, building works, the treasury — settle once a week,
+ * seven days at a time. Movement, battles and sieges stay daily.
+ */
+export const DAYS_PER_WEEK = 7;
+export const isWeekTick = (tick: number): boolean => tick % DAYS_PER_WEEK === 0;
 
 /**
  * The world's own calendar (v0.3): month and weekday names in the land's

@@ -19,7 +19,7 @@ export const LEVY_SHARE = [0.15, 0.3, 0.45] as const;
 import { rulerOf } from "./characters";
 import { REGIMENT_SIZE, UNITS } from "./units";
 import { applyLosses } from "./armyUnits";
-import { DAYS_PER_MONTH } from "./calendar";
+import { DAYS_PER_MONTH, DAYS_PER_WEEK, isWeekTick } from "./calendar";
 
 
 // All gold flows are per month (D-36); a day accrues 1/DAYS_PER_MONTH.
@@ -201,24 +201,29 @@ export function treasuryCombatFactor(realm: Realm): number {
 }
 
 export function economyTick(state: GameState): void {
+  const week = isWeekTick(state.tick);
   const warOf = new Map<number, boolean>();
   const o = state.countyOwner;
-  for (let i = 0; i < o.length; i++) {
+  // People grow once a week, a week's worth at a time.
+  for (let i = 0; week && i < o.length; i++) {
     const id = o[i]!;
     if (!id) continue;
     const realm = state.realms[id]!;
     let war = warOf.get(id);
     if (war === undefined) warOf.set(id, (war = realm.kind !== "minor" && atWar(state, realm)));
-    const g = countyPopGrowth(state, state.counties[i]!, war);
+    const g = countyPopGrowth(state, state.counties[i]!, war) * DAYS_PER_WEEK;
     if (g) addCountyPop(state, i, g);
   }
   for (const realm of state.realms) {
     if (!realm || !realm.alive || realm.id === 0) continue;
+    // Rates are kept current every day (HUD, AI); the treasury is paid once a week.
     realm.income = grossIncome(state, realm);
     realm.upkeep = realmUpkeep(state, realm);
-    realm.gold += (realm.income - realm.upkeep) / DAYS_PER_MONTH;
-    const debtLimit = -Math.max(200, realm.income * DEBT_LIMIT_MONTHS);
-    if (realm.gold < debtLimit) realm.gold = debtLimit;
+    if (week) {
+      realm.gold += ((realm.income - realm.upkeep) * DAYS_PER_WEEK) / DAYS_PER_MONTH;
+      const debtLimit = -Math.max(200, realm.income * DEBT_LIMIT_MONTHS);
+      if (realm.gold < debtLimit) realm.gold = debtLimit;
+    }
     if (realm.gold < 0) {
       for (const a of state.armies) {
         if (a.owner !== realm.id) continue;

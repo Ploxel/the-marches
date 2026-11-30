@@ -9,6 +9,7 @@
 // Trades belong to guilds, which the renderer gathers into quarters. All
 // values are our own approximations, rounded and grouped for the game.
 import type { County, GameState, HoldingKind } from "./types";
+import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
 
 /** How a trade shows on the map. */
 export type TradeKind = "shop" | "tavern" | "smithy" | "tannery" | "mill" | "chapel" | "guard" | "brewery" | "pottery" | "dock" | "hall" | "school";
@@ -219,8 +220,9 @@ const PEAK_DECAY_PER_DAY = 0.0002; // ruins fade over a decade or so
 
 /** Daily: remember each county's recent peak population (ruins are drawn between it and the present). */
 export function townsTick(state: GameState): void {
+  if (!isWeekTick(state.tick)) return; // v0.3 weekly cycle
   for (const c of state.counties) {
     if (c.population >= c.peak) c.peak = c.population;
-    else c.peak = Math.max(c.population, c.peak - c.peak * PEAK_DECAY_PER_DAY);
+    else c.peak = Math.max(c.population, c.peak - c.peak * PEAK_DECAY_PER_DAY * DAYS_PER_WEEK);
   }
 }

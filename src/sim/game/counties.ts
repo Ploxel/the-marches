@@ -4,6 +4,7 @@
 import { BUILDINGS, HOLDINGS } from "./units";
 import { holdingsTick } from "./actions";
 import type { County, GameState, HoldingKind } from "./types";
+import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
 
 const CONTROL_PER_DAY = 0.2;
 const DEVELOPMENT_PER_DAY = 0.006; // ~2 points a year in peace, CK3 pace
@@ -170,6 +171,9 @@ export function countiesTick(state: GameState): void {
     if (a.owner === owner) ownIn.add(a.county);
   }
   holdingsTick(state, enemyIn);
+  // v0.3 weekly cycle: control, development, levies and works settle a week at a time.
+  if (!isWeekTick(state.tick)) return;
+  const W = DAYS_PER_WEEK;
   const o = state.countyOwner;
   for (let i = 0; i < o.length; i++) {
     const ownerId = o[i]!;
@@ -177,15 +181,15 @@ export function countiesTick(state: GameState): void {
     const county = state.counties[i]!;
     const holding = holdingStats(county);
     const besieged = enemyIn.has(i);
-    if (!besieged) county.control = Math.min(100, county.control + CONTROL_PER_DAY * holding.control * (ownIn.has(i) ? 2 : 1));
+    if (!besieged) county.control = Math.min(100, county.control + W * CONTROL_PER_DAY * holding.control * (ownIn.has(i) ? 2 : 1));
     if (!besieged && county.control > 50) {
       const farms = county.buildings.includes("farms") ? 1.3 : 1;
-      county.development = Math.min(100, county.development + DEVELOPMENT_PER_DAY * holding.development * farms);
+      county.development = Math.min(100, county.development + W * DEVELOPMENT_PER_DAY * holding.development * farms);
     }
     const cap = levyCap(state, county);
-    county.levies = Math.min(cap, county.levies + cap / LEVY_REFILL_DAYS);
+    county.levies = Math.min(cap, county.levies + (W * cap) / LEVY_REFILL_DAYS);
     if (county.construction && !besieged) {
-      county.construction.daysLeft--;
+      county.construction.daysLeft -= W;
       if (county.construction.daysLeft <= 0) {
         county.buildings.push(county.construction.id);
         if (ownerId === state.playerId) {
