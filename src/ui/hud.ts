@@ -12,6 +12,8 @@ import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap } from "../sim/game/counties";
 import { partsTip } from "./tooltip";
+import { openWindow } from "./panels";
+import { PORTRAIT_SVG } from "./windows";
 import { MOON_DAYS, moonPhaseName } from "../render/sunlight";
 import { weatherLine, weatherTip } from "./weatherUi";
 import { atSea } from "../sim/game/routes";
@@ -82,6 +84,9 @@ export function initHud(h: HudHandlers): void {
     h.onAssignCommander(Number(sel.dataset.army), Number(sel.value));
   });
   $("restartBtn").addEventListener("click", () => h.onRestart());
+  $("portraitBtn").innerHTML = PORTRAIT_SVG;
+  $("realmBanner").addEventListener("click", () => openWindow("realm"));
+  $("portraitBtn").addEventListener("click", () => openWindow("character"));
   $("diploBtn").addEventListener("click", () => h.onDiplomacy());
   $("attackList").addEventListener("pointerdown", (e) => {
     const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-war]");
@@ -158,8 +163,16 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     ? `Kingdom · Rank #${rank} of ${ranked.length} · ${player.counties} counties${vassalsOf(state, player.id).length ? ` · ${vassalsOf(state, player.id).length} vassals` : ""}`
     : state.phase === "spawn" ? "Unfounded" : "Fallen";
 
-  // Control bar
+  // Control bar and the top bar's resources (v0.3)
   $("controlBar").classList.toggle("hidden", !player.alive);
+  $("tbChips").classList.toggle("hidden", !player.alive);
+  if (player.alive) {
+    const ready = availableLevies(state, player.id);
+    $("levyText").textContent = formatCount(ready);
+    const fielded = armiesOf(state, player.id).reduce((s, a) => s + a.size, 0);
+    $("levyStat").dataset.tip = partsTip("Levies ready", [{ label: "In your counties", value: ready }], ready, "men",
+      `${formatCount(fielded)} men in the field. Levies are peasants called up from your counties; they refill over about four months. Men-at-arms are trained troops you pay for.`, 0);
+  }
   const cap = maxPopulation(player, state);
   $("goldValue").textContent = formatCount(Math.floor(player.gold));
   const net = player.income - player.upkeep;
@@ -258,7 +271,8 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
   const claims = state.claims
     .filter((c) => c.realm === player.id)
     .map((c) => `<span class="atk">⛺ ${countyName(state, c.county)} · ${c.daysLeft}d</span>`);
-  const strip = warChips.join("") + claims.join("");
+  void claims; // v0.3: settlers moved to the outliner
+  const strip = warChips.join("");
   if ($("attackList").innerHTML !== strip) $("attackList").innerHTML = strip;
 
   // Chronicle (newest on top)

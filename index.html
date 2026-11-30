@@ -41,10 +41,7 @@
       }
 
       /* Top-left: realm card + leaderboard */
-      #realmCard { top: 12px; left: 12px; min-width: 230px; padding: 10px 12px; }
-      #realmHead { display: flex; gap: 10px; align-items: center; }
-      #realmName { font-size: 17px; }
-      #realmRank { font-size: 12px; color: var(--muted); }
+      
       #lbToggle {
         margin-top: 8px; width: 100%; background: none; border: none; border-top: 1px solid var(--panel-edge);
         color: var(--muted); font: 600 11px/1 "Segoe UI", sans-serif; letter-spacing: 0.08em; padding: 8px 0 2px; cursor: pointer; text-align: left;
@@ -56,7 +53,7 @@
       .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 
       /* Top-center: hover card */
-      #hoverCard { top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 14px; display: flex; gap: 10px; align-items: center; pointer-events: none; }
+      #hoverCard { top: 70px; left: 50%; transform: translateX(-50%); padding: 8px 14px; display: flex; gap: 10px; align-items: center; pointer-events: none; }
       #hoverName { font-size: 16px; }
       #hoverStats { font-size: 12px; color: var(--muted); display: flex; gap: 12px; }
       #hoverStats b { color: var(--ink); font-weight: 600; }
@@ -104,6 +101,53 @@
       #raiseBtn:disabled { background: #5d453b; color: #a99c84; }
 
       /* Bottom-left: selected army */
+
+
+      /* ---------- HUD layout (v0.3: Victoria 3 layout, CK3 look) ---------- */
+      #topBar { top: 12px; left: 12px; right: 470px; padding: 6px 12px 6px 8px; display: flex; align-items: center; gap: 14px; min-height: 48px; box-sizing: border-box; }
+      #realmCard { flex: none; padding-right: 14px; border-right: 1px solid var(--panel-edge); }
+      #realmHead { display: flex; gap: 8px; align-items: center; }
+      #realmBanner { border: none; cursor: pointer; padding: 0; }
+      #portraitBtn { width: 36px; height: 36px; padding: 0; border-radius: 50%; overflow: hidden; border: 1px solid rgba(226,176,74,0.6); background: #2a231a; cursor: pointer; flex: none; }
+      #portraitBtn svg { width: 100%; height: 100%; display: block; }
+      #realmName { font-size: 16px; white-space: nowrap; }
+      #realmRank { font-size: 11px; color: var(--muted); white-space: nowrap; }
+      #tbChips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-width: 0; }
+      .chip { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 9px 5px 7px; border-radius: 4px; background: rgba(255,255,255,0.04); border: 1px solid rgba(214,178,110,0.16); font-size: 13px; white-space: nowrap; }
+      .chip svg { width: 16px; height: 16px; fill: none; stroke: var(--gold); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+      .chip b { font-weight: 600; }
+      .chip .rate { font-size: 11px; }
+      .chip.soon { opacity: 0.45; }
+      .chip.soon svg { stroke: var(--muted); }
+      .chipBar { position: absolute; left: 6px; right: 6px; bottom: 1px; height: 2px; background: rgba(255,255,255,0.08); border-radius: 1px; overflow: hidden; }
+      .chipBar .barFill { background: var(--green); }
+      #leftRail { top: 72px; left: 12px; padding: 5px; display: flex; flex-direction: column; gap: 3px; max-height: calc(100vh - 150px); overflow-y: auto; }
+      .railBtn { width: 36px; height: 36px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 4px; border: 1px solid transparent; background: none; color: var(--ink); cursor: pointer; padding: 0; }
+      .railBtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+      .railBtn:hover { background: rgba(226,176,74,0.12); border-color: rgba(226,176,74,0.35); }
+      .railBtn.on { background: rgba(226,176,74,0.22); border-color: var(--gold); color: var(--gold); }
+      .railBtn.soon { color: #7c7262; }
+      #outliner { top: 64px; right: 12px; width: 250px; max-height: calc(100vh - 290px); overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+      .olSec { display: flex; flex-direction: column; gap: 2px; }
+      .olHead { display: flex; justify-content: space-between; background: none; border: none; border-bottom: 1px solid var(--panel-edge); color: var(--muted); font: 600 11px/1 "Segoe UI", sans-serif; letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 2px; cursor: pointer; text-align: left; }
+      .olItem { display: flex; gap: 6px; align-items: baseline; background: none; border: 1px solid transparent; border-radius: 3px; color: var(--ink); font: 12px "Segoe UI", sans-serif; padding: 4px 6px; cursor: pointer; text-align: left; }
+      .olItem span { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
+      .olItem:hover { background: rgba(255,255,255,0.05); border-color: rgba(214,178,110,0.25); }
+      .olItem.on { border-color: var(--gold); }
+      .olEmpty { color: #6f6656; padding: 2px 6px 4px; }
+      .soonBox { border: 1px dashed rgba(214,178,110,0.35); border-radius: 4px; padding: 8px 10px; color: var(--muted); line-height: 1.45; }
+      .soonTag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #1b150e; background: rgba(226,176,74,0.7); border-radius: 2px; padding: 1px 5px; margin-right: 6px; }
+      .portraitBig { width: 96px; height: 96px; border: 1px solid rgba(226,176,74,0.6); border-radius: 4px; overflow: hidden; align-self: center; }
+      .portraitBig svg { width: 100%; height: 100%; display: block; }
+      .row2 { display: flex; gap: 6px; }
+      .row2 .spBtn { flex: 1; }
+      .listBtn { text-align: left; }
+      .ledger { border-collapse: collapse; width: 100%; }
+      .ledger th { text-align: left; color: var(--muted); font-size: 11px; padding: 3px 4px; }
+      .ledger td { padding: 3px 4px; border-top: 1px solid rgba(214,178,110,0.12); white-space: nowrap; }
+      .ledger tr.me td { color: var(--gold); }
+      @media (max-width: 1300px) { #feed { bottom: 76px !important; } }
+      @media (max-width: 1100px) { #topBar { right: 12px; top: 58px; } #leftRail { top: 118px; } #sidePanel { top: 118px !important; } #outliner { top: 118px; } }
 
       /* ---------- Menus (v0.3) ---------- */
       body.inMenu #realmCard, body.inMenu #clockPanel, body.inMenu #controlBar, body.inMenu #feed, body.inMenu #mapModes,
@@ -179,7 +223,7 @@
       .modeBtn.on { color: #1b150e; background: var(--gold); border-color: var(--gold); }
       #modeLegend { display: flex; align-items: center; gap: 6px; color: var(--muted); }
       #modeRamp { height: 8px; flex: 1; border-radius: 2px; background: linear-gradient(90deg, rgb(247,236,196), rgb(240,190,110), rgb(214,120,60), rgb(160,50,40), rgb(80,16,28)); }
-      #armyPanel { left: 12px; bottom: 100px; width: 210px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+      #armyPanel { left: 62px; bottom: 64px; width: 210px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
       #armyHead { display: flex; gap: 10px; align-items: center; }
       #armyName { font-size: 15px; }
       #armyState { color: var(--muted); font-size: 11px; }
@@ -194,7 +238,7 @@
       #maaBtn { background: #6b5a3e; color: #fff3e6; }
 
       /* Right: side panel (county / raise / men-at-arms) */
-      #sidePanel { right: 12px; top: 64px; width: 300px; max-height: calc(100vh - 290px); overflow-y: auto; overflow-x: hidden; box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
+      #sidePanel { left: 62px; top: 72px; width: 320px; z-index: 12; max-height: calc(100vh - 160px); overflow-y: auto; overflow-x: hidden; box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
       .spHead { display: flex; gap: 10px; align-items: center; }
       .spTitle { font-size: 17px; }
       .spSub { color: var(--muted); font-size: 11px; }
@@ -249,7 +293,7 @@
       .atk.incoming { color: var(--red); }
 
       /* Bottom-right: event feed */
-      #feed { right: 12px; bottom: 100px; width: 270px; padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+      #feed { right: 12px; bottom: 12px; width: 270px; padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
       #feedHead { display: flex; justify-content: space-between; align-items: center; }
       #feedHead button { background: none; border: none; color: var(--muted); font: 600 11px/1 "Segoe UI", sans-serif; letter-spacing: 0.08em; padding: 3px 0; cursor: pointer; }
       #feedScope { letter-spacing: 0 !important; font-weight: 400 !important; text-decoration: underline dotted; }
@@ -278,15 +322,30 @@
     <div id="app"></div>
     <div id="loading" class="serif">Loading the world of Avantrere…</div>
 
-    <div id="realmCard" class="panel">
-      <div id="realmHead">
-        <div id="realmBanner" class="banner"></div>
-        <div>
-          <div id="realmName" class="serif">Your Realm</div>
-          <div id="realmRank">Unfounded</div>
+    <div id="topBar" class="panel">
+      <div id="realmCard">
+        <div id="realmHead">
+          <button id="realmBanner" class="banner" type="button" title="Realm (F1)"></button>
+          <button id="portraitBtn" type="button" title="Your ruler"></button>
+          <div>
+            <div id="realmName" class="serif">Your Realm</div>
+            <div id="realmRank">Unfounded</div>
+          </div>
         </div>
       </div>
+      <div id="tbChips">
+        <div class="chip" id="goldStat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v10M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/></svg><b id="goldValue">0</b><span id="goldRate" class="rate"></span></div>
+        <div class="chip" id="popStat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M14 14.5c3.5-.5 6.5 1.5 7 5.5"/></svg><b id="popText">0</b><span id="popRate" class="rate"></span><div class="chipBar"><div id="popFill" class="barFill"></div></div></div>
+        <div class="chip" id="levyStat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L17 7M17 7l1-4 3 3-4 1M5 19l-2 2M8 16l-2-2M12 4l2 2M4 12l2 2"/></svg><b id="levyText">0</b></div>
+        <div class="chip soon" data-tip="&lt;div class=&quot;tipTitle&quot;&gt;Prestige&lt;/div&gt;Renown won in war and at court; spent on titles, claims and men-at-arms.&lt;div class=&quot;tipNote&quot;&gt;In development.&lt;/div&gt;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.6 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg><b>—</b></div>
+        <div class="chip soon" data-tip="&lt;div class=&quot;tipTitle&quot;&gt;Piety&lt;/div&gt;Standing with the faith; spent on holy wars and the clergy.&lt;div class=&quot;tipNote&quot;&gt;In development.&lt;/div&gt;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c3 4 5 6 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-5 0 2 1 3 2 3 0-3 0-5 1-8z"/></svg><b>—</b></div>
+        <div class="chip soon" data-tip="&lt;div class=&quot;tipTitle&quot;&gt;Authority&lt;/div&gt;The crown&amp;#39;s hold over vassals and laws.&lt;div class=&quot;tipNote&quot;&gt;In development.&lt;/div&gt;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l1-10-5 4-4-7-4 7-5-4 1 10zM4 20h16"/></svg><b>—</b></div>
+        <div class="chip soon" data-tip="&lt;div class=&quot;tipTitle&quot;&gt;Mana&lt;/div&gt;The world&amp;#39;s magic, to be designed.&lt;div class=&quot;tipNote&quot;&gt;Future.&lt;/div&gt;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l6 9-6 9-6-9z M12 8l3 4-3 4-3-4z"/></svg><b>—</b></div>
+      </div>
     </div>
+
+    <nav id="leftRail" class="panel" aria-label="Windows"></nav>
+    <aside id="outliner" class="panel hidden" aria-label="Outliner"></aside>
 
     <div id="hoverCard" class="panel hidden">
       <div id="hoverBanner" class="banner"></div>
@@ -311,14 +370,6 @@
     <div id="attackList" class="panel"></div>
 
     <div id="controlBar" class="panel">
-      <div class="stat" id="goldStat">
-        <span class="statLabel">GOLD</span>
-        <span><span id="goldValue" class="statValue">0</span><span id="goldRate" class="rate"></span></span>
-      </div>
-      <div class="stat" id="popStat">
-        <span class="statLabel">POPULATION <span id="popRate" class="rate"></span></span>
-        <div class="bar"><div id="popFill" class="barFill"></div><div id="popText" class="barText"></div></div>
-      </div>
       <button id="raiseBtn" class="actionBtn" type="button">Raise army<small id="raiseInfo">0/1</small></button>
       <button id="maaBtn" class="actionBtn" type="button">Men-at-arms<small id="maaInfo">0/2</small></button>
       <button id="diploBtn" class="actionBtn" type="button">Diplomacy<small id="diploInfo">at peace</small></button>

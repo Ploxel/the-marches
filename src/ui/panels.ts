@@ -16,6 +16,7 @@ const GUILD_LABEL: Record<string, string> = {
 };
 import { atWar as realmAtWar, countyTax, countyTaxParts, domainLimit } from "../sim/game/economy";
 import { partsTip, tipAttr } from "./tooltip";
+import { renderWindow } from "./windows";
 import { weatherLine, weatherTip } from "./weatherUi";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
@@ -53,6 +54,7 @@ type Mode =
   | { kind: "realm"; realm: number }
   | { kind: "war"; war: number }
   | { kind: "diplomacy" }
+  | { kind: "window"; id: string }
   | null;
 
 const TERRAIN_TEXT = ["Deep sea", "Coastal waters", "Desert", "Plains", "Grassland", "Forest", "Hills", "Mountains"];
@@ -104,6 +106,20 @@ export function openDiplomacy(): void {
   mode = mode?.kind === "diplomacy" ? null : { kind: "diplomacy" };
   built = "";
 }
+/** v0.3: a window of the left rail (windows.ts); clicking its button again closes it. */
+export function openWindow(id: string): void {
+  if (id === "diplomacy") return openDiplomacy();
+  mode = mode?.kind === "window" && mode.id === id ? null : { kind: "window", id };
+}
+/** Which rail window is open ("diplomacy" included), if any. */
+export function activeWindow(): string | null {
+  return mode?.kind === "window" ? mode.id : mode?.kind === "diplomacy" ? "diplomacy" : null;
+}
+let selectArmyHook: (id: number) => void = () => undefined;
+export function onSelectArmy(f: (id: number) => void): void {
+  selectArmyHook = f;
+}
+
 export function closePanel(): void {
   mode = null;
   built = "";
@@ -135,6 +151,17 @@ function onAction(act: string, arg: string): void {
       return;
     case "realm":
       openRealm(Number(arg));
+      return;
+    case "winRaise": {
+      const cap = stateRef.realms[stateRef.playerId]!.capital;
+      if (cap >= 0) openRaise(cap);
+      return;
+    }
+    case "winMaa":
+      openMenAtArms();
+      return;
+    case "selectArmy":
+      selectArmyHook(Number(arg));
       return;
     case "war":
       openWar(Number(arg));
@@ -646,6 +673,7 @@ export function renderPanels(state: GameState): void {
     : mode.kind === "realm" ? renderRealm(state, mode.realm)
     : mode.kind === "war" ? renderWar(state, mode.war)
     : mode.kind === "diplomacy" ? renderDiplomacy(state)
+    : mode.kind === "window" ? renderWindow(state, mode.id)
     : renderMaa(state);
   if (html !== built) {
     el.innerHTML = html;

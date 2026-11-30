@@ -32,6 +32,9 @@ import { initMapModes } from "./ui/mapModes";
 import { closeTopModal, gameMenuOpen, initMenus, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
 import { loadGame, saveBlocker, type SaveFile } from "./sim/game/save";
 import { initTooltips } from "./ui/tooltip";
+import { initRail, renderRail } from "./ui/rail";
+import { initOutliner, renderOutliner } from "./ui/outliner";
+import { onSelectArmy } from "./ui/panels";
 import { initHud, renderBattleReport, renderClock, renderMoon, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
 const WORLD_URL = `${import.meta.env.BASE_URL}world/avantrere`; // relative builds (tablet/artifact) too
@@ -224,6 +227,16 @@ async function bootstrap(): Promise<void> {
   window.addEventListener("resize", () => session.camera.onResize());
 
   initTooltips();
+  initRail();
+  const selectArmy = (id: number) => {
+    const a = session.state.armies.find((x) => x.id === id);
+    if (!a) return;
+    session.armies.selected = id;
+    const p = session.armies.position(a);
+    session.camera.centerOn(p.x, p.y);
+  };
+  onSelectArmy(selectArmy);
+  initOutliner({ selectArmy, openWar: (id) => openWar(id), openCounty: (id) => openCounty(id) });
   const modes = initMapModes((m) => session?.overlay.setMode(m));
   let lastSpeed = 2;
   window.addEventListener("keydown", (e) => {
@@ -605,6 +618,8 @@ async function bootstrap(): Promise<void> {
       renderHud(state, session.armies.selected);
       renderBattleReport(state);
       renderPanels(state);
+      renderRail();
+      renderOutliner(state, session.armies.selected);
     }
     canvas.style.cursor = state.phase === "spawn" ? "crosshair" : "default";
   });

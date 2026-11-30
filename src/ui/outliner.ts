@@ -1,0 +1,77 @@
+// Outliner (v0.3, after Victoria 3's and CK3's): the right-hand list of what
+// needs watching — your armies, wars, works under way, settlers, roads being
+// laid. Sections fold; clicking an entry selects or opens it.
+import type { GameState } from "../sim/game/types";
+import { armiesOf } from "../sim/game/armies";
+import { countyName } from "../sim/game/counties";
+import { cbLabel, sideOf, warscore, warsOf } from "../sim/game/diplomacy";
+import { BUILDINGS } from "../sim/game/units";
+import { ROAD_NAMES } from "../sim/game/roads";
+import { formatCount } from "../render/labels";
+
+export interface OutlinerHooks {
+  selectArmy(id: number): void;
+  openWar(id: number): void;
+  openCounty(id: number): void;
+}
+
+const folded = new Set<string>();
+let hooks: OutlinerHooks;
+let last = "";
+
+export function initOutliner(h: OutlinerHooks): void {
+  hooks = h;
+  const el = document.getElementById("outliner")!;
+  el.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const sec = t.closest<HTMLElement>("[data-fold]");
+    if (sec) {
+      const k = sec.dataset.fold!;
+      if (folded.has(k)) folded.delete(k);
+      else folded.add(k);
+      last = "";
+      return;
+    }
+    const item = t.closest<HTMLElement>("[data-go]");
+    if (!item) return;
+    const [kind, id] = item.dataset.go!.split(":");
+    if (kind === "army") hooks.selectArmy(Number(id));
+    else if (kind === "war") hooks.openWar(Number(id));
+    else hooks.openCounty(Number(id));
+  });
+}
+
+export function renderOutliner(state: GameState, selected: number): void {
+  const p = state.realms[state.playerId]!;
+  const el = document.getElementById("outliner")!;
+  if (state.phase !== "play" || !p.alive) {
+    el.classList.add("hidden");
+    return;
+  }
+  el.classList.remove("hidden");
+  const sections: [string, string, string[]][] = [];
+  sections.push(["armies", "Armies", armiesOf(state, p.id).map((a) =>
+    `<button type="button" class="olItem${a.id === selected ? " on" : ""}" data-go="army:${a.id}"><b>${formatCount(a.size)}</b> ${countyName(state, a.county)}<span>${a.battle ? "in battle" : a.state}${a.path.length ? " →" : ""}</span></button>`)]);
+  sections.push(["wars", "Wars", warsOf(state, p.id).map((w) => {
+    const s = Math.round(warscore(state, w) * (sideOf(w, p.id) === 0 ? 1 : -1));
+    return `<button type="button" class="olItem" data-go="war:${w.id}">${cbLabel(state, w.cb)}<span style="color:${s >= 0 ? "var(--green)" : "var(--red)"}">${s >= 0 ? "+" : ""}${s}</span></button>`;
+  })]);
+  const works: string[] = [];
+  for (const c of state.counties) {
+    if (state.countyOwner[c.id] !== p.id) continue;
+    if (c.construction) works.push(`<button type="button" class="olItem" data-go="county:${c.id}">${BUILDINGS[c.construction.id].label} · ${countyName(state, c.id)}<span>${c.construction.daysLeft}d</span></button>`);
+    for (const h of c.holdings) if (h.daysLeft > 0) works.push(`<button type="button" class="olItem" data-go="county:${c.id}">${h.name}<span>${h.daysLeft}d</span></button>`);
+  }
+  for (const r of Object.values(state.roads)) {
+    if (r.owner === p.id && r.building) works.push(`<button type="button" class="olItem" data-go="county:${r.a}">${ROAD_NAMES[r.building.level]}<span>${r.building.daysLeft}d</span></button>`);
+  }
+  for (const c of state.claims) if (c.realm === p.id) works.push(`<button type="button" class="olItem" data-go="county:${c.county}">Settlers → ${countyName(state, c.county)}<span>${c.daysLeft}d</span></button>`);
+  sections.push(["works", "Works and settlers", works]);
+  const html = sections
+    .map(([k, title, items]) => `<div class="olSec"><button type="button" class="olHead" data-fold="${k}">${folded.has(k) ? "▸" : "▾"} ${title}<span>${items.length}</span></button>${folded.has(k) ? "" : items.join("") || `<div class="olEmpty">None</div>`}</div>`)
+    .join("");
+  if (html !== last) {
+    el.innerHTML = html;
+    last = html;
+  }
+}
