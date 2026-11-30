@@ -3,7 +3,7 @@ type: todo
 created: 2026-11-30
 source: user design intent (web prototype review)
 area: gameplay/fief
-suggested_phase: web P2 (next slice)
+suggested_phase: web v0.2
 ---
 
 # Manual urban sprawl, smaller buildings

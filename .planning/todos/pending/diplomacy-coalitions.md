@@ -3,7 +3,7 @@ type: todo
 created: 2026-11-30
 source: user design intent (web prototype review)
 area: gameplay/diplomacy
-suggested_phase: web P3
+suggested_phase: web v0.7
 ---
 
 # Diplomacy + coalitions + peace

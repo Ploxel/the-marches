@@ -3,7 +3,7 @@ type: todo
 created: 2026-11-30
 source: user design intent (web prototype review)
 area: gameplay/territory
-suggested_phase: web P2-P3
+suggested_phase: web v0.6
 ---
 
 # Player-defined counties built from small cells

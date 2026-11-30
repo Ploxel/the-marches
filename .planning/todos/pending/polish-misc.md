@@ -3,7 +3,7 @@ type: todo
 created: 2026-11-30
 source: user design intent (web prototype review)
 area: polish
-suggested_phase: web P3+
+suggested_phase: web v0.3-v1.0 (see VERSIONS-WEB.md)
 ---
 
 # Misc polish

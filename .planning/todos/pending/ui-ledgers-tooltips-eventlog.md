@@ -3,7 +3,7 @@ type: todo
 created: 2026-11-30
 source: user design intent (web prototype review)
 area: client/ui
-suggested_phase: web P2-P3
+suggested_phase: web v0.3
 ---
 
 # UI: ledgers restructure, tooltips, event log

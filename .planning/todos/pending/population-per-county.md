@@ -3,7 +3,7 @@ type: todo
 created: 2026-11-30
 source: user design intent (web prototype review)
 area: sim/population
-suggested_phase: web P2 (first)
+suggested_phase: web v0.2
 ---
 
 # Population per county (foundation)

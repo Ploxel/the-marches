@@ -3,7 +3,7 @@ type: todo
 created: 2026-11-30
 source: user design intent (web prototype review)
 area: sim/time
-suggested_phase: web now; server P3+
+suggested_phase: web v0.3
 ---
 
 # Clock: hours next to the day counter + per-system tick rates
