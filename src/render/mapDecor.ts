@@ -1,7 +1,7 @@
 // Map decoration (Phase 01.36): everything that makes the world read as a
 // drawn map rather than a texture.
 // - Coastline: land/water boundary as smoothed vector lines (ink + surf glow).
-// - Rivers: Azgaar river courses as smoothed polylines, wider downstream.
+// - Rivers: drawn as map tiles by rivers.ts (v0.2), not here.
 // - Relief: hand-drawn mountain peaks and tree clumps, shown when zoomed in.
 // - Names: Azgaar island and lake names, plus sea names placed in open water.
 // Geography is fixed per world, so geometry is built once; only line widths
@@ -13,40 +13,16 @@ import type { World, WorldTiles } from "../sim/world/world";
 import { extractEdges } from "./borders";
 
 const COAST_INK = 0x2b3f52;
-const RIVER = 0x5b84a6;
-const RIVER_INK = 0x3d5f7c;
 const MOUNTAIN_INK = 0x3b3127;
 const MOUNTAIN_LIGHT = 0xd9cfbf;
 const MOUNTAIN_SHADE = 0x8c7f6e;
 const RELIEF_FROM = 1.3; // px per tile
 const TREE_PX = 0.075; // tiles per tree-sprite pixel
 
-function smooth(points: number[], passes: number): number[] {
-  let pts = points;
-  for (let p = 0; p < passes; p++) {
-    const n = pts.length / 2;
-    if (n < 3) return pts;
-    const out = [pts[0]!, pts[1]!];
-    for (let i = 0; i < n - 1; i++) {
-      const x0 = pts[i * 2]!, y0 = pts[i * 2 + 1]!, x1 = pts[i * 2 + 2]!, y1 = pts[i * 2 + 3]!;
-      out.push(0.75 * x0 + 0.25 * x1, 0.75 * y0 + 0.25 * y1, 0.25 * x0 + 0.75 * x1, 0.25 * y0 + 0.75 * y1);
-    }
-    out.push(pts[pts.length - 2]!, pts[pts.length - 1]!);
-    pts = out;
-  }
-  return pts;
-}
-
 function hash(i: number): number {
   let h = (i * 374761393 + 668265263) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-export interface RiverLine {
-  pts: Float32Array;
-  width: number; // in tiles
-  discharge: number;
 }
 
 const waterName = new TextStyle({
@@ -74,27 +50,21 @@ interface MapName {
 }
 
 export class MapDecor {
-  /** Under the territory fill: relief icons and rivers. */
+  /** Under the territory fill: relief icons and trees. */
   readonly under = new Container();
   /** Over the territory fill: coastline and geographic names. */
   readonly over = new Container();
   private relief = new Graphics();
   private trees = new Container();
-  private rivers = new Graphics();
   private coast = new Graphics();
   private names = new Container();
   private coastLines: Float32Array[] = [];
-  private riverLines: RiverLine[] = [];
-  /** The smoothed river courses as drawn (towns keep their houses out of them). */
-  get riverCourses(): readonly RiverLine[] {
-    return this.riverLines;
-  }
   private mapNames: MapName[] = [];
   private zoomKey = NaN;
 
   constructor(private world: World, tiles: WorldTiles) {
     for (const c of [this.under, this.over]) c.eventMode = "none";
-    this.under.addChild(this.relief, this.trees, this.rivers);
+    this.under.addChild(this.relief, this.trees);
     this.over.addChild(this.coast, this.names);
 
     // Coastline: boundary between land (1) and water (0) tiles.
@@ -103,15 +73,6 @@ export class MapDecor {
     const mask = new Int32Array(W * H);
     for (let i = 0; i < W * H; i++) mask[i] = world.water[tiles.cell[i]!] ? 0 : 1;
     for (const e of extractEdges(mask, W, H)) this.coastLines.push(...e.lines);
-
-    // Rivers through their cells' centres, smoothed twice.
-    for (const r of world.rivers) {
-      if (r.cells.length < 3) continue;
-      const pts: number[] = [];
-      for (const c of r.cells) pts.push(world.cx[c]!, world.cy[c]!);
-      const width = Math.min(2.2, Math.max(0.35, 0.2 + Math.log10(Math.max(1, r.discharge)) * 0.38));
-      this.riverLines.push({ pts: Float32Array.from(smooth(pts, 2)), width, discharge: r.discharge });
-    }
 
     this.drawRelief();
     this.placeNames(tiles);
@@ -264,20 +225,6 @@ export class MapDecor {
       for (let k = 2; k < line.length; k += 2) this.coast.lineTo(line[k]!, line[k + 1]!);
     }
     this.coast.stroke({ width: 1.1 * inv, color: COAST_INK, alpha: 0.7, join: "round" });
-
-    // Rivers: small ones appear as you zoom in; widths never thinner than ~1px.
-    this.rivers.clear();
-    const minDischarge = pxPerTile < 0.8 ? 400 : pxPerTile < 1.6 ? 120 : pxPerTile < 3 ? 30 : 0;
-    for (const r of this.riverLines) {
-      if (r.discharge < minDischarge) continue;
-      const pts = r.pts;
-      this.rivers.moveTo(pts[0]!, pts[1]!);
-      for (let k = 2; k < pts.length; k += 2) this.rivers.lineTo(pts[k]!, pts[k + 1]!);
-      this.rivers.stroke({ width: Math.max(r.width, 1.1 * inv) + 0.5 * inv, color: RIVER_INK, alpha: 0.55, join: "round", cap: "round" });
-      this.rivers.moveTo(pts[0]!, pts[1]!);
-      for (let k = 2; k < pts.length; k += 2) this.rivers.lineTo(pts[k]!, pts[k + 1]!);
-      this.rivers.stroke({ width: Math.max(r.width, 1.1 * inv), color: RIVER, alpha: 0.95, join: "round", cap: "round" });
-    }
 
     this.relief.visible = pxPerTile >= RELIEF_FROM;
     this.trees.visible = this.relief.visible;

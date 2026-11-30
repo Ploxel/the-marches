@@ -22,6 +22,8 @@ import { Camera } from "./render/camera";
 import { ArmyLayer } from "./render/armyLayer";
 import { BorderLayer, extractEdges } from "./render/borders";
 import { MapDecor } from "./render/mapDecor";
+import { RiverLayer } from "./render/rivers";
+import { SubGrid } from "./sim/world/subcells";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
 import { initHud, renderBattleReport, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
@@ -40,6 +42,7 @@ interface Session {
   borders: BorderLayer;
   decor: MapDecor;
   territory: Sprite;
+  rivers: RiverLayer;
 }
 
 async function bootstrap(): Promise<void> {
@@ -52,6 +55,8 @@ async function bootstrap(): Promise<void> {
   await app.init({ background: 0x2c3e4d, resizeTo: window, antialias: true });
   document.querySelector("#app")!.appendChild(app.canvas);
   const terrainTex = Texture.from(bakeTerrain(world, tiles));
+  // v0.2: one subcell grid per world (rivers as tiles, water strips, town ground).
+  const subgrid = new SubGrid(world, tiles);
   terrainTex.source.scaleMode = "nearest"; // crisp pixel terrain when zoomed in
   loading?.remove();
 
@@ -72,16 +77,17 @@ async function bootstrap(): Promise<void> {
     const territory = new Sprite(overlayTex);
     const labels = new RealmLabels(state);
     const decor = new MapDecor(w, t);
-    const markers = new Markers(state, t, decor.riverCourses);
+    const markers = new Markers(state, t, subgrid);
+    const rivers = new RiverLayer(w, t, subgrid);
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
-    container.addChild(terrain, decor.under, territory, borders.container, decor.over, markers.settlements, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
+    container.addChild(terrain, rivers.container, decor.under, territory, borders.container, decor.over, markers.settlements, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers };
   }
 
   session = newSession(Math.floor(Math.random() * 1e6), world, tiles);
@@ -436,6 +442,7 @@ async function bootstrap(): Promise<void> {
     const tl = camera.screenToTile(0, 0);
     const br = camera.screenToTile(window.innerWidth, window.innerHeight);
     const view = { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };
+    session.rivers.update(camera.scale, view);
     if (zoomed) markers.redrawSettlements(camera.scale, view);
     if (frame % 15 === 0) {
       labels.relayout();

@@ -2,6 +2,8 @@
 import { describe, expect, test } from "vitest";
 import { TRADES, TIER_POP, roadsForTier, roofsOf, townPopulations, townProfile, townSite, tradeCount, settlementTier, type TownSite } from "../../src/sim/game/towns";
 import { QUARTER_GUILDS, circumference, planTown, pointInConvex, polyArea } from "../../src/render/townPlan";
+import { ROAD_CELL, lineCells, rasterizeTown, toRuns } from "../../src/render/townGrid";
+import { SUB } from "../../src/sim/world/subcells";
 import { step } from "../../src/sim/game/step";
 import { started } from "./helpers";
 
@@ -158,5 +160,41 @@ describe("town plans (top-down wards)", () => {
     const plan = planTown(input(4, { rural: true, seat: undefined }));
     expect(plan.patches.filter((p) => p.ward !== "farm").length).toBeLessThan(20);
     expect(plan.patches.some((p) => p.ward === "craft")).toBe(false);
+  });
+});
+
+describe("towns on the subcell grid", () => {
+  const plan = () => planTown({ seed: 21, x: 100, y: 100, roads: [0, 1, 2, 3].map((k) => ({ a: k * 1.6, len: 40 })), isLand: (x: number) => x < 102, scale: 0.5, seat: "castle" });
+  const water = (sx: number) => sx >= 102 * SUB;
+
+  test("every building gets its own dry subcells; roads keep theirs", () => {
+    const p = plan();
+    const r = rasterizeTown(p, (sx) => water(sx));
+    const seen = new Set<string>();
+    let withCells = 0;
+    r.building.forEach((cells, bi) => {
+      if (cells.length) withCells++;
+      for (let q = 0; q < cells.length; q += 2) {
+        const key = `${cells[q]},${cells[q + 1]}`;
+        expect(seen.has(key)).toBe(false);
+        seen.add(key);
+        expect(water(cells[q]!)).toBe(false);
+        expect(r.cells[(cells[q + 1]! - r.y0) * r.w + (cells[q]! - r.x0)]).toBe(bi);
+      }
+    });
+    expect(withCells / p.buildings.length).toBeGreaterThan(0.95);
+    expect([...r.cells].filter((v) => v === ROAD_CELL).length).toBeGreaterThan(50);
+    // A typical house is a few subcells, not a speck.
+    const sizes = r.building.map((c) => c.length / 2).filter((n) => n > 0).sort((a, b) => a - b);
+    expect(sizes[sizes.length >> 1]).toBeGreaterThanOrEqual(4);
+  });
+
+  test("runs cover exactly the cells", () => {
+    const cells = [5, 1, 6, 1, 7, 1, 9, 1, 5, 2, 5, 2];
+    const runs = toRuns(cells);
+    const triples = [];
+    for (let k = 0; k < runs.length; k += 3) triples.push(runs.slice(k, k + 3).join(":"));
+    expect(triples.sort()).toEqual(["1:5:8", "1:9:10", "2:5:6"]);
+    expect(lineCells(0, 0, 1, 1, 1).length).toBeGreaterThan(SUB * 2);
   });
 });

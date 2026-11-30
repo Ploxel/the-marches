@@ -17,11 +17,12 @@
 // Only towns on screen are built at mid and near zoom.
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
 import { circumference, longestEdge, pointInConvex, planTown, splitConvex, type Building, type TownPlan } from "./townPlan";
+import { EMPTY_CELL, ROAD_CELL, lineCells, polyCells, rasterizeTown, toRuns, type TownRaster } from "./townGrid";
 import { PEOPLE_PER_ROOF, WALLED_TIER, roofsOf, townPopulations, townProfile, townSite, settlementTier, type Guild, type TownSite, type TradeKind } from "../sim/game/towns";
 import type { GameState, Holding } from "../sim/game/types";
 import type { WorldTiles } from "../sim/world/world";
 import { formatCount } from "./labels";
-import type { RiverLine } from "./mapDecor";
+import { SUB, type SubGrid } from "../sim/world/subcells";
 
 export { settlementTier, tierName } from "../sim/game/towns";
 
@@ -31,15 +32,14 @@ const STREETS = 0xcdbb92;
 const PAVING = 0xdccda6;
 const URBAN = 0x8e5e44;
 const FIELDS = [0xb8b16a, 0x9fa85e, 0xc9b878, 0x8f9a55, 0xa89a5a];
-const LOD1 = 1.4;
+/** Below this zoom towns are outlines only: their buildings would be far below a pixel. */
+const LOD1 = 4;
 /** v0.2: one knob for every town footprint (wards, lots, streets). */
 export const TOWN_SCALE = 0.5;
 const LOD2 = 4 / TOWN_SCALE;
 const S = TOWN_SCALE;
 /** Town plans generated per redraw at most; the rest show as outlines until their turn. */
-const PLANS_PER_REDRAW = 6;
-/** Bucket size (tiles) of the river-segment grid. */
-const RIVER_BUCKET = 6;
+const PLANS_PER_REDRAW = 3;
 /** Synthetic ids for rural hamlets (no holding: they gather at the county seat). */
 const RURAL_ID = 1_000_000;
 
@@ -53,6 +53,10 @@ const lotHash = (b: { x: number; y: number }) => {
 interface Layout {
   plan: TownPlan;
   site: TownSite;
+  /** The plan laid onto the subcell grid. */
+  raster: TownRaster;
+  /** Cached cell runs (the plan never changes, so neither do these). */
+  runs: Map<string, number[]>;
 }
 
 /** One drawable settlement: a founded holding, or a rural county's seat hamlet. */
@@ -143,48 +147,16 @@ export class Markers {
   /** New town plans allowed this redraw (generation is spread over frames to avoid a hitch). */
   private planBudget = 0;
   private plansPending = false;
-  /** River segments bucketed on a coarse grid: x0,y0,x1,y1,halfWidth per segment. */
-  private riverGrid = new Map<number, number[]>();
 
-  constructor(private state: GameState, private tiles: WorldTiles, rivers: readonly RiverLine[] = []) {
-    for (const r of rivers) {
-      for (let i = 0; i + 3 < r.pts.length; i += 2) {
-        const seg = [r.pts[i]!, r.pts[i + 1]!, r.pts[i + 2]!, r.pts[i + 3]!, r.width / 2];
-        const bx0 = Math.floor(Math.min(seg[0]!, seg[2]!) / RIVER_BUCKET) - 1;
-        const bx1 = Math.floor(Math.max(seg[0]!, seg[2]!) / RIVER_BUCKET) + 1;
-        const by0 = Math.floor(Math.min(seg[1]!, seg[3]!) / RIVER_BUCKET) - 1;
-        const by1 = Math.floor(Math.max(seg[1]!, seg[3]!) / RIVER_BUCKET) + 1;
-        for (let bx = bx0; bx <= bx1; bx++) for (let by = by0; by <= by1; by++) {
-          const k = bx * 65536 + by;
-          const list = this.riverGrid.get(k);
-          if (list) list.push(...seg);
-          else this.riverGrid.set(k, [...seg]);
-        }
-      }
-    }
+  constructor(private state: GameState, private tiles: WorldTiles, private grid: SubGrid) {
     this.settlements.eventMode = "none";
     this.feedback.eventMode = "none";
     this.settlements.addChild(this.ground, this.roofs, this.top, this.smoke, this.names, this.ghostG);
   }
 
-  /** Distance from a point to the nearest drawn river bank (negative inside the river). */
-  private riverClearance(x: number, y: number): number {
-    const list = this.riverGrid.get(Math.floor(x / RIVER_BUCKET) * 65536 + Math.floor(y / RIVER_BUCKET));
-    if (!list) return Infinity;
-    let best = Infinity;
-    for (let i = 0; i < list.length; i += 5) {
-      const ax = list[i]!, ay = list[i + 1]!, bx = list[i + 2]!, by = list[i + 3]!;
-      const dx = bx - ax, dy = by - ay;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-      const d = Math.hypot(x - ax - t * dx, y - ay - t * dy) - list[i + 4]!;
-      if (d < best) best = d;
-    }
-    return best;
-  }
-
-  /** Dry ground for a house: not sea or lake, and clear of the drawn rivers. */
+  /** Dry ground for a building or field: not sea, lake or a river's water strip (subcell exact). */
   private isDry(x: number, y: number): boolean {
-    return this.isLand(x, y) && this.riverClearance(x, y) > 0.06;
+    return !this.grid.isWaterAt(x, y);
   }
 
   private isLand(x: number, y: number): boolean {
@@ -226,35 +198,91 @@ export class Markers {
     }).sort((p, q) => p.len - q.len);
     // Houses keep out of rivers; main roads may cross them on bridges.
     const plan = planTown({ seed: t.id * 31 + 7, x: t.x, y: t.y, roads, isLand: (x, y) => this.isDry(x, y), isCrossable: (x, y) => this.isLand(x, y), scale: S, seat, rural: t.rural });
-    const layout = { plan, site: townSite(this.state, t.cell) };
+    const layout = { plan, site: townSite(this.state, t.cell), raster: rasterizeTown(plan, (sx, sy) => this.grid.isWaterSub(sx, sy)), runs: new Map<string, number[]>() };
     this.layouts.set(key, layout);
     return layout;
   }
 
-  /** A drawn river within ~1 tile of a point (fields in dry lands follow the rivers). */
+  /** A river tile within a tile of a point (fields in dry lands follow the rivers). */
   private nearRiver(x: number, y: number): boolean {
-    return this.riverClearance(x, y) < 1;
+    return this.grid.riverNear(x, y, 1);
   }
 
-  /** One building, top-down: shadow, roof, outline and ridge. */
-  private drawBuilding(b: Building, color: number, near: boolean, pxPerTile: number): void {
-    if (near) this.ground.poly(b.poly.map((v, i) => v + (i % 2 ? 0.035 : 0.025) * S)).fill({ color: 0x000000, alpha: 0.22 });
-    this.roofs.poly(b.poly).fill(color);
-    if (!near) return;
-    this.roofs.poly(b.poly).stroke({ width: Math.max(0.006, 0.7 / pxPerTile), color: INK, alpha: 0.75, join: "miter" });
-    // Ridge: the roof's spine along its longest side, the far half a shade darker.
-    const c = Math.cos(b.rot), s = Math.sin(b.rot);
-    let lo = Infinity, hi = -Infinity;
-    for (let k = 0; k < b.poly.length; k += 2) {
-      const t = (b.poly[k]! - b.x) * c + (b.poly[k + 1]! - b.y) * s;
-      lo = Math.min(lo, t);
-      hi = Math.max(hi, t);
+  // ---------- drawing on the subcell grid ----------
+
+  /** Fill subcells (flat global [sx, sy, …]) as horizontal runs, optionally offset by `off` subcells. */
+  private fillCells(g: Graphics, cells: ArrayLike<number>, color: number, alpha = 1, off = 0): void {
+    if (!cells.length) return;
+    this.fillRuns(g, toRuns(cells), color, alpha, off);
+  }
+
+  /** Fill precomputed runs (flat [sy, sxFrom, sxTo, …]). */
+  private fillRuns(g: Graphics, runs: number[], color: number, alpha = 1, off = 0): void {
+    if (!runs.length) return;
+    for (let k = 0; k < runs.length; k += 3) g.rect((runs[k + 1]! + off) / SUB, (runs[k]! + off) / SUB, (runs[k + 2]! - runs[k + 1]!) / SUB, 1 / SUB);
+    g.fill({ color, alpha });
+  }
+
+  /** Runs for a key in a town's cache, computed once from its cells. */
+  private cached(L: Layout, key: string, cells: () => ArrayLike<number>): number[] {
+    let r = L.runs.get(key);
+    if (!r) {
+      r = toRuns(cells());
+      L.runs.set(key, r);
     }
-    const inset = (hi - lo) * 0.12;
-    this.roofs
-      .moveTo(b.x + c * (lo + inset), b.y + s * (lo + inset))
-      .lineTo(b.x + c * (hi - inset), b.y + s * (hi - inset))
-      .stroke({ width: Math.max(0.005, 0.6 / pxPerTile), color: shade(color, 0.65), alpha: 0.9 });
+    return r;
+  }
+
+  /** The sides of a set of subcells that face cells outside it. */
+  private outlineCells(g: Graphics, cells: ArrayLike<number>, inside: (sx: number, sy: number) => boolean, color: number, width: number, alpha = 0.75): void {
+    if (!cells.length) return;
+    const s = 1 / SUB;
+    for (let q = 0; q < cells.length; q += 2) {
+      const sx = cells[q]!, sy = cells[q + 1]!;
+      const x = sx * s, y = sy * s;
+      if (!inside(sx - 1, sy)) g.moveTo(x, y).lineTo(x, y + s);
+      if (!inside(sx + 1, sy)) g.moveTo(x + s, y).lineTo(x + s, y + s);
+      if (!inside(sx, sy - 1)) g.moveTo(x, y).lineTo(x + s, y);
+      if (!inside(sx, sy + 1)) g.moveTo(x, y + s).lineTo(x + s, y + s);
+    }
+    g.stroke({ width, color, alpha });
+  }
+
+  /** A block of cells (w × h) centred on a subcell. */
+  private block(cx: number, cy: number, w: number, h = w): number[] {
+    const out: number[] = [];
+    const x0 = cx - Math.floor((w - 1) / 2), y0 = cy - Math.floor((h - 1) / 2);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.push(x0 + x, y0 + y);
+    return out;
+  }
+
+  /** Bounding box of a set of subcells, with its middle cell. */
+  private bbox(cells: ArrayLike<number>): { x0: number; y0: number; x1: number; y1: number; cx: number; cy: number } {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let q = 0; q < cells.length; q += 2) {
+      x0 = Math.min(x0, cells[q]!);
+      x1 = Math.max(x1, cells[q]!);
+      y0 = Math.min(y0, cells[q + 1]!);
+      y1 = Math.max(y1, cells[q + 1]!);
+    }
+    return { x0, y0, x1, y1, cx: Math.floor((x0 + x1) / 2), cy: Math.floor((y0 + y1) / 2) };
+  }
+
+  /** One building on its subcells: shadow, roof, outline and ridge up close. */
+  private drawBuilding(cells: ArrayLike<number>, color: number, near: boolean, pxPerTile: number, same: (sx: number, sy: number) => boolean, runs?: number[]): void {
+    if (!cells.length) return;
+    const r = runs ?? toRuns(cells);
+    if (near) this.fillRuns(this.ground, r, 0x000000, 0.22, 1);
+    this.fillRuns(this.roofs, r, color);
+    if (!near) return;
+    this.outlineCells(this.roofs, cells, same, INK, Math.max(0.004, 0.7 / pxPerTile));
+    // Ridge along the longer side of the roof.
+    const b = this.bbox(cells);
+    if ((b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1) < 6) return;
+    const s = 1 / SUB;
+    if (b.x1 - b.x0 >= b.y1 - b.y0) this.roofs.moveTo((b.x0 + 0.5) * s, (b.cy + 0.5) * s).lineTo((b.x1 + 0.5) * s, (b.cy + 0.5) * s);
+    else this.roofs.moveTo((b.cx + 0.5) * s, (b.y0 + 0.5) * s).lineTo((b.cx + 0.5) * s, (b.y1 + 0.5) * s);
+    this.roofs.stroke({ width: Math.max(0.004, 0.6 / pxPerTile), color: shade(color, 0.65), alpha: 0.9 });
   }
 
   private drawTown(t: Town, lod: number, pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null): void {
@@ -277,9 +305,11 @@ export class Markers {
       return;
     }
     if (view && (t.x + 12 < view.x0 || t.x - 12 > view.x1 || t.y + 12 < view.y0 || t.y - 12 > view.y1)) return;
+    if (t.rural && lod < 2) return; // hamlets appear when you come close
     const near = lod === 2;
     if (!this.layouts.has(`${t.id}:${this.seatOf(t) ?? ""}`)) this.planBudget--;
-    const { plan, site } = this.layout(t);
+    const L = this.layout(t);
+    const { plan, site, raster } = L;
     const profile = townProfile(t.pop, seed, kind, site);
     const tier = profile.tier;
     const bs = plan.buildings;
@@ -291,6 +321,12 @@ export class Markers {
     const walled = !t.rural && (has("walls") || tier >= WALLED_TIER);
     const wallSet = new Set<number>([plan.plaza]);
     if (walled) for (let k = 0; k < Math.floor(n * 0.6); k++) wallSet.add(bs[k]!.patch);
+    const dry = (sx: number, sy: number) => !this.grid.isWaterSub(sx, sy);
+    const cellAt = (sx: number, sy: number) => {
+      const x = sx - raster.x0, y = sy - raster.y0;
+      return x < 0 || y < 0 || x >= raster.w || y >= raster.h ? EMPTY_CELL : raster.cells[y * raster.w + x]!;
+    };
+    const lineW = Math.max(0.004, 0.7 / pxPerTile);
 
     // Farmland by climate, in the wards beyond the town: temperate lands farmed from farmsteads,
     // dry lands only along the rivers (plus a few gardens), cold lands in a few small fields close by.
@@ -301,7 +337,7 @@ export class Markers {
     let placed = 0;
     const farms = plan.patches
       .map((p, i) => ({ p, i }))
-      .filter(({ p, i }) => !built.has(i) && !p.water && !p.edge && p.poly.length >= 6 && plan.patches[plan.plaza] !== p)
+      .filter(({ p, i }) => !built.has(i) && !p.water && !p.edge && p.poly.length >= 6)
       .sort((a, b) => a.p.order - b.p.order);
     for (const { p, i } of farms) {
       if (placed >= want) break;
@@ -311,57 +347,62 @@ export class Markers {
       if (!strips.length) continue;
       placed++;
       strips.forEach((field, k) => {
-        ground.poly(field).fill({ color: FIELDS[(i * 7 + k * 3) % FIELDS.length]!, alpha: 0.8 });
-        if (!near) return;
-        // Furrows along the strip's long side.
-        const le = longestEdge(field);
-        const j2 = (le.i + 2) % field.length;
-        const rot = Math.atan2(field[j2 + 1]! - field[le.i + 1]!, field[j2]! - field[le.i]!);
-        const c = Math.cos(rot), s2 = Math.sin(rot);
-        let fx = 0, fy = 0;
-        for (let q = 0; q < field.length; q += 2) {
-          fx += field[q]!;
-          fy += field[q + 1]!;
-        }
-        fx /= field.length / 2;
-        fy /= field.length / 2;
-        for (let q = -8; q <= 8; q++) {
-          const off = q * 0.022 * S;
-          const x0 = fx - s2 * off - c * 0.5 * S, y0 = fy + c * off - s2 * 0.5 * S;
-          const x1 = fx - s2 * off + c * 0.5 * S, y1 = fy + c * off + s2 * 0.5 * S;
-          // Clip the furrow to the strip by walking in from both ends.
-          let a0 = 0, a1 = 1;
-          while (a0 < 1 && !pointInConvex(field, x0 + (x1 - x0) * a0, y0 + (y1 - y0) * a0)) a0 += 0.05;
-          while (a1 > a0 && !pointInConvex(field, x0 + (x1 - x0) * a1, y0 + (y1 - y0) * a1)) a1 -= 0.05;
-          if (a1 - a0 > 0.1) ground.moveTo(x0 + (x1 - x0) * a0, y0 + (y1 - y0) * a0).lineTo(x0 + (x1 - x0) * a1, y0 + (y1 - y0) * a1);
-        }
-        ground.stroke({ width: 0.007 * S, color: 0x000000, alpha: 0.12 });
+        const base = FIELDS[(i * 7 + k * 3) % FIELDS.length]!;
+        // Furrows: every other row (or column) along the strip a shade darker.
+        let split: { even: number[]; odd: number[] } | null = null;
+        const make = () => {
+          if (split) return split;
+          const cells = polyCells(field, dry);
+          const b = this.bbox(cells);
+          const alongX = b.x1 - b.x0 >= b.y1 - b.y0;
+          const even: number[] = [], odd: number[] = [];
+          for (let q = 0; q < cells.length; q += 2) ((alongX ? cells[q + 1]! : cells[q]!) % 2 ? odd : even).push(cells[q]!, cells[q + 1]!);
+          return (split = { even, odd });
+        };
+        this.fillRuns(ground, this.cached(L, `fe${i}:${k}`, () => make().even), base, 0.8);
+        this.fillRuns(ground, this.cached(L, `fo${i}:${k}`, () => make().odd), near ? shade(base, 0.9) : base, 0.8);
       });
+      const pcx = Math.floor(p.x * SUB), pcy = Math.floor(p.y * SUB);
       // A farmstead in temperate fields (hamlet farmers live in the hamlet itself).
       if (climate === "temperate" && (tier >= 1 || t.rural) && placed % 2 === 1) {
-        const w = 0.07 * S, h = 0.045 * S;
-        const fb: Building = { poly: [p.x - w, p.y - h, p.x + w, p.y - h, p.x + w, p.y + h, p.x - w, p.y + h], x: p.x, y: p.y, area: 4 * w * h, rot: 0, key: 0, patch: i, d: 0, onRoad: false, water: false, landmark: false };
-        this.drawBuilding(fb, ROOF.thatch[i % 3]!, near, pxPerTile);
+        const home = this.block(pcx, pcy, 3, 2);
+        let ok = true;
+        for (let q = 0; q < home.length; q += 2) if (!dry(home[q]!, home[q + 1]!)) ok = false;
+        if (ok) this.drawBuilding(home, ROOF.thatch[i % 3]!, near, pxPerTile, () => false);
       }
       if (mills > 0 && placed % 2 === 0) {
-        this.drawMill(p.x + 0.12 * S, p.y - 0.1 * S, site.river && this.nearRiver(p.x, p.y), near, pxPerTile);
+        this.drawMill(pcx + 4, pcy - 3, site.river && this.nearRiver(p.x, p.y), near);
         mills--;
       }
     }
 
-    // The streets: the ground of every ward with buildings shows between the blocks.
+    // The streets: the ground of every ward with buildings shows between the blocks; the square is paved.
     for (const i of built) {
       const p = plan.patches[i]!;
-      ground.poly(p.poly).fill({ color: i === plan.plaza ? PAVING : STREETS, alpha: i === plan.plaza ? 0.9 : 0.6 });
+      this.fillRuns(ground, this.cached(L, `p${i}`, () => polyCells(p.poly, dry)), i === plan.plaza ? PAVING : STREETS, i === plan.plaza ? 0.9 : 0.6);
     }
-    // Main roads: through the town along ward edges, then on into the country.
-    const roadW = Math.max(0.05 * S, 1.3 / pxPerTile);
-    for (const rd of plan.roads) {
-      ground.moveTo(rd.pts[0]!, rd.pts[1]!);
-      for (let k = 2; k < rd.pts.length; k += 2) ground.lineTo(rd.pts[k]!, rd.pts[k + 1]!);
-      ground.lineTo(rd.out.x, rd.out.y);
-      ground.stroke({ width: roadW, color: ROAD, alpha: 0.85, cap: "round", join: "round" });
+    // Main roads on their cells (bridges where they cross a river), then on into the country.
+    if (!L.runs.has("road")) {
+      const road: number[] = [], bridge: number[] = [];
+      for (let q = 0; q < raster.cells.length; q++) {
+        if (raster.cells[q] !== ROAD_CELL) continue;
+        const sx = raster.x0 + (q % raster.w), sy = raster.y0 + Math.floor(q / raster.w);
+        (dry(sx, sy) ? road : bridge).push(sx, sy);
+      }
+      for (const rd of plan.roads) {
+        const last = rd.pts.length - 2;
+        const c = lineCells(rd.pts[last]!, rd.pts[last + 1]!, rd.out.x, rd.out.y, 1);
+        for (let q = 0; q < c.length; q += 2) {
+          // Bridges span rivers only: a road that reaches the sea or a lake ends there.
+          if (this.grid.isWaterTile(Math.floor(c[q]! / SUB), Math.floor(c[q + 1]! / SUB))) break;
+          (dry(c[q]!, c[q + 1]!) ? road : bridge).push(c[q]!, c[q + 1]!);
+        }
+      }
+      L.runs.set("road", toRuns(road));
+      L.runs.set("bridge", toRuns(bridge));
     }
+    this.fillRuns(ground, L.runs.get("road")!, ROAD, 0.9);
+    this.fillRuns(this.roofs, L.runs.get("bridge")!, 0x8a6a3a);
 
     // Trades take the buildings that suit them best (in a fixed order, so they stay put).
     const role = new Array<TradeKind | null>(n).fill(null);
@@ -370,7 +411,7 @@ export class Markers {
       const groups = [...profile.buildings].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
       for (const g of groups) {
         const order = [...Array(n).keys()]
-          .filter((i) => !role[i] && !bs[i]!.landmark)
+          .filter((i) => !role[i] && !bs[i]!.landmark && raster.building[i]!.length > 0)
           .map((i) => ({ i, s: buildingScore(g.kind, g.guild, bs[i]!, plan, hashes[i]!) }))
           .filter((o) => o.s > -1e8)
           .sort((a, b) => b.s - a.s);
@@ -379,17 +420,21 @@ export class Markers {
     }
 
     // Buildings: ruins past today's population; landmarks; trades; homes coloured by ward and wealth.
+    const ruins: number[] = [];
     for (let k = 0; k < nPeak; k++) {
       const b = bs[k]!;
+      const cells = raster.building[k]!;
+      if (!cells.length) continue;
       if (k >= n) {
-        this.roofs.poly(b.poly).stroke({ width: Math.max(0.008, 0.9 / pxPerTile), color: 0x6d6860, alpha: 0.8 });
+        for (let q = 0; q < cells.length; q++) ruins.push(cells[q]!);
         continue;
       }
+      const same = (sx: number, sy: number) => cellAt(sx, sy) === k;
       const patch = plan.patches[b.patch]!;
       const h = hashes[k]!;
       const r = role[k];
       if (b.landmark) {
-        this.drawLandmark(b, patch.ward === "castle", realm.color, capital, near, pxPerTile);
+        this.drawLandmark(b, cells, patch.ward === "castle", realm.color, capital, near, pxPerTile, same);
         continue;
       }
       const outside = walled && !wallSet.has(b.patch);
@@ -401,15 +446,25 @@ export class Markers {
       else if (patch.ward === "military") color = ROOF.slate[0]!;
       else if (patch.ward === "craft") color = ROOF.shingle[Math.floor(h * 3)]!;
       else color = h < 0.2 ? ROOF.shingle[1]! : ROOF.terracotta[Math.floor(h * 3)]!;
-      this.drawBuilding(b, color, near, pxPerTile);
+      this.drawBuilding(cells, color, near, pxPerTile, same, this.cached(L, `b${k}`, () => cells));
       if (!near) continue;
-      if (r === "smithy") this.roofs.circle(b.x, b.y, 0.012 * S).fill(0xff9a3c);
-      if (r === "chapel" || r === "school") this.drawCross(b.x, b.y, 0.04 * S, pxPerTile);
-      if (r === "tannery") for (const dx of [-1, 1]) this.roofs.circle(b.x + Math.cos(b.rot) * dx * 0.05 * S, b.y + Math.sin(b.rot) * dx * 0.05 * S, 0.02 * S).fill(0x5f86a6);
-      if (r === "pottery") this.roofs.circle(b.x, b.y, 0.025 * S).fill(0xb9573a).stroke({ width: 0.4 / pxPerTile, color: INK });
-      if (r === "tavern") this.roofs.rect(b.x - 0.012 * S, b.y - 0.012 * S, 0.024 * S, 0.024 * S).fill(0xe2b04a);
-      if (r === "dock") this.drawPier(b, pxPerTile);
-      if (!r && h > 0.85 && this.chimneys.length < 1200) this.chimneys.push(b.x, b.y);
+      const c = this.bbox(cells);
+      // Signs of the trade, a cell or two big.
+      if (r === "smithy") this.fillCells(this.roofs, [c.cx, c.cy], 0xff9a3c);
+      if (r === "tavern") this.fillCells(this.roofs, [c.cx, c.cy], 0xe2b04a);
+      if (r === "chapel" || r === "school") this.fillCells(this.roofs, [c.cx, c.cy - 1, c.cx - 1, c.cy, c.cx, c.cy, c.cx + 1, c.cy, c.cx, c.cy + 1], 0xe9e2cf);
+      if (r === "tannery") this.fillCells(this.roofs, [c.x0, c.cy, c.x1, c.cy], 0x5f86a6);
+      if (r === "pottery") this.fillCells(this.roofs, [c.cx, c.cy, c.cx + 1, c.cy], 0xb9573a);
+      if (r === "dock") this.drawPier(b, c.cx, c.cy);
+      if (!r && h > 0.85 && this.chimneys.length < 1200) this.chimneys.push((c.cx + 0.5) / SUB, (c.cy + 0.5) / SUB);
+    }
+    // Ruins: roofless walls.
+    this.fillCells(this.roofs, ruins, 0x8d877c, 0.35);
+    if (near && ruins.length) {
+      this.outlineCells(this.roofs, ruins, (sx, sy) => {
+        const v = cellAt(sx, sy);
+        return v >= n && v < nPeak;
+      }, 0x6d6860, lineW, 0.8);
     }
 
     if (t.rural) return;
@@ -417,10 +472,23 @@ export class Markers {
     if (walled) {
       const ring = circumference(plan, wallSet);
       if (ring) {
-        this.top.poly(ring).stroke({ width: Math.max(0.05 * S, 2.4 / pxPerTile), color: 0x6f7378, join: "round" });
-        this.top.poly(ring).stroke({ width: Math.max(0.02 * S, 1 / pxPerTile), color: 0xb8bcc2, join: "round" });
-        if (near) for (let k = 0; k < ring.length; k += 2) this.top.circle(ring[k]!, ring[k + 1]!, 0.05 * S).fill(0x8b8f96).stroke({ width: 0.8 / pxPerTile, color: INK });
-        for (const g of this.gates(ring, plan)) this.top.rect(g.x - 0.06 * S, g.y - 0.06 * S, 0.12 * S, 0.12 * S).fill(0x7a7e84).stroke({ width: 0.8 / pxPerTile, color: INK });
+        const wall: number[] = [];
+        for (let k = 0; k < ring.length; k += 2) {
+          const j = (k + 2) % ring.length;
+          wall.push(...lineCells(ring[k]!, ring[k + 1]!, ring[j]!, ring[j + 1]!, 2));
+        }
+        this.fillCells(this.top, wall, 0x6f7378);
+        const towers: number[] = [];
+        for (let k = 0; k < ring.length; k += 2) towers.push(...this.block(Math.floor(ring[k]! * SUB), Math.floor(ring[k + 1]! * SUB), 4));
+        this.fillCells(this.top, towers, 0x8b8f96);
+        const gates: number[] = [];
+        for (const g of this.gates(ring, plan)) gates.push(...this.block(Math.floor(g.x * SUB), Math.floor(g.y * SUB), 5));
+        this.fillCells(this.top, gates, 0x585c62);
+        if (near) {
+          const solid = new Set<number>();
+          for (const list of [towers, gates]) for (let q = 0; q < list.length; q += 2) solid.add(list[q]! * 65536 + list[q + 1]!);
+          this.outlineCells(this.top, [...towers, ...gates], (sx, sy) => solid.has(sx * 65536 + sy), INK, lineW, 0.6);
+        }
       }
     }
     if (!near) return;
@@ -428,24 +496,33 @@ export class Markers {
     const sq = plan.patches[plan.plaza]!;
     const shops = profile.buildings.filter((b) => b.kind === "shop").reduce((a, b) => a + b.count, 0);
     const stalls = Math.min(12, Math.ceil(shops / 2) + (has("market") ? 4 : 0));
+    const red: number[] = [], white: number[] = [];
+    const scx = Math.floor(sq.x * SUB), scy = Math.floor(sq.y * SUB);
     let put = 0;
-    for (let k = 0; put < stalls && k < 60; k++) {
+    for (let k = 0; put < stalls && k < 80; k++) {
       const a = k * 2.399963;
-      const rr = Math.sqrt(k + 1) * 0.06 * S;
-      const x = sq.x + Math.cos(a) * rr, y = sq.y + Math.sin(a) * rr;
-      if (!pointInConvex(sq.poly, x, y) || Math.hypot(x - sq.x, y - sq.y) < 0.05 * S) continue;
-      this.roofs.rect(x - 0.025 * S, y - 0.018 * S, 0.05 * S, 0.036 * S).fill(k % 2 ? 0xc8443a : 0xefe6d2).stroke({ width: 0.5 / pxPerTile, color: INK, alpha: 0.6 });
+      const rr = Math.sqrt(k + 1) * 2.2;
+      const sx = scx + Math.round(Math.cos(a) * rr), sy = scy + Math.round(Math.sin(a) * rr);
+      if (!pointInConvex(sq.poly, (sx + 0.5) / SUB, (sy + 0.5) / SUB) || !pointInConvex(sq.poly, (sx + 1.5) / SUB, (sy + 0.5) / SUB)) continue;
+      if (Math.abs(sx - scx) < 2 && Math.abs(sy - scy) < 2) continue;
+      (put % 2 ? red : white).push(sx, sy, sx + 1, sy);
       put++;
     }
-    this.roofs.circle(sq.x, sq.y, 0.02 * S).fill(0x5f86a6).stroke({ width: 0.6 / pxPerTile, color: 0x6f7378 });
-    if (capital) {
-      const top = sq.y - 0.35 * S;
-      this.top.moveTo(sq.x, sq.y).lineTo(sq.x, top).stroke({ width: 0.012 * S, color: INK });
-      this.top.poly([sq.x, top, sq.x + 0.16 * S, top + 0.045 * S, sq.x, top + 0.09 * S]).fill(realm.color).stroke({ width: 0.006 * S, color: INK });
-    }
+    this.fillCells(this.roofs, red, 0xc8443a);
+    this.fillCells(this.roofs, white, 0xefe6d2);
+    this.fillCells(this.roofs, [scx, scy], 0x5f86a6);
+    if (capital && !bs.some((b) => b.landmark)) this.drawBanner(scx, scy - 1, realm.color);
   }
 
-  /** A farmland ward as 2-4 strip fields with hedges between them (all on dry land). */
+  /** A banner on a pole, standing on a subcell. */
+  private drawBanner(sx: number, sy: number, color: number): void {
+    const pole: number[] = [];
+    for (let k = 0; k < 7; k++) pole.push(sx, sy - k);
+    this.fillCells(this.top, pole, INK);
+    this.fillCells(this.top, this.block(sx + 2, sy - 5, 3, 2), color);
+  }
+
+  /** A farmland ward as 2-4 strip fields with hedges between them. */
   private fieldsOf(poly: number[], seed: number): number[][] {
     let cx = 0, cy = 0;
     for (let k = 0; k < poly.length; k += 2) {
@@ -480,12 +557,7 @@ export class Markers {
       if (rest.length < 6) break;
     }
     if (rest.length >= 6) out.push(rest);
-    return out
-      .map((f) => shrink(f, 0.9))
-      .filter((f) => {
-        for (let k = 0; k < f.length; k += 2) if (!this.isDry(f[k]!, f[k + 1]!)) return false;
-        return true;
-      });
+    return out.map((f) => shrink(f, 0.9));
   }
 
   /** Points where the main roads pass through the wall. */
@@ -504,60 +576,64 @@ export class Markers {
     return out;
   }
 
-  /** The lord's keep (stone, courtyard, corner towers, banner) or a cathedral (nave and cross). */
-  private drawLandmark(b: Building, castle: boolean, banner: number, capital: boolean, near: boolean, pxPerTile: number): void {
-    if (near) this.ground.poly(b.poly.map((v, i) => v + (i % 2 ? 0.05 : 0.035) * S)).fill({ color: 0x000000, alpha: 0.25 });
+  /** The lord's keep (stone, courtyard, corner towers, banner) or a cathedral (nave and cross), on cells. */
+  private drawLandmark(b: Building, cells: ArrayLike<number>, castle: boolean, banner: number, capital: boolean, near: boolean, pxPerTile: number, same: (sx: number, sy: number) => boolean): void {
+    if (near) this.fillCells(this.ground, cells, 0x000000, 0.25, 1);
+    const c = this.bbox(cells);
     if (castle) {
-      this.roofs.poly(b.poly).fill(0x9a958c).stroke({ width: Math.max(0.01, 1.2 / pxPerTile), color: INK });
+      this.fillCells(this.roofs, cells, 0x9a958c);
       const court = b.poly.map((v, i) => (i % 2 ? b.y + (v - b.y) * 0.55 : b.x + (v - b.x) * 0.55));
-      this.roofs.poly(court).fill(0xc9bd9c);
-      this.roofs.circle(b.x, b.y - 0.02 * S, Math.sqrt(b.area) * 0.18).fill(0x7d786f).stroke({ width: 0.8 / pxPerTile, color: INK });
-      for (let k = 0; k < b.poly.length; k += 2) this.roofs.circle(b.poly[k]!, b.poly[k + 1]!, 0.045 * S).fill(0x8b867c).stroke({ width: 0.8 / pxPerTile, color: INK });
-      if (capital || near) {
-        const top = b.y - 0.3 * S;
-        this.top.moveTo(b.x, b.y - 0.02 * S).lineTo(b.x, top).stroke({ width: 0.012 * S, color: INK });
-        this.top.poly([b.x, top, b.x + 0.16 * S, top + 0.045 * S, b.x, top + 0.09 * S]).fill(banner).stroke({ width: 0.006 * S, color: INK });
+      this.fillCells(this.roofs, polyCells(court, same), 0xc9bd9c);
+      this.fillCells(this.roofs, this.block(c.cx, c.cy, 3), 0x7d786f);
+      const towers: number[] = [];
+      for (let k = 0; k < b.poly.length; k += 2) towers.push(...this.block(Math.floor(b.poly[k]! * SUB), Math.floor(b.poly[k + 1]! * SUB), 3));
+      this.fillCells(this.roofs, towers, 0x8b867c);
+      if (near) {
+        this.outlineCells(this.roofs, cells, same, INK, Math.max(0.006, 1 / pxPerTile));
+        const solid = new Set<number>();
+        for (let q = 0; q < towers.length; q += 2) solid.add(towers[q]! * 65536 + towers[q + 1]!);
+        this.outlineCells(this.roofs, towers, (sx, sy) => solid.has(sx * 65536 + sy), INK, Math.max(0.004, 0.7 / pxPerTile), 0.6);
       }
+      if (capital || near) this.drawBanner(c.cx, c.cy - 2, banner);
     } else {
-      this.roofs.poly(b.poly).fill(0x707884).stroke({ width: Math.max(0.01, 1.2 / pxPerTile), color: INK });
-      this.drawCross(b.x, b.y, Math.sqrt(b.area) * 0.35, pxPerTile);
+      this.fillCells(this.roofs, cells, 0x707884);
+      if (near) this.outlineCells(this.roofs, cells, same, INK, Math.max(0.006, 1 / pxPerTile));
+      const cross: number[] = [];
+      for (let k = -3; k <= 3; k++) cross.push(c.cx, c.cy + k);
+      for (let k = -2; k <= 2; k++) cross.push(c.cx + k, c.cy - 1);
+      this.fillCells(this.roofs, cross, 0xe9e2cf);
     }
   }
 
-  private drawCross(x: number, y: number, r: number, pxPerTile: number): void {
-    this.roofs.moveTo(x - r * 0.6, y).lineTo(x + r * 0.6, y).moveTo(x, y - r).lineTo(x, y + r).stroke({ width: Math.max(0.006, 0.8 / pxPerTile), color: 0xe9e2cf });
-  }
-
-  /** A wooden pier from a waterside building out over the water. */
-  private drawPier(b: Building, pxPerTile: number): void {
+  /** A wooden pier from a waterside building out over the water (cells), with a boat. */
+  private drawPier(b: Building, cx: number, cy: number): void {
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2;
-      const ex = b.x + Math.cos(a) * 0.16 * S, ey = b.y + Math.sin(a) * 0.16 * S;
-      if (this.isDry(ex, ey)) continue;
-      const end = { x: b.x + Math.cos(a) * 0.3 * S, y: b.y + Math.sin(a) * 0.3 * S };
-      this.roofs.moveTo(b.x, b.y).lineTo(end.x, end.y).stroke({ width: Math.max(0.02 * S, 1.2 / pxPerTile), color: 0x8a6a3a });
-      this.roofs.ellipse(end.x + Math.sin(a) * 0.04 * S, end.y - Math.cos(a) * 0.04 * S, 0.035 * S, 0.015 * S).fill(0x5b3f28);
+      if (!this.grid.isWaterAt(b.x + Math.cos(a) * 0.16 * S, b.y + Math.sin(a) * 0.16 * S)) continue;
+      const dx = Math.round(Math.cos(a)), dy = Math.round(Math.sin(a));
+      const pier: number[] = [];
+      for (let q = 1; q <= 6; q++) pier.push(cx + dx * q, cy + dy * q);
+      this.fillCells(this.roofs, pier, 0x8a6a3a);
+      this.fillCells(this.roofs, [cx + dx * 5 - dy, cy + dy * 5 + dx, cx + dx * 4 - dy, cy + dy * 4 + dx], 0x5b3f28);
       return;
     }
   }
 
-  /** Windmill (round tower, four sails) or water mill (house with a wheel). */
-  private drawMill(x: number, y: number, water: boolean, near: boolean, pxPerTile: number): void {
-    const w = Math.max(0.006, 0.8 / pxPerTile);
+  /** Windmill (a square tower of cells with four sails) or water mill (house and wheel). */
+  private drawMill(sx: number, sy: number, water: boolean, near: boolean): void {
     if (water) {
-      this.roofs.rect(x - 0.05 * S, y - 0.035 * S, 0.1 * S, 0.07 * S).fill(0xa64c34).stroke({ width: w, color: INK });
-      this.roofs.rect(x + 0.05 * S, y - 0.03 * S, 0.02 * S, 0.06 * S).fill(0x5b3f28);
+      this.fillCells(this.roofs, this.block(sx, sy, 3, 2), 0xa64c34);
+      this.fillCells(this.roofs, [sx + 2, sy, sx + 2, sy + 1], 0x5b3f28);
       return;
     }
-    this.roofs.circle(x, y, 0.035 * S).fill(0xb5683f).stroke({ width: w, color: INK });
+    this.fillCells(this.roofs, this.block(sx, sy, 2), 0xb5683f);
     if (!near) return;
-    for (let k = 0; k < 4; k++) {
-      const a = k * Math.PI / 2 + 0.4;
-      this.roofs.moveTo(x, y).lineTo(x + Math.cos(a) * 0.11 * S, y + Math.sin(a) * 0.11 * S);
-    }
-    this.roofs.stroke({ width: Math.max(0.006, 1 / pxPerTile), color: 0xefe2c4 });
+    const sails: number[] = [];
+    for (let k = 1; k <= 3; k++) sails.push(sx - k, sy - k, sx + k, sy - k, sx - k, sy + k, sx + k, sy + k);
+    this.fillCells(this.roofs, sails, 0xefe2c4);
   }
 
+  /** Every drawable settlement of a county: its founded holdings, or a seat hamlet while rural. */
   private townsOf(c: number): Town[] {
     const { state } = this;
     const county = state.counties[c]!;

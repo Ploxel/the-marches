@@ -17,6 +17,8 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
   - houses keep out of the drawn rivers; main roads cross them on bridges;
   - county panel: site (coast, river, climate), clergy, watchmen, noble households, trades by guild.
 - **Living towns, top-down** (replaces the pixel sprites): towns are drawn from above as plain shapes. The plan follows the well-known *Voronoi wards* approach (as in watabou's Medieval Fantasy City Generator — studied for the method only; it is GPL-3.0, so none of its code is used): wards from a spiral of seed points, streets along ward edges, main roads from the square toward the neighbouring counties, blocks cut into building lots by splitting along their longest side. Wards by location (market square, keep, cathedral, merchants, patricians, one craft quarter per guild, watch, slums, farmland ring). Roofs coloured by ward and wealth with outline, ridge and shadow; the keep with courtyard and towers; walls along the inner wards' outline with towers and gatehouses; stalls on the square; strip fields with farmsteads and mills in the outer wards.
+- **Rivers as tiles and the subcell grid**: every 4 km map tile splits into a fixed 32 × 32 grid of subcells (125 m), derived on demand, never stored for the whole world (`src/sim/world/subcells.ts`). Rivers are now tiles: each Azgaar course is a path one tile wide joined through tile sides (no more 2-3 tile wide raster or lattices), drawn as blue tile pixels from afar and, up close, as a narrow water strip of subcells inside each river tile, sized by discharge and matching exactly across tiles. Vector river lines are gone, so nothing is cut in half by a river.
+- **Towns on the subcell grid**: the town plan is laid onto the subcells (`src/render/townGrid.ts`): main roads first, then every building claims the dry subcells under its lot, in growth order — an occupancy grid per town (building / road / empty) ready for pathing and collisions in future city battles. Everything is drawn as runs of subcells: roofs, shadows, outlines, ridges, streets, bridges, strip fields, walls with tower and gate blocks, stalls, piers, mills, the keep and its banner.
 - **Stable town plans**: a town's roads now come only from the fixed geography (neighbouring counties), so founding a settlement nearby no longer reshuffles it.
 - **Smaller towns**: houses, plots and landmarks drawn at half size; max zoom doubled (96 px/tile).
 
@@ -29,7 +31,9 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 ### Known issues
 
 - Walls follow the inner wards' outline and can run along or across a river.
-- Town plans are built progressively (6 per redraw, worst pass ~45 ms) the first time a wide area is seen at mid zoom; until then towns show as outlines.
+- Rivers are at least a tile wide from afar (4 km), with stair-step edges.
+- First sight of a town at mid zoom costs ~25 ms per plan in this environment (3 plans per redraw); plan generation could move to a Web Worker if it shows.
+- Below 4 px per tile towns are outlines only; hamlets appear from 8 px per tile.
 - In 2-3 game years no county passes ~2,000 people, so the big tiers (Small city and up) only appear after long games or with farms and development.
 - Trade support values are approximations, not checked against the source.
 - At max zoom the terrain is visibly pixelated (96 px per 4 km tile).

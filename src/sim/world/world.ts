@@ -4,6 +4,7 @@
 // rendering. Pure data — the loader that fetches/decompresses lives in
 // src/render/loadWorld.ts so sim/ stays free of browser APIs.
 import { Terrain } from "./terrain";
+import { rasterizeRivers } from "./subcells";
 
 export interface WorldJson {
   format: number;
@@ -73,8 +74,10 @@ export interface WorldTiles {
   cell: Uint16Array;
   /** Smoothed Azgaar height ×2.5 (0..250; sea level ≈ 50). */
   height: Uint8Array;
-  /** River width in pixels (0 = none). */
+  /** River size class per tile (0 = none, 1 small .. 3 great), one tile wide (v0.2). */
   river: Uint8Array;
+  /** Sides each river tile's course crosses (LINK_* bits in subcells.ts). */
+  riverLinks: Uint8Array;
 }
 
 export const SEA_H = 20;
@@ -138,13 +141,13 @@ export function buildWorld(json: WorldJson): World {
   return w;
 }
 
-export function decodeTiles(world: Pick<World, "width" | "height">, raw: ArrayBuffer): WorldTiles {
+export function decodeTiles(world: Pick<World, "width" | "height" | "water" | "rivers" | "cx" | "cy">, raw: ArrayBuffer): WorldTiles {
   const n = world.width * world.height;
-  return {
-    cell: new Uint16Array(raw, 0, n),
-    height: new Uint8Array(raw, n * 2, n),
-    river: new Uint8Array(raw, n * 3, n),
-  };
+  const cell = new Uint16Array(raw, 0, n);
+  // v0.2: rivers are tiles — one tile wide along each Azgaar course, joined through tile sides
+  // (replaces the imported 2-3 tile wide raster). The value is the river's size class.
+  const { river, links } = rasterizeRivers(world, cell);
+  return { cell, height: new Uint8Array(raw, n * 2, n), river, riverLinks: links };
 }
 
 export function neighborsOf(world: World, cell: number): Int32Array {
