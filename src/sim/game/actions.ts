@@ -5,6 +5,8 @@ import type { BuildingId, GameState, HoldingKind, Realm, RegimentType } from "./
 import { titlesOf } from "./duchies";
 
 const REGIMENT_REFILL_PER_DAY = 1;
+/** Replacing a man costs this share of what recruiting him did (v0.4, EU5's reinforcement cost). */
+const REINFORCE_COST_SHARE = 0.5;
 
 /** v0.4: men-at-arms cap, expandable as in CK3 — land, barracks and titles each add regiments. */
 export function regimentCapParts(state: GameState, realm: Realm): { label: string; value: number }[] {
@@ -99,12 +101,20 @@ export function militaryTick(state: GameState): void {
   }
   for (const r of state.regiments) {
     const full = UNITS[r.type].size;
-    if (r.army || r.size >= full) continue;
+    if (r.size >= full) continue;
+    // CK3: regiments in the field reinforce too while on their own land, at half the pace; never in battle.
+    const army = r.army ? state.armies.find((a) => a.id === r.army) : undefined;
+    if (army && (army.battle || state.countyOwner[army.county] !== r.owner)) continue;
     const realm = state.realms[r.owner];
-    // Losses are replaced from manpower; with none left, the regiment stays short.
-    const add = Math.min(full - r.size, REGIMENT_REFILL_PER_DAY * (full / 100), realm ? manpowerOf(state, realm) : 0);
+    // Losses are replaced from manpower and paid for in gold (EU5); short of either, the regiment stays short.
+    const perMan = (UNITS[r.type].cost / full) * REINFORCE_COST_SHARE;
+    const affordable = realm ? Math.max(0, realm.gold) / Math.max(0.01, perMan) : 0;
+    const add = Math.min(full - r.size, REGIMENT_REFILL_PER_DAY * (full / 100) * (army ? 0.5 : 1), realm ? manpowerOf(state, realm) : 0, affordable);
     if (add <= 0) continue;
-    if (realm) realm.manpower = manpowerOf(state, realm) - add;
+    if (realm) {
+      realm.manpower = manpowerOf(state, realm) - add;
+      realm.gold -= add * perMan;
+    }
     r.experience = ((r.experience ?? 0) * r.size) / (r.size + add);
     r.size += add;
   }

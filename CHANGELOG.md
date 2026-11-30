@@ -16,6 +16,7 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 - **Expandable regiment limit** (CK3): 2 + one per 4 counties + one per barracks + one per duchy title, with a breakdown tooltip.
 - **Men-at-arms window**: damage, toughness, discipline and speed per type, manpower and gold costs, knights per castle, experience of each regiment.
 - **Sieges after CK3**: fort levels (castle 2, city/temple 1, walls +2, capital +1) set the time needed; daily progress grows with men above the garrison and with **siege engines** (new regiment, 25-man crews, 12 km/day); big forts without engines barely notice a siege. Every 20 days a siege event: stalemate, desertion, starvation, disease (the last two speed the siege) or — only with engines — a breach. Walled places (fort 2+) can be stormed only once breached. The army panel shows fort, walls and a breakdown of the daily progress.
+- **Reinforcement** (CK3 + EU5): regiments refill at home and, at half pace, in the field on their own land; each man replaced costs manpower and half his recruiting price in gold. **Army quality** in the army panel: Peasant host, Militia, Seasoned, Professional, Elite.
 - **March speeds by troop**: levies 18 km/day, foot 18–20, knights 26, sergeants 28, light horse 34; an army moves at its slowest troop. Roads now ×1.1–×1.4 (a royal road ≈ a Roman road).
 
 ## [0.3.0] — 2026-11-30

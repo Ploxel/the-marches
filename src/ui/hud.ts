@@ -11,6 +11,7 @@ import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap } from "../sim/game/counties";
 import { partsTip } from "./tooltip";
+import { armyQuality, qualityLabel } from "../sim/game/quality";
 import { openWindow } from "./panels";
 import { PORTRAIT_SVG } from "./windows";
 import { MOON_DAYS, moonPhaseName } from "../render/sunlight";
@@ -201,6 +202,8 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     const doing = atSea(state, army) ? "Embarked — sailing (double upkeep)" : STATE_TEXT[army.state] ?? army.state;
     $("armyState").textContent = `${doing} · ${countyName(state, army.county)}${dest}`;
     $("armyMen").textContent = formatCount(army.size);
+    const q = armyQuality(state, army);
+    $("armyQuality").textContent = `${qualityLabel(q)} · ×${q.toFixed(1)}`;
     const counts = new Map<string, number>();
     for (const r of regimentsOf(state, army)) counts.set(UNITS[r.type].label, (counts.get(UNITS[r.type].label) ?? 0) + r.size);
     $("armyComp").innerHTML =

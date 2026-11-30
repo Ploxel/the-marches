@@ -69,3 +69,24 @@ Mechanics only, to borrow ideas; numbers are theirs, ours will be tuned. What we
 2. Economy rework: goods per county (raw goods by biome), food layers tied to weather, estates and tax rates,
    budget sliders, loans.
 3. Laws, estates and societal values (the Laws/Council windows stop being placeholders).
+
+## Second batch (2026-11-30): CK3 Army, Knight, Casus belli, Alliance; EU5 Army, Navy, Subjects, Diplomacy
+Applied in v0.4: regiments reinforce in the field on own land at half pace (CK3: 10 % of size a month);
+reinforcement costs gold as well as manpower (EU5: 5× maintenance while reinforcing); army quality label (CK3).
+Confirmed by CK3's numbers: levy 10/10, ~3.3 levies to take down an armoured-footman regiment on plains;
+counters −45 % at 1:1, up to −90 % at 2:1; terrain width scales the whole army's damage; MAA sizes 10–100.
+
+For later:
+- **Knights as characters** (CK3): a few per ruler, chosen by prowess, each adding damage; 10 % capture / 5 % death on
+  defeat (55 % / 28 % if beaten in the early phase). Ours are a regiment type for now; characters could lead lances.
+- **Counter circle** (CK3): skirmishers > heavy infantry > spearmen > cavalry > archers > skirmishers; terrain
+  bonuses per unit type (cavalry −10 % in mountains/wetlands/jungle, EU5).
+- **Recruitment methods** (EU5): rushed (−75 % time, −75 % starting strength) / normal / additional (+50 % time,
+  +20 starting experience). **Army categories** with flanking (cavalry ×2) and secure flanks (infantry).
+- **Navy** (EU5): galleys, light ships, heavy ships, transports; galleys good in narrows, useless in deep ocean;
+  transports carry armies (replaces our CK3-style embarking later).
+- **Diplomacy** (EU5): opinion, trust, favours, antagonism (aggressive expansion), diplomatic capacity, rivals,
+  spy networks; actions in friendly / hostile / economic / access / subject / influence groups.
+- **Subjects** (EU5): loyalty, diplomatic annexation, military stance, subject types.
+- **Alliances** (CK3): alliances through marriage, joining wars on call; confederations.
+- **Casus belli** (CK3): claim, de jure, conquest, subjugation, holy, humiliation, tribute, raid wars and more.
