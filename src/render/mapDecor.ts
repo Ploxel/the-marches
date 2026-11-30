@@ -43,7 +43,7 @@ function hash(i: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-interface RiverLine {
+export interface RiverLine {
   pts: Float32Array;
   width: number; // in tiles
   discharge: number;
@@ -85,6 +85,10 @@ export class MapDecor {
   private names = new Container();
   private coastLines: Float32Array[] = [];
   private riverLines: RiverLine[] = [];
+  /** The smoothed river courses as drawn (towns keep their houses out of them). */
+  get riverCourses(): readonly RiverLine[] {
+    return this.riverLines;
+  }
   private mapNames: MapName[] = [];
   private zoomKey = NaN;
 

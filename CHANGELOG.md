@@ -8,6 +8,14 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 - **Population per county**: each county holds its own people, growing toward what its land feeds (fertility, development, farms, capital). People move with the land on conquest, grant, revoke and absorb; levies killed in battle are missed in the counties that sent them; settlers leave the bordering counties; occupation costs the county 20 % of its people.
 - **Living towns**: nothing about buildings is stored; each settlement's look follows from its population. A fixed street plan per town (main roads toward its neighbours, side streets, back lanes, a market square) is generated only when you zoom in, and growth builds the next lots outward: ribbons along the roads first, then the blocks between. Trades come from support values (one shoemaker per ~150 people, a tavern per ~400, a smithy per ~1,500…, after S. John Ross's *Medieval Demographics Made Easy*) and show as shops with awnings, taverns, smithies, tanneries at the edge, chapels, watch towers at the entrances, market stalls and windmills in the fields. Cities get walls; a shrinking town leaves ruins that fade over about a decade; rural counties show a hamlet at their seat. The county panel lists households and trades.
+- **Living towns, second pass** (rules in the spirit of fantasy town generators, our own code):
+  - ten sizes from *Hamlet* to *Metropolis*; a village fills its through-road, and new main roads open as it reaches big village, town, small city and big city (up to six ways);
+  - trades now have a first-building threshold (a hamlet keeps its smith, alehouse and mill), a minimum size for rare ones (jewellers, armourers, colleges) and site needs from the Azgaar map (tanners and dyers by a river, boatwrights on a coast, fishermen on any water); town halls, guild halls, breweries, potters and piers added;
+  - quarters: each craft guild (smiths, tanners, weavers, builders, brewers, potters) settles along one road; market, food and luxury trades take the square; docks and tanneries line the water; homes go from manors by the keep to stone houses, timber houses, cottages, and shanties outside the walls; walls get towers;
+  - density in stages (wall-to-wall core, gaps, loose suburbs); about a third of towns grow in rings;
+  - farmland by climate: temperate towns farmed from scattered farmsteads, dry lands only along rivers (plus a few gardens), cold lands in small fields by the town; water mills on rivers;
+  - houses keep out of the drawn rivers; main roads cross them on bridges;
+  - county panel: site (coast, river, climate), clergy, watchmen, noble households, trades by guild.
 - **Smaller towns**: houses, plots and landmarks drawn at half size; max zoom doubled (96 px/tile).
 
 ### Fixed
@@ -18,9 +26,9 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Known issues
 
-- Town streets and lots can run over rivers (rivers are drawn over land cells, not water).
-- Walls are an outline of the inner town and can cut through a few houses.
-- The first look at the whole map at mid zoom takes ~120 ms while town plans are generated (cached afterwards).
+- Walls are an outline of the inner town: they can cut through a few houses and run over water.
+- Town plans are built progressively (15 per redraw, worst pass ~60 ms) the first time a wide area is seen at mid zoom; until then towns show as outlines.
+- In 2-3 game years no county passes ~2,000 people, so the big tiers (Small city and up) only appear after long games or with farms and development.
 - Trade support values are approximations, not checked against the source.
 - At max zoom the terrain is visibly pixelated (96 px per 4 km tile).
 - Not playtested by hand yet.

@@ -6,7 +6,13 @@ import { availableLevies, armiesOf, countyTerrain, maxArmies, siegeDaysNeeded } 
 import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdingCost, regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
-import { PEOPLE_PER_HOUSEHOLD, tierName, townPopulations, townProfile } from "../sim/game/towns";
+import { PEOPLE_PER_HOUSEHOLD, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
+
+const GUILD_LABEL: Record<string, string> = {
+  market: "Market", food: "Food", textile: "Cloth", leather: "Leather", metal: "Metal", building: "Builders", brewing: "Brewing",
+  pottery: "Pottery", inn: "Inns", luxury: "Luxury", learning: "Learning", religion: "Faith", military: "Watch", waterfront: "Waterfront",
+  governance: "Halls", milling: "Mills",
+};
 import { atWar as realmAtWar, countyTax, domainLimit } from "../sim/game/economy";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
@@ -253,11 +259,17 @@ function renderCounty(state: GameState, id: number): string {
     html += `<div class="spSection">Life <span class="spSub">— ${formatCount(county.population / PEOPLE_PER_HOUSEHOLD)} households</span></div>`;
     if (!built.length) html += `<div class="spSub">Farmsteads across the land; a hamlet of ${formatCount(pops[0]!)} at ${countyName(state, id)}.</div>`;
     built.forEach((h, k) => {
-      const p = townProfile(pops[k]!, h.id * 13 + 5, county.kind); // same seed and kind as the map (markers.ts)
-      const ruins = county.peak > county.population * 1.05 ? ` · <span style="color:var(--red)">empty homes of ${formatCount(county.peak - county.population)} lost</span>` : "";
-      html += `<div class="spRow"><span>${h.name}</span><b>${tierName(p.tier)} · ${formatCount(p.population)}</b></div>`;
-      const top = p.trades.slice(0, 8).map((t) => `${t.name} ${t.count}`).join(" · ");
-      if (top) html += `<div class="spSub" title="${p.trades.map((t) => `${t.name}: ${t.count}`).join("\n")}">${top}${p.trades.length > 8 ? ` · +${p.trades.length - 8} more` : ""}${ruins}</div>`;
+      const site = townSite(state, h.cell);
+      const p = townProfile(pops[k]!, h.id * 13 + 5, county.kind, site); // same seed, kind and site as the map (markers.ts)
+      const where = [site.coast ? "coast" : "", site.river ? "river" : "", site.climate !== "temperate" ? site.climate : ""].filter(Boolean).join(" · ");
+      html += `<div class="spRow"><span>${h.name}${where ? ` <span class="spSub">${where}</span>` : ""}</span><b>${tierName(p.tier)} · ${formatCount(p.population)}</b></div>`;
+      html += `<div class="spSub">Clergy ${p.clergy} · watchmen ${p.watch} · noble households ${p.nobles}</div>`;
+      // Trades by guild, the most numerous first.
+      const byGuild = new Map<string, string[]>();
+      for (const t of p.trades) byGuild.set(t.guild, [...(byGuild.get(t.guild) ?? []), `${t.name} ${t.count}`]);
+      const lines = [...byGuild.entries()].map(([g, list]) => `<b>${GUILD_LABEL[g] ?? g}</b> ${list.join(", ")}`);
+      if (lines.length) html += `<div class="spSub" style="line-height:1.45">${lines.slice(0, 7).join("<br>")}${lines.length > 7 ? `<br>+${lines.length - 7} more guilds` : ""}</div>`;
+      if (k === 0 && county.peak > county.population * 1.05) html += `<div class="spSub" style="color:var(--red)">Empty homes of ${formatCount(county.peak - county.population)} people stand in ruins.</div>`;
     });
   }
   html += `<div class="spSection">Buildings ${county.buildings.length}/${BUILDING_SLOTS}</div>`;

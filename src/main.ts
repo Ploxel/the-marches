@@ -71,10 +71,10 @@ async function bootstrap(): Promise<void> {
     overlayTex.source.scaleMode = "linear";
     const territory = new Sprite(overlayTex);
     const labels = new RealmLabels(state);
-    const markers = new Markers(state, t);
+    const decor = new MapDecor(w, t);
+    const markers = new Markers(state, t, decor.riverCourses);
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
-    const decor = new MapDecor(w, t);
     container.addChild(terrain, decor.under, territory, borders.container, decor.over, markers.settlements, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);

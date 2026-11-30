@@ -32,6 +32,12 @@ const PALETTE: Record<string, string> = {
   h: "#6b5a3e", // dark wood
   v: "#5f86a6", // vat water
   V: "#8a6a3a", // tanning liquor
+  p: "#a8763e", // thatch light
+  P: "#7f5a2e", // thatch shade
+  K: "#b9573a", // kiln brick
+  L: "#3f6f95", // water
+  l: "#6f9cc0", // water light
+  m: "#5d7f45", // garden
 };
 
 const SPRITES = {
@@ -150,6 +156,76 @@ const SPRITES = {
     ".h..h.",
     "ssvvss",
     "SSSSSS",
+  ],
+  // Brewery: barn with a malt-kiln vent and barrels.
+  brewery: [
+    "......kk......",
+    "..bBBBBkkBBb..",
+    ".bBBBBBBBBBBb.",
+    "bbbbbbbbbbbbbb",
+    ".wwwwwwwwwwww.",
+    ".wdwwwddwwwdw.",
+    ".WWWWWddWWWWW.",
+    "hh.hh.........",
+  ],
+  // Potter's kiln: a brick dome beside a little shed.
+  kiln: [
+    "..kk......",
+    ".KKKK.qRq.",
+    "KKKKKKRRRq",
+    "KKxxKKwwww",
+    "KKxxKKwdww",
+    "SSSSSSWWWW",
+  ],
+  // Pier: planks out over the water with a moored boat.
+  pier: [
+    "LlLlLlLlLl",
+    "hhhhhhhhll",
+    "hPPPPPPhLl",
+    "hhhhhhhhll",
+    "LlLnnnLlLl",
+    "lLbbbbblLl",
+  ],
+  // College: a long stone hall with a tower.
+  college: [
+    "..........k.....",
+    ".........sGs....",
+    "..gGGGGGGsssGGg.",
+    ".gGGGGGGGsdsGGGg",
+    "gggggggggssssggg",
+    ".ssssssssssssss.",
+    ".sdsdsdsdsdsdsd.",
+    ".SSSSSSSddSSSSS.",
+  ],
+  // Water mill: a cottage with its wheel in the stream.
+  watermill: [
+    "..qRRRRq...",
+    ".qRRRRRRq..",
+    "qrrrrrrrrq.",
+    ".wwwwwwwwhh",
+    ".wdwwdwwhnh",
+    ".WWWWWWWhhh",
+    "LlLlLlLlLlL",
+  ],
+  // Hovel: low thatched shack.
+  hovel: [
+    "..pppp..",
+    ".pPPPPp.",
+    "pPPPPPPp",
+    ".hhhhhh.",
+    ".hdhhhh.",
+  ],
+  // Manor: grand stone house with a slate roof and a garden.
+  manor: [
+    "...gGGGGGGGGGg...",
+    "..gGGGGGGGGGGGg..",
+    ".gGGGGGGGGGGGGGg.",
+    "ggggggggggggggggg",
+    ".sssssssssssssss.",
+    ".sdsdssdsdssdsds.",
+    ".sssssssddsssssss",
+    ".SSSSSSSddSSSSSS.",
+    "mmmmmmm...mmmmmmm",
   ],
   // Ruin: roofless broken walls.
   ruin: [
