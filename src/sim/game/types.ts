@@ -85,6 +85,8 @@ export interface County {
   control: number; // 0..100
   buildings: BuildingId[];
   construction: { id: BuildingId; daysLeft: number } | null;
+  /** v0.4 navy: a ship on the slipway (missing in old saves). */
+  shipyard?: { type: ShipType; daysLeft: number } | null;
   /** Levies available to raise right now (D-42). */
   levies: number;
   /** People living here (v0.2): grows toward countyPopCap, moves with the land. */
@@ -150,6 +152,25 @@ export interface Army {
   siegeNext?: number;
   /** Battle id while fighting, 0 otherwise (D-48). */
   battle: number;
+  /** v0.4 navy: the fleet carrying this army (0 or missing = on land / hired ships). */
+  fleet?: number;
+}
+
+/** v0.4 navy (after EU5). */
+export type ShipType = "galley" | "cog" | "warship" | "transport";
+
+export interface Fleet {
+  id: number;
+  owner: number;
+  /** Port (coastal county) it is at, or sails from. */
+  county: number;
+  /** Ports ahead along sea routes; progress 0..1 toward path[0]. */
+  path: number[];
+  progress: number;
+  ships: Record<ShipType, number>;
+  morale: number;
+  /** Enemy fleet battle this day (set by navyTick). */
+  fighting: boolean;
 }
 
 /** What happened in a finished battle, for the player's battle report. */
@@ -236,6 +257,11 @@ export type Command =
   | { kind: "move"; army: number; county: number }
   | { kind: "disband"; army: number }
   | { kind: "buyRegiment"; type: RegimentType }
+  | { kind: "buildShip"; county: number; ship: ShipType }
+  | { kind: "moveFleet"; fleet: number; county: number }
+  | { kind: "boardFleet"; army: number; fleet: number }
+  | { kind: "landArmy"; army: number }
+  | { kind: "disbandFleet"; fleet: number }
   | { kind: "build"; county: number; building: BuildingId }
   | { kind: "convert"; county: number; holding: HoldingKind }
   | { kind: "foundHolding"; county: number; cell: number; holding: HoldingKind }
@@ -308,6 +334,9 @@ export interface GameState {
   lastAggression: Record<number, number>;
   regiments: Regiment[];
   nextRegimentId: number;
+  /** v0.4 navy (missing in old saves). */
+  fleets?: Fleet[];
+  nextFleetId?: number;
   characters: Character[];
   nextCharacterId: number;
   commands: Command[];

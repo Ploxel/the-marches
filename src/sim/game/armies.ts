@@ -553,7 +553,7 @@ export function armiesTick(state: GameState): void {
   battlesTick(state);
 
   for (const army of state.armies) {
-    if (army.size <= 0 || army.battle) continue;
+    if (army.size <= 0 || army.battle || army.fleet) continue; // aboard a fleet: carried by navy.ts
     if (army.state === "gathering") {
       if (state.tick < army.readyTick) continue;
       army.state = army.path.length ? "moving" : "idle";

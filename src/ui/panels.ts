@@ -16,6 +16,8 @@ const GUILD_LABEL: Record<string, string> = {
 };
 import { atWar as realmAtWar, countyTax, countyTaxParts } from "../sim/game/economy";
 import { partsTip, tipAttr } from "./tooltip";
+import { SHIPS, SHIP_TYPES, isPort, shipBlocker } from "../sim/game/navy";
+import { leviesAway } from "../sim/game/levies";
 import { renderWindow } from "./windows";
 import { weatherLine, weatherTip } from "./weatherUi";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
@@ -25,7 +27,7 @@ import { TITLE_COST, duchyHeld, duchyOf, titleBlocker, titlesOf } from "../sim/g
 import { LEVY_SHARE, TAX_SHARE, vassalTribute } from "../sim/game/economy";
 import { OBLIGATION_TEXT, absorbBlocker, grantBlocker, offerVassalageBlocker, revokeBlocker, vassalageScore, VASSAL_ACCEPT, ABSORB_GOLD_PER_COUNTY } from "../sim/game/vassals";
 import { blocArea, topLiege, vassalsOf } from "../sim/game/territory";
-import type { CasusBelli, Command, GameState, HoldingKind, PactKind, PeaceKind, War } from "../sim/game/types";
+import type { CasusBelli, Command, GameState, HoldingKind, PactKind, PeaceKind, ShipType, War } from "../sim/game/types";
 import {
   allies,
   casusBelli,
@@ -139,6 +141,9 @@ function onAction(act: string, arg: string): void {
       break;
     case "road":
       if (mode?.kind === "county") issue({ kind: "buildRoad", a: mode.county, b: Number(arg) });
+      break;
+    case "ship":
+      if (mode?.kind === "county") issue({ kind: "buildShip", county: mode.county, ship: arg as ShipType });
       break;
     case "convert":
       if (mode?.kind === "county") issue({ kind: "convert", county: mode.county, holding: arg as HoldingKind });
@@ -307,11 +312,24 @@ function renderCounty(state: GameState, id: number): string {
       for (const t of p.trades) byGuild.set(t.guild, [...(byGuild.get(t.guild) ?? []), `${t.name} ${t.count}`]);
       const lines = [...byGuild.entries()].map(([g, list]) => `<b>${GUILD_LABEL[g] ?? g}</b> ${list.join(", ")}`);
       if (lines.length) html += `<div class="spSub" style="line-height:1.45">${lines.slice(0, 7).join("<br>")}${lines.length > 7 ? `<br>+${lines.length - 7} more guilds` : ""}</div>`;
-      if (k === 0 && county.peak > county.population * 1.05) html += `<div class="spSub" style="color:var(--red)">Empty homes of ${formatCount(county.peak - county.population)} people stand in ruins.</div>`;
+      const away = leviesAway(state).get(id) ?? 0;
+      if (k === 0 && away >= 1) html += `<div class="spSub">${formatCount(away)} men are away at war; their fields yield less until they come home.</div>`;
+      else if (k === 0 && county.peak > county.population * 1.05) html += `<div class="spSub" style="color:var(--red)">Empty homes of ${formatCount(county.peak - county.population)} people stand in ruins.</div>`;
     });
   }
   // Roads (v0.2): one per neighbouring county; they carry bridges, speed armies and bring trade.
   if (mine) {
+    // v0.4 navy: a port's shipyard.
+    if (isPort(state, id)) {
+      const yard = county.shipyard;
+      html += `<div class="spSection">Shipyard <span class="spSub">— ${yard ? `${SHIPS[yard.type].label} on the slipway, ${yard.daysLeft} days` : "a port on the sea routes"}</span></div>`;
+      html += `<div class="spGrid">` + SHIP_TYPES.map((t) => {
+        const why = shipBlocker(state, player, id, t);
+        const st = SHIPS[t];
+        const tip = `<div class="tipTitle">${st.label}</div>${st.blurb}<table><tr><td>Attack</td><td>${st.attack}</td></tr><tr><td>Hull</td><td>${st.hull}</td></tr><tr><td>Speed</td><td>${st.speed} km/day</td></tr><tr><td>Carries</td><td>${st.capacity} men</td></tr><tr><td>Upkeep</td><td>${st.upkeep}/mo</td></tr></table>`;
+        return `<button class="spBtn" data-act="ship" data-arg="${t}" ${why ? "disabled" : ""}${tipAttr(tip + (why ? `<div class="tipNote">${why}</div>` : ""))}>${st.label}<small>${st.cost}g · ${st.days}d</small></button>`;
+      }).join("") + `</div>`;
+    }
     const land = state.links[id]!.filter((l) => !l.sea);
     if (land.length) {
       html += `<div class="spSection">Roads <span class="spSub">— to the neighbouring counties</span></div>`;

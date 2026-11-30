@@ -236,7 +236,7 @@ function pursuitPower(state: GameState, armies: Army[]): number {
 /** Join every hostile pair of armies sharing a county into battles. */
 function startBattles(state: GameState): void {
   // Armies at sea can't be brought to battle (CK3: fights happen on land).
-  const free = state.armies.filter((a) => !a.battle && a.state !== "routed" && a.size > 0 && !atSea(state, a));
+  const free = state.armies.filter((a) => !a.battle && a.state !== "routed" && a.size > 0 && !atSea(state, a) && !a.fleet);
   for (const a of free) {
     if (a.battle) continue;
     // Reinforce an ongoing battle in this county.

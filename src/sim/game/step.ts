@@ -1,6 +1,7 @@
 // One simulation tick = one day (D-36). Order: player commands → bots →
 // claims → armies → counties → military → characters → economy → win check.
 // Player input only ever reaches the state through state.commands.
+import { boardFleet, buildShip, carried, landArmy, moveFleet, navyTick } from "./navy";
 import { spawnPlayer } from "./createGame";
 import { botsTick } from "./bots";
 import { armiesTick, assault, assignCommander, disbandArmy, mergeArmies, orderMove, raiseArmy, splitArmy } from "./armies";
@@ -39,6 +40,32 @@ function applyCommand(state: GameState, cmd: Command): void {
       const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
       if (army) disbandArmy(state, army);
       return;
+    }
+    case "buildShip": {
+      const realm = state.realms[state.playerId]!;
+      buildShip(state, realm, cmd.county, cmd.ship);
+      break;
+    }
+    case "moveFleet": {
+      const f = (state.fleets ?? []).find((x) => x.id === cmd.fleet && x.owner === state.playerId);
+      if (f) moveFleet(state, f, cmd.county);
+      break;
+    }
+    case "boardFleet": {
+      const a = state.armies.find((x) => x.id === cmd.army && x.owner === state.playerId);
+      const f = (state.fleets ?? []).find((x) => x.id === cmd.fleet);
+      if (a && f) boardFleet(state, a, f);
+      break;
+    }
+    case "landArmy": {
+      const a = state.armies.find((x) => x.id === cmd.army && x.owner === state.playerId);
+      if (a) landArmy(state, a);
+      break;
+    }
+    case "disbandFleet": {
+      const f = (state.fleets ?? []).find((x) => x.id === cmd.fleet && x.owner === state.playerId);
+      if (f && !f.path.length && state.countyOwner[f.county] === f.owner && !carried(state, f).length) state.fleets = state.fleets!.filter((x) => x !== f);
+      break;
     }
     case "buyRegiment":
       if (playing) buyRegiment(state, player, cmd.type);
@@ -160,6 +187,7 @@ export function step(state: GameState): void {
     }
   });
   armiesTick(state);
+  navyTick(state);
   diplomacyTick(state);
   vassalsTick(state);
   duchiesTick(state);

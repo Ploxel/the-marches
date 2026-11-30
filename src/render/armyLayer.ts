@@ -159,6 +159,7 @@ export class ArmyLayer {
       c.y += (p.y - c.y) * k;
       c.root.position.set(c.x, c.y);
       c.root.scale.set(inv);
+      c.root.visible = !army.fleet; // aboard a fleet: the fleet's token shows it (v0.4)
       c.root.alpha = army.state === "routed" ? 0.5 : 1;
       const text = formatCount(army.size);
       if (c.label.text !== text) c.label.text = text;

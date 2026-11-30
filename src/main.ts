@@ -12,6 +12,8 @@ import { topLiege } from "./sim/game/territory";
 import { DAYLIGHT_MAX_SPEED, SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
 import { Sunlight, darkness, moonlight } from "./render/sunlight";
 import { WeatherLayer } from "./render/weatherLayer";
+import { FleetLayer } from "./render/fleetLayer";
+import { boardBlocker, isPort } from "./sim/game/navy";
 import type { GameState, HoldingKind } from "./sim/game/types";
 import { HOLDING_MIN_SPACING, holdingBlocker } from "./sim/game/actions";
 import type { World, WorldTiles } from "./sim/world/world";
@@ -56,6 +58,7 @@ interface Session {
   roads: RoadLayer;
   sun: Sunlight;
   weather: WeatherLayer;
+  fleets: FleetLayer;
 }
 
 async function bootstrap(): Promise<void> {
@@ -98,15 +101,16 @@ async function bootstrap(): Promise<void> {
     const roads = new RoadLayer(state, t, subgrid);
     const sun = new Sunlight(w.width, w.height);
     const weather = new WeatherLayer(w, t);
+    const fleets = new FleetLayer(state, t);
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
-    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
+    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads, sun, weather };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads, sun, weather, fleets };
   }
 
   const randomSeed = () => Math.floor(Math.random() * 1e6);
@@ -170,6 +174,22 @@ async function bootstrap(): Promise<void> {
       if (army?.battle) openBattle(army.battle);
     },
     onAssignCommander: (army, character) => session.state.commands.push({ kind: "assignCommander", army, character }),
+    onBoard: () => {
+      const s = session.state;
+      const army = s.armies.find((a) => a.id === session.armies.selected);
+      if (!army) return;
+      const fleet = (s.fleets ?? []).find((f) => f.owner === army.owner && f.county === army.county && !f.path.length && !boardBlocker(s, army, f));
+      if (!fleet) return showToast("No fleet of yours in this port with room for this army.");
+      s.commands.push({ kind: "boardFleet", army: army.id, fleet: fleet.id });
+      session.fleets.selected = fleet.id;
+      session.armies.selection = [];
+      showToast("Aboard. Right-click a coastal county to set sail; the army lands when the fleet arrives.");
+    },
+    onLand: (army) => session.state.commands.push({ kind: "landArmy", army }),
+    onDisbandFleet: (fleet) => {
+      session.state.commands.push({ kind: "disbandFleet", fleet });
+      session.fleets.selected = 0;
+    },
     onDisband: () => {
       const sel = session.armies.selected;
       if (sel) session.state.commands.push({ kind: "disband", army: sel });
@@ -236,7 +256,20 @@ async function bootstrap(): Promise<void> {
     session.camera.centerOn(p.x, p.y);
   };
   onSelectArmy(selectArmy);
-  initOutliner({ selectArmy, openWar: (id) => openWar(id), openCounty: (id) => openCounty(id) });
+  initOutliner({
+    selectArmy,
+    openWar: (id) => openWar(id),
+    openCounty: (id) => openCounty(id),
+    selectedFleet: () => session.fleets.selected,
+    selectFleet: (id) => {
+      const f = (session.state.fleets ?? []).find((x) => x.id === id);
+      if (!f) return;
+      session.fleets.selected = id;
+      session.armies.selection = [];
+      const p = session.fleets.position(f);
+      session.camera.centerOn(p.x, p.y);
+    },
+  });
   const modes = initMapModes((m) => session?.overlay.setMode(m));
   let lastSpeed = 2;
   window.addEventListener("keydown", (e) => {
@@ -248,11 +281,12 @@ async function bootstrap(): Promise<void> {
       if (gameMenuOpen()) return toggleGameMenu(false);
       if (mainMenuOpen()) return;
       const panelOpen = !document.getElementById("sidePanel")!.classList.contains("hidden");
-      if (placing || panelOpen || session.armies.selected || session.armies.selection.length) {
+      if (placing || panelOpen || session.armies.selected || session.armies.selection.length || session.fleets.selected) {
         if (placing) cancelPlacing();
         closePanel();
         session.armies.selected = 0;
         session.armies.selection = [];
+        session.fleets.selected = 0;
       } else toggleGameMenu(true);
       return;
     }
@@ -457,6 +491,7 @@ async function bootstrap(): Promise<void> {
     const county = countyAt(e.clientX, e.clientY);
     if (d.button === 2) {
       if (placing) cancelPlacing();
+      else if (session.fleets.selected && county >= 0) orderFleet(county);
       else if (county >= 0) orderSelected(county);
       return;
     }
@@ -474,6 +509,18 @@ async function bootstrap(): Promise<void> {
     const battle = session.armies.pickBattle(x, y, session.camera.scale);
     if (battle) {
       openBattle(battle);
+      return;
+    }
+    // v0.4: fleets first (they ride offshore, armies stand at seats).
+    const pickedFleet = session.fleets.pick(x, y, session.camera.scale);
+    const fleet = (s.fleets ?? []).find((f) => f.id === pickedFleet);
+    if (fleet && fleet.owner === s.playerId) {
+      session.fleets.selected = fleet.id;
+      session.armies.selection = [];
+      return;
+    }
+    if (session.fleets.selected) {
+      session.fleets.selected = 0;
       return;
     }
     const picked = session.armies.pick(x, y, session.camera.scale);
@@ -496,6 +543,18 @@ async function bootstrap(): Promise<void> {
     placing = null;
     placingWhy = null;
     session.markers.clearGhost();
+  }
+
+  function orderFleet(county: number): void {
+    const s = session.state;
+    const f = (s.fleets ?? []).find((x) => x.id === session.fleets.selected);
+    if (!f) return;
+    if (!isPort(s, county)) {
+      showToast("Fleets sail from port to port: right-click a coastal county.");
+      return;
+    }
+    s.commands.push({ kind: "moveFleet", fleet: f.id, county });
+    session.markers.pulse(county, true, performance.now(), session.camera.scale);
   }
 
   function orderSelected(county: number): void {
@@ -585,6 +644,8 @@ async function bootstrap(): Promise<void> {
     renderClock(state, dayFrac, daylight);
     renderMoon(day);
     session.armies.update(camera.scale, dt / 1000);
+    session.fleets.dayFrac = state.phase === "play" ? dayFrac : 0;
+    session.fleets.update(camera.scale);
     if (overlay.update()) overlayTex.source.update();
     frame++;
     // Redraw zoom-dependent layers as soon as the zoom bucket changes.
@@ -615,7 +676,7 @@ async function bootstrap(): Promise<void> {
     hudAcc += dt;
     if (hudAcc > 150) {
       hudAcc = 0;
-      renderHud(state, session.armies.selected);
+      renderHud(state, session.armies.selected, session.fleets.selected);
       renderBattleReport(state);
       renderPanels(state);
       renderRail();

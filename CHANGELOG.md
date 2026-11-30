@@ -4,6 +4,12 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ## [Unreleased] — v0.4 army rework (branch `ccr-f3e2828c-qrt4h4`)
 
+### Added
+
+- **Navy** (after EU5): ships are built in the shipyard of any port (a coastal county with a settlement and sea routes) — **galleys** (cheap; strong in the shallows, weak on the open sea), **cogs** (fast, carry 150), **warships** (the line of battle) and **transports** (carry 400, helpless in a fight). Fleets sail port to port along the sea routes at their slowest ship (60–90 km/day). **Armies board** a fleet of yours in their port (army panel: Board fleet) and land on their own when it arrives. **Naval battles**: hostile fleets in one port fight; the beaten one flees home; men aboard sunk ships drown. **Blockade**: an enemy fleet in your port cuts its tax by a quarter. Fleets cost upkeep. Fleet panel, fleet tokens with their course, Fleets in the outliner, Shipyard in the county window. AI crowns with a port capital keep a small fleet there.
+- **Hired ships** (the old CK3-style embarking) stay for realms without a fleet, but are slower (5 days to board) and dearer (×3 upkeep).
+- **Unit catalogue** (`src/sim/game/unitCatalog.ts`): some forty units by culture and race — humans by culture, elves, dwarves, orcs, goblins, halflings, giantkin, beastfolk, war beasts and magic — and **mythic beasts** that will roam the map on their own (an elder dragon nobody owns, trolls, a kraken…). Design data: almost all are placeholders until cultures and races exist.
+
 ### Changed
 
 - **Quality over numbers** (after EU5 and CK3): only as many men fight at once as the field is wide (2,400 on open ground, ×0.7 in forests and hills, ×0.45 in mountains, ×0.85 across a river); the rest wait behind and step in as the front falls. Armour and spears take the front, then horse, then levies; archers shoot from behind the line.

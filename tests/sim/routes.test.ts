@@ -49,7 +49,7 @@ describe("routes between counties", () => {
     expect(all.some(({ l }) => l.sea)).toBe(true);
   });
 
-  test("an embarked army is at sea: no battles, double upkeep, then it lands", () => {
+  test("an army on hired ships is at sea: no battles, triple upkeep, then it lands", () => {
     const s = started(6, true);
     const p = s.realms[s.playerId]!;
     for (let c = 0; c < s.countyOwner.length; c++) if (s.countyOwner[c] === p.id) s.counties[c]!.levies = 300;
@@ -67,7 +67,7 @@ describe("routes between counties", () => {
     const onLand = armyUpkeep(s, army);
     step(s);
     expect(atSea(s, army)).toBe(true);
-    expect(armyUpkeep(s, army)).toBeCloseTo(onLand * 4, 5); // home upkeep is halved; at sea it doubles
+    expect(armyUpkeep(s, army)).toBeCloseTo(onLand * 6, 5); // home upkeep is halved; on hired ships it triples (v0.4)
     expect(linkDays(s, link)).toBeGreaterThan(3);
     for (let d = 0; d < 60 && army.path.length; d++) step(s);
     expect(army.county).toBe(link.to);

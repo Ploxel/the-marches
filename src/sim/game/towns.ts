@@ -10,6 +10,7 @@
 // values are our own approximations, rounded and grouped for the game.
 import type { County, GameState, HoldingKind } from "./types";
 import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
+import { leviesAway } from "./levies";
 
 /** How a trade shows on the map. */
 export type TradeKind = "shop" | "tavern" | "smithy" | "tannery" | "mill" | "chapel" | "guard" | "brewery" | "pottery" | "dock" | "hall" | "school";
@@ -221,8 +222,11 @@ const PEAK_DECAY_PER_DAY = 0.0002; // ruins fade over a decade or so
 /** Daily: remember each county's recent peak population (ruins are drawn between it and the present). */
 export function townsTick(state: GameState): void {
   if (!isWeekTick(state.tick)) return; // v0.3 weekly cycle
+  // Men away at war still have homes: they count toward the peak, so their towns show no ruins (v0.4).
+  const away = leviesAway(state);
   for (const c of state.counties) {
-    if (c.population >= c.peak) c.peak = c.population;
-    else c.peak = Math.max(c.population, c.peak - c.peak * PEAK_DECAY_PER_DAY * DAYS_PER_WEEK);
+    const pop = c.population + (away.get(c.id) ?? 0);
+    if (pop >= c.peak) c.peak = pop;
+    else c.peak = Math.max(pop, c.peak - c.peak * PEAK_DECAY_PER_DAY * DAYS_PER_WEEK);
   }
 }

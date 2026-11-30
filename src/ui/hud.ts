@@ -11,6 +11,7 @@ import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap } from "../sim/game/counties";
 import { partsTip } from "./tooltip";
+import { SHIPS, SHIP_TYPES, boardBlocker, carried, carriedMen, fleetCapacity, fleetSpeed } from "../sim/game/navy";
 import { armyQuality, qualityLabel } from "../sim/game/quality";
 import { openWindow } from "./panels";
 import { PORTRAIT_SVG } from "./windows";
@@ -35,6 +36,9 @@ export interface HudHandlers {
   onRestart(): void;
   onDiplomacy(): void;
   onOpenWar(war: number): void;
+  onBoard(): void;
+  onLand(army: number): void;
+  onDisbandFleet(fleet: number): void;
 }
 
 const STATE_TEXT: Record<string, string> = {
@@ -82,6 +86,16 @@ export function initHud(h: HudHandlers): void {
     h.onAssignCommander(Number(sel.dataset.army), Number(sel.value));
   });
   $("restartBtn").addEventListener("click", () => h.onRestart());
+  fleetHandlers = h;
+  $("boardBtn").addEventListener("click", () => h.onBoard());
+  $("fleetAboard").addEventListener("pointerdown", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-land]");
+    if (b) h.onLand(Number(b.dataset.land));
+  });
+  $("fleetDisband").addEventListener("click", () => {
+    const id = Number($("fleetPanel").dataset.fleet);
+    if (id) h.onDisbandFleet(id);
+  });
   $("portraitBtn").innerHTML = PORTRAIT_SVG;
   $("realmBanner").addEventListener("click", () => openWindow("realm"));
   $("portraitBtn").addEventListener("click", () => openWindow("character"));
@@ -141,7 +155,32 @@ export function renderClock(state: GameState, dayFrac: number, showTime: boolean
   $("clock").title = `Years counted ${activeCalendar().eraName} (${activeCalendar().era}).`;
 }
 
-export function renderHud(state: GameState, selectedArmy = 0): void {
+let fleetHandlers: HudHandlers | null = null;
+
+/** v0.4 navy: the selected fleet's panel. */
+function renderFleet(state: GameState, id: number): void {
+  const f = (state.fleets ?? []).find((x) => x.id === id);
+  $("fleetPanel").classList.toggle("hidden", !f);
+  if (!f) return;
+  $("fleetPanel").dataset.fleet = String(f.id);
+  void fleetHandlers;
+  const owner = state.realms[f.owner]!;
+  $("fleetBanner").style.background = hex(owner.color);
+  $("fleetName").textContent = `Fleet of ${owner.name}`;
+  $("fleetState").textContent = f.fighting ? `Fighting off ${countyName(state, f.county)}!` : f.path.length ? `Sailing to ${countyName(state, f.path[f.path.length - 1]!)}` : `In port at ${countyName(state, f.county)}`;
+  const men = carriedMen(state, f);
+  const html = SHIP_TYPES.filter((t) => f.ships[t] > 0).map((t) => `<span class="tag" title="${SHIPS[t].blurb}">${SHIPS[t].label} ${f.ships[t]}</span>`).join("");
+  if ($("fleetShips").innerHTML !== html) $("fleetShips").innerHTML = html;
+  $("fleetCapacity").textContent = `${formatCount(men)} / ${formatCount(fleetCapacity(f))} men`;
+  $("fleetSpeed").textContent = `${fleetSpeed(f)} km/day`;
+  const aboard = carried(state, f);
+  const rows = aboard.map((a) => `<div class="armyRow"><span>Army · ${formatCount(a.size)} men</span>${f.path.length ? "" : `<button type="button" data-land="${a.id}">Land</button>`}</div>`).join("") || `<div class="armyRow dim">No troops aboard — select an army in this port and press Board.</div>`;
+  if ($("fleetAboard").innerHTML !== rows) $("fleetAboard").innerHTML = rows;
+  $<HTMLButtonElement>("fleetDisband").disabled = !!f.path.length || !!aboard.length || state.countyOwner[f.county] !== f.owner;
+}
+
+export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0): void {
+  renderFleet(state, selectedFleet);
   const player = state.realms[state.playerId]!;
 
   $("spawnToast").classList.toggle("hidden", state.phase !== "spawn");
@@ -228,6 +267,13 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     const limit = supplyLimit(state, army.county, army.owner);
     $("armySupply").textContent = `${formatCount(men)} / ${formatCount(limit)}${men > limit ? " · attrition!" : ""}`;
     $("armySupply").style.color = men > limit ? "var(--red)" : "";
+    // v0.4 navy: board a fleet of yours in this port.
+    const docked = (state.fleets ?? []).filter((f) => f.owner === army.owner && f.county === army.county && !f.path.length);
+    const canBoard = docked.find((f) => !boardBlocker(state, army, f));
+    const boardBtn = $<HTMLButtonElement>("boardBtn");
+    boardBtn.classList.toggle("hidden", !docked.length || !!army.fleet);
+    boardBtn.disabled = army.owner !== state.playerId || !canBoard;
+    boardBtn.title = canBoard ? "Board the fleet in this port; it carries the army and lands it where it sails" : docked[0] ? boardBlocker(state, army, docked[0]) ?? "" : "";
     $("armyWeather").textContent = weatherLine(state, army.county);
     $("armyWeatherRow").dataset.tip = weatherTip(state, army.county, army.owner);
     const sieging = army.state === "siege";

@@ -8,11 +8,14 @@ import { cbLabel, sideOf, warscore, warsOf } from "../sim/game/diplomacy";
 import { BUILDINGS } from "../sim/game/units";
 import { ROAD_NAMES } from "../sim/game/roads";
 import { formatCount } from "../render/labels";
+import { carriedMen, fleetsOf, shipCount } from "../sim/game/navy";
 
 export interface OutlinerHooks {
   selectArmy(id: number): void;
   openWar(id: number): void;
   openCounty(id: number): void;
+  selectFleet(id: number): void;
+  selectedFleet(): number;
 }
 
 const I = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -21,6 +24,7 @@ const ICON: Record<string, string> = {
   armies: I("M4 4l10 10M4 4v3l9 9M4 4h3l9 9M20 4L10 14M20 4v3l-9 9M20 4h-3l-9 9"),
   wars: I("M5 3v18M5 4h12l-3 4 3 4H5"),
   works: I("M4 20h16M6 20V10l6-5 6 5v10M10 20v-5h4v5"),
+  fleets: I("M3 15h18l-3 4H6zM12 15V4M12 5l6 7h-6"),
 };
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 const folded = new Set<string>();
@@ -44,6 +48,7 @@ export function initOutliner(h: OutlinerHooks): void {
     if (!item) return;
     const [kind, id] = item.dataset.go!.split(":");
     if (kind === "army") hooks.selectArmy(Number(id));
+    else if (kind === "fleet") hooks.selectFleet(Number(id));
     else if (kind === "war") hooks.openWar(Number(id));
     else hooks.openCounty(Number(id));
   });
@@ -60,6 +65,8 @@ export function renderOutliner(state: GameState, selected: number): void {
   const sections: [string, string, string[]][] = [];
   sections.push(["armies", "Armies", armiesOf(state, p.id).map((a) =>
     `<button type="button" class="olItem${a.id === selected ? " on" : ""}" data-go="army:${a.id}"><b>${formatCount(a.size)}</b> ${countyName(state, a.county)}<span>${a.battle ? "in battle" : a.state}${a.path.length ? " →" : ""}</span></button>`)]);
+  sections.push(["fleets", "Fleets", fleetsOf(state, p.id).map((f) =>
+    `<button type="button" class="olItem${f.id === hooks.selectedFleet() ? " on" : ""}" data-go="fleet:${f.id}"><b>${shipCount(f)}</b> ships · ${countyName(state, f.county)}<span>${f.fighting ? "fighting" : f.path.length ? "sailing" : carriedMen(state, f) ? `${formatCount(carriedMen(state, f))} aboard` : "in port"}</span></button>`)]);
   sections.push(["wars", "Wars", warsOf(state, p.id).map((w) => {
     const mine = sideOf(w, p.id) === 0;
     const s = Math.round(warscore(state, w) * (mine ? 1 : -1));

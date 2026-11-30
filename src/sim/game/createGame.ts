@@ -108,6 +108,8 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     lastAggression: {},
     regiments: [],
     nextRegimentId: 1,
+    fleets: [],
+    nextFleetId: 1,
     characters: [],
     nextCharacterId: 1,
     commands: [],

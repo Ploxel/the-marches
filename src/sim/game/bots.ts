@@ -4,6 +4,7 @@
 // march on the war goal and other enemy counties. Minor polities only defend.
 import { UPKEEP_PER_MAN, maxPopulation } from "./economy";
 import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garrison, maxArmies, mergeArmies, orderMove, raiseArmy } from "./armies";
+import { SHIPS, buildShip, fleetsOf, isPort, shipBlocker, shipCount } from "./navy";
 import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentsOfRealm, startBuilding } from "./actions";
 import { countiesOf, levyCap } from "./counties";
 import { bestFreeCommander } from "./characters";
@@ -14,7 +15,7 @@ import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
 import { ABSORB_GOLD_PER_COUNTY, absorbBlocker, absorbVassal, grantBlocker, grantCounty, offerVassalage, offerVassalageBlocker } from "./vassals";
 import { domainLimit } from "./economy";
 import { charactersOf } from "./characters";
-import type { Army, BuildingId, CasusBelli, GameState, Realm, RegimentType } from "./types";
+import type { ShipType, Army, BuildingId, CasusBelli, GameState, Realm, RegimentType } from "./types";
 import { buildRoad, roadCost, roadLevel } from "./roads";
 
 export const BOT_THINK_INTERVAL = 6; // days
@@ -72,6 +73,16 @@ function invest(state: GameState, realm: Realm): void {
   const reserve = 120;
   if (tryClaim(state, realm)) return;
   if (tryFoundHolding(state, realm, reserve)) return;
+  // v0.4 navy: a coastal crown keeps a small fleet at its capital — warships to guard, transports to carry.
+  if (realm.capital >= 0 && isPort(state, realm.capital) && realm.counties >= 6) {
+    const ships = fleetsOf(state, realm.id).reduce((s, f) => s + shipCount(f), 0);
+    const want = Math.min(8, 2 + Math.floor(realm.counties / 12));
+    const type: ShipType = ships % 3 === 2 ? "transport" : "warship";
+    if (ships < want && realm.gold > SHIPS[type].cost + reserve * 2 + claimCost(realm) && !shipBlocker(state, realm, realm.capital, type)) {
+      buildShip(state, realm, realm.capital, type);
+      return;
+    }
+  }
   const owned = regimentsOfRealm(state, realm.id).length;
   const next = AI_BUY_ORDER[owned % AI_BUY_ORDER.length]!;
   const affordableUpkeep = realm.upkeep + UNITS[next].upkeep <= realm.income * MAX_UPKEEP_SHARE;

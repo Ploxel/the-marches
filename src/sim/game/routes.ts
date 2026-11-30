@@ -25,7 +25,8 @@ export interface Link {
   km: number;
 }
 
-export const EMBARK_DAYS = 3;
+/** Hired ships (no fleet of your own): slow to gather and board (v0.4: 3 → 5 days). */
+export const EMBARK_DAYS = 5;
 export const SAIL_KM_PER_DAY = 60;
 /** Sea links reach this far (tiles) between coastal counties, nearest first, at most SEA_LINKS each. */
 const SEA_RANGE = 60;

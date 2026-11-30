@@ -22,6 +22,7 @@ import { applyLosses } from "./armyUnits";
 import { DAYS_PER_MONTH, DAYS_PER_WEEK, dateOf, isWeekTick } from "./calendar";
 import { harvestFactors } from "./climate";
 import { levyYield } from "./levies";
+import { blockadeFactor, fleetUpkeep } from "./navy";
 import { SKY_NAMES, seasonLabel } from "../world/weather";
 
 
@@ -37,8 +38,8 @@ const DEBT_LIMIT_MONTHS = 40;
 export const UPKEEP_PER_MAN = 0.0105; // gold/month
 const HOME_SUPPLY_RANGE = 110; // px (~440 km) from an own county
 const HOME_UPKEEP_FACTOR = 0.5;
-/** Embarked armies pay for their ships (v0.2, CK3-style). */
-const SEA_UPKEEP_FACTOR = 2;
+/** Armies on hired ships pay for them (v0.2, CK3-style; v0.4: ×3 — your own fleet is far cheaper). */
+const SEA_UPKEEP_FACTOR = 3;
 const SUPPLY_COST_PER_PX = 0.006;
 const SUPPLY_COST_MAX = 3;
 const DEBT_DESERTION_PER_TICK = 0.0015;
@@ -83,6 +84,7 @@ export function countyTaxParts(state: GameState, county: County): Part[] | null 
     { label: "Market", value: county.buildings.includes("market") ? 1.35 : 1, mul: true },
     { label: "Duchy title", value: duchyOf(state, county.id).holder === realm.id ? TITLE_TAX : 1, mul: true }, // D-64
     { label: "Roads", value: roadTrade(state, county.id), mul: true },
+    { label: "Blockade", value: blockadeFactor(state, county.id), mul: true },
   ];
 }
 
@@ -195,6 +197,8 @@ export function upkeepParts(state: GameState, realm: Realm): Part[] {
   const parts: Part[] = [];
   if (n) parts.push({ label: `Armies in the field (${n})`, value: armies });
   if (home) parts.push({ label: "Men-at-arms at home", value: home });
+  const ships = fleetUpkeep(state, realm.id);
+  if (ships) parts.push({ label: "Fleets", value: ships });
   const roads = roadUpkeep(state, realm.id);
   if (roads) parts.push({ label: "Roads", value: roads });
   return parts;

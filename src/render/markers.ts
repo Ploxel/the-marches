@@ -19,6 +19,7 @@ import { Container, Graphics, Text, TextStyle } from "pixi.js";
 import { circumference, longestEdge, pointInConvex, planTown, splitConvex, type Building, type TownPlan } from "./townPlan";
 import { EMPTY_CELL, ROAD_CELL, lineCells, polyCells, rasterizeTown, toRuns, type TownRaster } from "./townGrid";
 import { PEOPLE_PER_ROOF, WALLED_TIER, roofsOf, townPopulations, townProfile, townSite, settlementTier, type Guild, type TownSite, type TradeKind } from "../sim/game/towns";
+import { leviesAway } from "../sim/game/levies";
 import type { GameState, Holding } from "../sim/game/types";
 import type { WorldTiles } from "../sim/world/world";
 import { formatCount } from "./labels";
@@ -659,8 +660,10 @@ export class Markers {
     const { state } = this;
     const county = state.counties[c]!;
     const built = county.holdings.filter((h) => h.daysLeft <= 0);
-    const pops = townPopulations(county);
-    const ratio = county.population > 0 ? county.peak / county.population : 1;
+    // Men away at war keep their homes (v0.4): draw the town as if they were in.
+    const away = leviesAway(state).get(c) ?? 0;
+    const pops = townPopulations(away ? { ...county, population: county.population + away } : county);
+    const ratio = county.population + away > 0 ? Math.max(1, county.peak / (county.population + away)) : 1;
     if (!built.length) {
       const s = this.seat(c);
       return [{ id: RURAL_ID + c, county: c, cell: state.geo.counties[c]!.seat, name: state.geo.counties[c]!.name, ...s, principal: true, rural: true, pop: pops[0]!, peak: pops[0]! * ratio }];

@@ -231,8 +231,12 @@
       .modeBtn.on { color: #1b150e; background: var(--gold); border-color: var(--gold); }
       #modeLegend { display: flex; align-items: center; gap: 6px; color: var(--muted); }
       #modeRamp { height: 8px; flex: 1; border-radius: 2px; background: linear-gradient(90deg, rgb(247,236,196), rgb(240,190,110), rgb(214,120,60), rgb(160,50,40), rgb(80,16,28)); }
+      #fleetPanel { left: 62px; bottom: 64px; width: 230px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+      #fleetPanel .armyRow button { background: rgba(255,255,255,0.06); border: 1px solid var(--panel-edge); color: var(--ink); border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 11px; }
+      #fleetDisband { background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 5px; cursor: pointer; font-size: 12px; }
+      #fleetDisband:disabled { opacity: 0.35; cursor: default; }
       #armyPanel { left: 62px; bottom: 64px; width: 210px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
-      #armyHead { display: flex; gap: 10px; align-items: center; }
+      #armyHead, #fleetHead { display: flex; gap: 10px; align-items: center; }
       #armyName { font-size: 15px; }
       #armyState { color: var(--muted); font-size: 11px; }
       .armyRow { display: flex; justify-content: space-between; align-items: center; color: var(--muted); }
@@ -382,6 +386,22 @@
       <div id="modeLegend" class="hidden"><span>0</span><div id="modeRamp"></div><span id="modeMax"></span></div>
     </div>
 
+    <div id="fleetPanel" class="panel hidden">
+      <div id="fleetHead">
+        <div id="fleetBanner" class="banner"></div>
+        <div>
+          <div id="fleetName" class="serif">Fleet</div>
+          <div id="fleetState" class="dim"></div>
+        </div>
+      </div>
+      <div id="fleetShips" class="armyComp"></div>
+      <div class="armyRow"><span>Carrying</span><b id="fleetCapacity"></b></div>
+      <div class="armyRow"><span>Speed</span><b id="fleetSpeed"></b></div>
+      <div id="fleetAboard"></div>
+      <div class="armyRow dim">Right-click a coastal county to sail there. Hostile fleets in one port fight; men aboard sunk ships drown.</div>
+      <button id="fleetDisband" type="button">Disband in port</button>
+    </div>
+
     <div id="armyPanel" class="panel hidden">
       <div id="armyHead">
         <div id="armyBanner" class="banner"></div>
@@ -402,6 +422,7 @@
       <div class="armyRow" id="armySiegeRow"><span>Siege</span><div class="bar small"><div id="armySiege" class="barFill" style="background:#e2b04a"></div></div></div>
       <div class="armyRow dim" id="armySiegeInfo"></div>
       <div class="armyBtns">
+        <button id="boardBtn" type="button" class="hidden">Board fleet</button>
         <button id="assaultBtn" type="button">Assault</button>
         <button id="mergeBtn" type="button" title="Merge with your other army here">Merge</button>
         <button id="splitBtn" type="button" title="Split in half">Split</button>
