@@ -7,6 +7,7 @@
 // Simulator's province economy and CK3; constants our own.
 import type { Army, County, GameState, Realm, Regiment } from "./types";
 import { atSea } from "./routes";
+import { roadTrade, roadUpkeep } from "./roads";
 import { addCountyPop, countiesOf, countyPopCap, countyPopGrowth, holdingStats, realmPopCap } from "./counties";
 import { countyDistance, vassalsOf } from "./territory";
 import { TITLE_TAX, duchyOf, titlesOf } from "./duchies";
@@ -58,7 +59,7 @@ export function countyTax(state: GameState, county: County): number {
   const market = county.buildings.includes("market") ? 1.35 : 1;
   const title = duchyOf(state, county.id).holder === realm.id ? TITLE_TAX : 1; // D-64
   return (pop * TAX_PER_PERSON + state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill)) *
-    (1 + county.development / 50) * (county.control / 100) * holdingStats(county).tax * market * title;
+    (1 + county.development / 50) * (county.control / 100) * holdingStats(county).tax * market * title * roadTrade(state, county.id);
 }
 
 /** True while the realm is in any declared war (D-34, D-55). */
@@ -136,7 +137,7 @@ export function armyUpkeep(state: GameState, army: Army): number {
 }
 
 export function realmUpkeep(state: GameState, realm: Realm): number {
-  let total = 0;
+  let total = roadUpkeep(state, realm.id);
   for (const a of state.armies) if (a.owner === realm.id) total += armyUpkeep(state, a);
   for (const r of state.regiments) if (r.owner === realm.id && !r.army) total += regimentUpkeep(state, r) * 0.5;
   return total;

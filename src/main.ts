@@ -23,6 +23,7 @@ import { ArmyLayer } from "./render/armyLayer";
 import { BorderLayer, extractEdges } from "./render/borders";
 import { MapDecor } from "./render/mapDecor";
 import { RiverLayer } from "./render/rivers";
+import { RoadLayer } from "./render/roads";
 import { SubGrid } from "./sim/world/subcells";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
 import { initHud, renderBattleReport, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
@@ -43,6 +44,7 @@ interface Session {
   decor: MapDecor;
   territory: Sprite;
   rivers: RiverLayer;
+  roads: RoadLayer;
 }
 
 async function bootstrap(): Promise<void> {
@@ -79,15 +81,16 @@ async function bootstrap(): Promise<void> {
     const decor = new MapDecor(w, t);
     const markers = new Markers(state, t, subgrid);
     const rivers = new RiverLayer(w, t, subgrid);
+    const roads = new RoadLayer(state, t, subgrid);
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
-    container.addChild(terrain, rivers.container, decor.under, territory, borders.container, decor.over, markers.settlements, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
+    container.addChild(terrain, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, labels.container, armies.paths, armies.container, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads };
   }
 
   session = newSession(Math.floor(Math.random() * 1e6), world, tiles);
@@ -443,6 +446,7 @@ async function bootstrap(): Promise<void> {
     const br = camera.screenToTile(window.innerWidth, window.innerHeight);
     const view = { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };
     session.rivers.update(camera.scale, view);
+    if (frame % 10 === 0 || zoomed) session.roads.update(camera.scale, view);
     if (zoomed) markers.redrawSettlements(camera.scale, view);
     if (frame % 15 === 0) {
       labels.relayout();

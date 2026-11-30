@@ -7,6 +7,7 @@ import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdin
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
 import { PEOPLE_PER_HOUSEHOLD, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
+import { MAX_ROAD, ROAD_NAMES, ROAD_SPEED, roadBetween, roadBlocker, roadCost } from "../sim/game/roads";
 
 const GUILD_LABEL: Record<string, string> = {
   market: "Market", food: "Food", textile: "Cloth", leather: "Leather", metal: "Metal", building: "Builders", brewing: "Brewing",
@@ -117,6 +118,9 @@ function onAction(act: string, arg: string): void {
       break;
     case "build":
       if (mode?.kind === "county") issue({ kind: "build", county: mode.county, building: arg as never });
+      break;
+    case "road":
+      if (mode?.kind === "county") issue({ kind: "buildRoad", a: mode.county, b: Number(arg) });
       break;
     case "convert":
       if (mode?.kind === "county") issue({ kind: "convert", county: mode.county, holding: arg as HoldingKind });
@@ -271,6 +275,28 @@ function renderCounty(state: GameState, id: number): string {
       if (lines.length) html += `<div class="spSub" style="line-height:1.45">${lines.slice(0, 7).join("<br>")}${lines.length > 7 ? `<br>+${lines.length - 7} more guilds` : ""}</div>`;
       if (k === 0 && county.peak > county.population * 1.05) html += `<div class="spSub" style="color:var(--red)">Empty homes of ${formatCount(county.peak - county.population)} people stand in ruins.</div>`;
     });
+  }
+  // Roads (v0.2): one per neighbouring county; they carry bridges, speed armies and bring trade.
+  if (mine) {
+    const land = state.links[id]!.filter((l) => !l.sea);
+    if (land.length) {
+      html += `<div class="spSection">Roads <span class="spSub">— to the neighbouring counties</span></div>`;
+      for (const l of land) {
+        const road = roadBetween(state, id, l.to);
+        const level = road?.level ?? 0;
+        const cross = l.river === 3 ? "great river" : l.river === 2 ? "river" : l.river === 1 ? "ford" : l.water ? "shallows" : "";
+        const crossTip = l.river === 3 ? "Impassable without a road: every road carries its bridge." : cross ? "Slows armies unless a road bridges it." : "";
+        const now = road?.building ? `${ROAD_NAMES[road.building.level]} · ${road.building.daysLeft}d` : level ? ROAD_NAMES[level] : "No road";
+        const why = roadBlocker(state, player, id, l.to);
+        const next = Math.min(MAX_ROAD, level + 1);
+        const cost = roadCost(state, l, id, next);
+        const label = level >= MAX_ROAD ? "Royal road" : level ? `Raise to ${ROAD_NAMES[next]}` : `Build ${ROAD_NAMES[1]}`;
+        html += `<div class="spRow" title="${crossTip}"><span>${countyName(state, l.to)}${cross ? ` <span class="spSub" style="color:${l.river === 3 ? "var(--red)" : "inherit"}">${cross}</span>` : ""}</span><b>${now}</b></div>`;
+        if (!road?.building && level < MAX_ROAD) {
+          html += `<button class="spBtn wide" data-act="road" data-arg="${l.to}" ${why ? "disabled" : ""} title="${why ?? `${Math.round(l.km)} km · armies ×${ROAD_SPEED[next]} speed · +trade`}">${label}<small>${cost.gold}g · ${cost.days}d</small></button>`;
+        }
+      }
+    }
   }
   html += `<div class="spSection">Buildings ${county.buildings.length}/${BUILDING_SLOTS}</div>`;
   html += `<div class="spTags">${county.buildings.map((b) => `<span class="tag" title="${BUILDINGS[b].effect}">${BUILDINGS[b].label}</span>`).join("") || `<span class="spSub">None yet</span>`}</div>`;

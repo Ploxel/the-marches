@@ -1,0 +1,132 @@
+// Roads (v0.2): built by hand between neighbouring counties, in four levels —
+// track, dirt road, paved road, royal road. Every road carries its bridges:
+// it lifts the ford penalty and lets armies cross a great river that is
+// otherwise impassable (routes.ts). Each level speeds the march, costs a
+// little upkeep and adds trade to the counties it touches. Building takes
+// gold and days, more over rough ground, long distances and rivers.
+import type { GameState, Realm } from "./types";
+import { linkBetween, type Link } from "./routes";
+import { sameRealm } from "./territory";
+import { Terrain } from "../world/terrain";
+
+export const ROAD_NAMES = ["", "Track", "Dirt road", "Paved road", "Royal road"] as const;
+export const MAX_ROAD = 4;
+/** March speed multiplier on a road of each level. */
+export const ROAD_SPEED = [1, 1.25, 1.5, 1.75, 2];
+/** Gold per km to build each level (from the one below), and days per km. */
+const GOLD_PER_KM = [0, 0.15, 0.35, 0.7, 1.2];
+const DAYS_PER_KM = [0, 0.5, 0.8, 1.2, 1.6];
+/** A bridge over a river of class 1..3, per road level. */
+const BRIDGE_GOLD = [0, 8, 20, 45];
+const BRIDGE_DAYS = [0, 5, 15, 30];
+/** Upkeep in gold per month per level per 100 km. */
+const UPKEEP_PER_LEVEL_100KM = 0.4;
+/** Trade: +4 % county tax per road level touching it, at most +30 %. */
+const TRADE_PER_LEVEL = 0.04;
+const TRADE_MAX = 0.3;
+
+const TERRAIN_BUILD: Record<number, number> = {
+  [Terrain.Sand]: 1.3,
+  [Terrain.Plains]: 1,
+  [Terrain.Grassland]: 1,
+  [Terrain.Forest]: 1.5,
+  [Terrain.Hills]: 2,
+  [Terrain.Mountains]: 3.5,
+};
+
+export interface Road {
+  a: number;
+  b: number;
+  /** Built level (0 while the first track is still being laid). */
+  level: number;
+  /** Work in progress toward the next level. */
+  building: { level: number; daysLeft: number } | null;
+  /** Realm that paid for it (upkeep). */
+  owner: number;
+}
+
+export const roadKey = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+
+export function roadBetween(state: GameState, a: number, b: number): Road | undefined {
+  return state.roads[roadKey(a, b)];
+}
+
+/** Built road level between two counties (0 = none). */
+export function roadLevel(state: GameState, a: number, b: number): number {
+  return state.roads[roadKey(a, b)]?.level ?? 0;
+}
+
+function terrainFactor(state: GameState, a: number, b: number): number {
+  const t = (c: number) => TERRAIN_BUILD[state.world.terrain[state.geo.counties[c]!.seat]!] ?? 1;
+  return (t(a) + t(b)) / 2;
+}
+
+/** Gold and days to raise the road between a and b to `level`. */
+export function roadCost(state: GameState, link: Link, a: number, level: number): { gold: number; days: number } {
+  const tf = terrainFactor(state, a, link.to);
+  const bridge = link.river > 0 ? link.river : 0;
+  const gold = link.km * GOLD_PER_KM[level]! * tf + (bridge ? BRIDGE_GOLD[bridge]! * level : 0);
+  const days = link.km * DAYS_PER_KM[level]! * tf + (bridge ? BRIDGE_DAYS[bridge]! : 0);
+  return { gold: Math.round(gold), days: Math.max(10, Math.round(days)) };
+}
+
+/** Why `realm` can't build (or raise) the road between a and b, or null. */
+export function roadBlocker(state: GameState, realm: Realm, a: number, b: number): string | null {
+  const link = linkBetween(state.links, a, b);
+  if (!link || link.sea) return "No land route between these counties.";
+  const mine = (c: number) => state.countyOwner[c] !== 0 && sameRealm(state, state.countyOwner[c]!, realm.id);
+  if (!mine(a) || !mine(b)) return "Both counties must be in your realm.";
+  if (state.counties[a]!.occupier || state.counties[b]!.occupier) return "Occupied land: no road works in wartime.";
+  const road = roadBetween(state, a, b);
+  if (road?.building) return `${ROAD_NAMES[road.building.level]} under construction (${road.building.daysLeft} days).`;
+  const level = (road?.level ?? 0) + 1;
+  if (level > MAX_ROAD) return "Already a royal road.";
+  const cost = roadCost(state, link, a, level);
+  if (realm.gold < cost.gold) return `Needs ${cost.gold} gold.`;
+  return null;
+}
+
+/** Start building (or raising) the road between a and b. */
+export function buildRoad(state: GameState, realm: Realm, a: number, b: number): boolean {
+  if (roadBlocker(state, realm, a, b)) return false;
+  const link = linkBetween(state.links, a, b)!;
+  const key = roadKey(a, b);
+  const road = state.roads[key] ?? { a: Math.min(a, b), b: Math.max(a, b), level: 0, building: null, owner: realm.id };
+  const level = road.level + 1;
+  const cost = roadCost(state, link, a, level);
+  realm.gold -= cost.gold;
+  road.building = { level, daysLeft: cost.days };
+  road.owner = realm.id;
+  state.roads[key] = road;
+  return true;
+}
+
+/** Daily: work goes on unless an end is occupied. */
+export function roadsTick(state: GameState, onDone: (road: Road) => void): void {
+  for (const road of Object.values(state.roads)) {
+    if (!road.building) continue;
+    if (state.counties[road.a]!.occupier || state.counties[road.b]!.occupier) continue;
+    if (--road.building.daysLeft > 0) continue;
+    road.level = road.building.level;
+    road.building = null;
+    onDone(road);
+  }
+}
+
+/** Gold per month a realm pays to keep its roads. */
+export function roadUpkeep(state: GameState, realmId: number): number {
+  let sum = 0;
+  for (const road of Object.values(state.roads)) {
+    if (road.owner !== realmId || !road.level) continue;
+    const km = linkBetween(state.links, road.a, road.b)?.km ?? 0;
+    sum += road.level * UPKEEP_PER_LEVEL_100KM * (km / 100);
+  }
+  return sum;
+}
+
+/** Tax multiplier a county gets from the roads that reach it. */
+export function roadTrade(state: GameState, county: number): number {
+  let levels = 0;
+  for (const l of state.links[county] ?? []) if (!l.sea) levels += roadLevel(state, county, l.to);
+  return 1 + Math.min(TRADE_MAX, levels * TRADE_PER_LEVEL);
+}

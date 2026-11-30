@@ -366,7 +366,8 @@ export function planTown(input: PlanInput): TownPlan {
       cur = next;
       line.push(vx[cur]!, vy[cur]!);
     }
-    const reach = Math.max(cityR * 1.3, Math.min(rd.len * 0.45, 14 * S));
+    // Only a stub into the country: the roads between places are built by hand (roads.ts).
+    const reach = cityR * 1.15;
     return { road: ri, pts: line, out: { x: ox + dx * reach, y: oy + dy * reach } };
   });
   const roadOfPatch = patches.map((_, pi) => {

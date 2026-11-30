@@ -13,6 +13,7 @@ import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./
 import { createTitle, duchiesTick } from "./duchies";
 import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
 import { townsTick } from "./towns";
+import { buildRoad, roadsTick, ROAD_NAMES } from "./roads";
 import type { Command, GameState } from "./types";
 import { VICTORY_SHARE } from "./types";
 
@@ -47,6 +48,9 @@ function applyCommand(state: GameState, cmd: Command): void {
       return;
     case "foundHolding":
       if (playing) foundHolding(state, player, cmd.county, cmd.cell, cmd.holding);
+      return;
+    case "buildRoad":
+      if (playing) buildRoad(state, player, cmd.a, cmd.b);
       return;
     case "convert":
       if (playing) convertHolding(state, player, cmd.county, cmd.holding);
@@ -161,6 +165,11 @@ export function step(state: GameState): void {
   duchiesTick(state);
   countiesTick(state);
   townsTick(state);
+  roadsTick(state, (road) => {
+    if (road.owner === state.playerId) {
+      state.events.push({ tick: state.tick, kind: "info", text: `${ROAD_NAMES[road.level]} finished between ${countyName(state, road.a)} and ${countyName(state, road.b)}.`, realm: road.owner });
+    }
+  });
   militaryTick(state);
   charactersTick(state);
   economyTick(state);

@@ -82,6 +82,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     seed: opts.seed,
     tick: 0,
     links,
+    roads: {},
     phase: "spawn",
     world,
     geo,

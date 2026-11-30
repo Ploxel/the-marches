@@ -4,6 +4,7 @@
 import type { World } from "../world/world";
 import type { CountyMap } from "../world/countyGen";
 import type { Link } from "./routes";
+import type { Road } from "./roads";
 
 export type RealmKind = "player" | "kingdom" | "minor";
 
@@ -228,6 +229,7 @@ export type Command =
   | { kind: "build"; county: number; building: BuildingId }
   | { kind: "convert"; county: number; holding: HoldingKind }
   | { kind: "foundHolding"; county: number; cell: number; holding: HoldingKind }
+  | { kind: "buildRoad"; a: number; b: number }
   | { kind: "assignCommander"; army: number; character: number }
   | { kind: "assault"; army: number }
   | { kind: "merge"; army: number; into: number }
@@ -270,6 +272,8 @@ export interface GameState {
   geo: CountyMap;
   /** v0.2: how armies get from each county to the next (land with fords, or by ship); fixed geography. */
   links: Link[][];
+  /** v0.2: roads built between neighbouring counties, by county-pair key ("a-b", a < b). */
+  roads: Record<string, Road>;
   /** Owner realm per county (0 = unclaimed). Written only by territory.ts. */
   countyOwner: Uint16Array;
   counties: County[];

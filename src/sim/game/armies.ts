@@ -16,6 +16,7 @@ import { atWar, canEnter, hostileHeld, setMarchHome } from "./diplomacy";
 import { battlesTick, setRouter } from "./battles";
 import type { Army, County, GameState, Realm } from "./types";
 import { EMBARK_DAYS, SAIL_KM_PER_DAY, linkBetween, wadeFactor, type Link } from "./routes";
+import { ROAD_SPEED, roadLevel } from "./roads";
 export { atSea } from "./routes";
 
 /** Share of an occupied county's people lost to flight and plunder (v0.2). */
@@ -49,12 +50,15 @@ export function countyTerrain(state: GameState, county: number): number {
 /** Days to cross from county a to b: on foot (terrain, fords) or by ship (embark, sail, land). Infinity if impassable. */
 export function marchDays(state: GameState, a: number, b: number): number {
   const link = linkBetween(state.links, a, b);
-  return link ? linkDays(state, link) : Infinity;
+  return link ? linkDays(state, link, a) : Infinity;
 }
 
-export function linkDays(state: GameState, link: Link): number {
+export function linkDays(state: GameState, link: Link, from?: number): number {
   if (link.sea) return EMBARK_DAYS + link.km / SAIL_KM_PER_DAY;
-  return (link.km / MARCH_KM_PER_DAY) * (MOVE_COST[countyTerrain(state, link.to)] ?? 1) * wadeFactor(link);
+  const base = (link.km / MARCH_KM_PER_DAY) * (MOVE_COST[countyTerrain(state, link.to)] ?? 1);
+  // A road brings its bridges (no wading, great rivers crossable) and speeds the march.
+  const level = from === undefined ? 0 : roadLevel(state, from, link.to);
+  return level ? base / ROAD_SPEED[level]! : base * wadeFactor(link);
 }
 
 /** A* over the county graph. With a realm id, only counties it may enter are used (D-55). */
@@ -78,7 +82,7 @@ export function findPath(state: GameState, from: number, to: number, realm = 0):
     for (const link of state.links[cur]!) {
       const nb = link.to;
       if (realm && !canEnter(state, realm, nb)) continue;
-      const days = linkDays(state, link);
+      const days = linkDays(state, link, cur);
       if (!Number.isFinite(days)) continue; // a great river without a bridge
       const cost = g[cur]! + days;
       if (cost < g[nb]!) {

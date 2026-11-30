@@ -11,6 +11,7 @@ import { regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
 import { countyName } from "../sim/game/counties";
+import { atSea } from "../sim/game/routes";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { cbLabel, opinion, sideOf, warsOf, warscore } from "../sim/game/diplomacy";
 import { relationText } from "./panels";
@@ -161,7 +162,8 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     $("armyBanner").style.background = hex(owner.color);
     $("armyName").textContent = `Army of ${owner.name}`;
     const dest = army.path.length ? ` → ${countyName(state, army.path[army.path.length - 1]!)}` : "";
-    $("armyState").textContent = `${STATE_TEXT[army.state] ?? army.state} · ${countyName(state, army.county)}${dest}`;
+    const doing = atSea(state, army) ? "Embarked — sailing (double upkeep)" : STATE_TEXT[army.state] ?? army.state;
+    $("armyState").textContent = `${doing} · ${countyName(state, army.county)}${dest}`;
     $("armyMen").textContent = formatCount(army.size);
     const counts = new Map<string, number>();
     for (const r of regimentsOf(state, army)) counts.set(UNITS[r.type].label, (counts.get(UNITS[r.type].label) ?? 0) + r.size);
