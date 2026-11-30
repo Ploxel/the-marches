@@ -40,5 +40,8 @@ writeFileSync(join(out, "world/avantrere/tiles.gz.b64.txt"), readFileSync(join(w
 // Logo and icons (served as image files next to the page).
 mkdirSync(join(out, "brand"), { recursive: true });
 for (const f of readdirSync(join(root, "public/brand"))) copyFileSync(join(root, "public/brand", f), join(out, "brand", f));
+// Main menu theme (audio-only MP4).
+mkdirSync(join(out, "audio"), { recursive: true });
+for (const f of readdirSync(join(root, "public/audio"))) copyFileSync(join(root, "public/audio", f), join(out, "audio", f));
 rmSync(tmp, { recursive: true, force: true });
 console.log(`dist-tablet/the-marches.html ${(html.length / 1024).toFixed(0)} KB`);

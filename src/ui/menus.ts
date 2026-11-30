@@ -50,7 +50,7 @@ let musicOn = true;
 function playMusic(): void {
   if (!musicOn) return;
   if (!music.src) {
-    music.src = `${import.meta.env.BASE_URL}audio/menu-theme.mp3`;
+    music.src = `${import.meta.env.BASE_URL}audio/menu-theme.mp4`;
     music.loop = true;
     music.volume = 0.6;
   }
