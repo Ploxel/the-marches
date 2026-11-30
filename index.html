@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>The Marches</title>
     <style>
       :root {
@@ -20,7 +20,7 @@
       html, body { margin: 0; padding: 0; background: #2c3e4d; color: var(--ink); overflow: hidden; user-select: none; -webkit-user-select: none; }
       .actionBtn { white-space: nowrap; }
       #app { position: fixed; inset: 0; }
-      #app canvas { display: block; }
+      #app canvas { display: block; touch-action: none; }
       .panel {
         position: fixed;
         background: var(--panel);

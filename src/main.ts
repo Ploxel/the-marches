@@ -30,7 +30,7 @@ import { initMapModes } from "./ui/mapModes";
 import { initTooltips } from "./ui/tooltip";
 import { initHud, renderBattleReport, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
-const WORLD_URL = "/world/avantrere";
+const WORLD_URL = `${import.meta.env.BASE_URL}world/avantrere`; // relative builds (tablet/artifact) too
 const DRAG_THRESHOLD_PX = 6;
 
 interface Session {
@@ -259,7 +259,7 @@ async function bootstrap(): Promise<void> {
 
   // Input, RTS-style: left-drag = box select, left-click = select / inspect,
   // right-click = march the selection, right- or middle-drag (or WASD) = pan.
-  type Drag = { button: number; sx: number; sy: number; lastX: number; lastY: number; moved: boolean; shift: boolean };
+  type Drag = { button: number; sx: number; sy: number; lastX: number; lastY: number; moved: boolean; shift: boolean; touch: boolean };
   let drag: Drag | null = null;
   const selBox = document.getElementById("selBox")!;
 
@@ -272,16 +272,68 @@ async function bootstrap(): Promise<void> {
     return tiles.cell[Math.floor(y) * world.width + Math.floor(x)]!;
   }
 
+  // ---------- touch (v0.3, tablets): one finger pans, two fingers pinch-zoom,
+  // a tap is a left click, a long press (no movement) is a right click. ----------
+  const touches = new Map<number, { x: number; y: number }>();
+  let pinch: { d: number; cx: number; cy: number } | null = null;
+  let longPress: ReturnType<typeof setTimeout> | undefined;
+  const pinchOf = () => {
+    const [a, b] = [...touches.values()];
+    return { d: Math.hypot(a!.x - b!.x, a!.y - b!.y), cx: (a!.x + b!.x) / 2, cy: (a!.y + b!.y) / 2 };
+  };
+  const endTouch = (e: PointerEvent) => {
+    if (e.pointerType !== "touch") return false;
+    touches.delete(e.pointerId);
+    clearTimeout(longPress);
+    if (pinch) {
+      if (touches.size < 2) pinch = null;
+      drag = null; // lifting fingers after a pinch is not a click
+      selBox.classList.add("hidden");
+      return true;
+    }
+    return false;
+  };
+  canvas.addEventListener("pointercancel", (e) => {
+    endTouch(e);
+    drag = null;
+  });
+
   canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      clearTimeout(longPress);
+      if (touches.size >= 2) {
+        drag = null;
+        pinch = pinchOf();
+        return;
+      }
+      longPress = setTimeout(() => {
+        if (drag && !drag.moved && drag.button === 0) {
+          drag.button = 2; // acts as a right click on release
+          navigator.vibrate?.(25);
+          showToast(session.armies.selection.length || session.armies.selected ? "Release to march here" : "Release to cancel");
+        }
+      }, 450);
+    }
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
       /* synthetic or already-released pointer */
     }
-    drag = { button: e.button, sx: e.clientX, sy: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, shift: e.shiftKey };
+    drag = { button: e.button, sx: e.clientX, sy: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, shift: e.shiftKey, touch: e.pointerType === "touch" };
   });
 
   canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch" && touches.has(e.pointerId)) {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && touches.size >= 2) {
+        const p = pinchOf();
+        session.camera.zoomAt(p.cx, p.cy, p.d / Math.max(1, pinch.d));
+        session.camera.panBy(p.cx - pinch.cx, p.cy - pinch.cy);
+        pinch = p;
+        return;
+      }
+    }
     const s = session.state;
     hoverCounty = countyAt(e.clientX, e.clientY);
     const owner = hoverCounty >= 0 ? s.countyOwner[hoverCounty]! : 0;
@@ -295,9 +347,12 @@ async function bootstrap(): Promise<void> {
       if (cell >= 0) session.markers.ghost(world.cx[cell]!, world.cy[cell]!, !why, HOLDING_MIN_SPACING, session.camera.scale);
     }
     if (!drag) return;
-    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > DRAG_THRESHOLD_PX) drag.moved = true;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > (drag.touch ? DRAG_THRESHOLD_PX * 2 : DRAG_THRESHOLD_PX)) {
+      drag.moved = true;
+      clearTimeout(longPress);
+    }
     if (!drag.moved) return;
-    if (drag.button === 0 && !placing) {
+    if (drag.button === 0 && !placing && !drag.touch) {
       selBox.classList.remove("hidden");
       selBox.style.left = `${Math.min(drag.sx, e.clientX)}px`;
       selBox.style.top = `${Math.min(drag.sy, e.clientY)}px`;
@@ -311,13 +366,14 @@ async function bootstrap(): Promise<void> {
   });
 
   canvas.addEventListener("pointerup", (e) => {
+    if (endTouch(e)) return;
     const d = drag;
     drag = null;
     selBox.classList.add("hidden");
     if (!d) return;
     const s = session.state;
     if (d.moved) {
-      if (d.button === 0 && !placing) {
+      if (d.button === 0 && !placing && !d.touch) {
         const ids = session.armies.inScreenRect(s.playerId, d.sx, d.sy, e.clientX, e.clientY, toScreen);
         session.armies.selection = d.shift ? [...new Set([...session.armies.selection, ...ids])] : ids;
         if (ids.length > 1) showToast(`${ids.length} armies selected — right-click to march, Merge to join them.`);
