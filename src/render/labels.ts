@@ -170,7 +170,7 @@ export class RealmLabels {
       l.name.visible = show;
       l.pop.visible = show && screen * 0.48 >= 7;
       if (l.pop.visible) {
-        const t = formatCount(realm.troops);
+        const t = formatCount(realm.population);
         if (l.pop.text !== t) l.pop.text = t;
       }
     }

@@ -6,7 +6,7 @@
 // slowly, or by costly assault. Armies in one county can merge or split.
 import { Terrain } from "../world/terrain";
 import { MinHeap } from "./heap";
-import { countiesOf, countyName, holdingStats } from "./counties";
+import { addCountyPop, countiesOf, countyName, holdingStats } from "./counties";
 import { characterById } from "./characters";
 import { applyLosses, recountArmy, regimentsOf } from "./armyUnits";
 
@@ -15,6 +15,9 @@ import { LEVY_SHARE } from "./economy";
 import { atWar, canEnter, hostileHeld, setMarchHome } from "./diplomacy";
 import { battlesTick, setRouter } from "./battles";
 import type { Army, County, GameState, Realm } from "./types";
+
+/** Share of an occupied county's people lost to flight and plunder (v0.2). */
+const OCCUPATION_LOSS = 0.2;
 
 export { advantage } from "./battles";
 
@@ -403,7 +406,7 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   const defender = state.realms[defenderId]!;
   data.occupier = army.owner;
   data.levies = 0;
-  defender.troops *= 0.97;
+  addCountyPop(state, county, -data.population * OCCUPATION_LOSS); // flight and plunder (v0.2)
   defender.grudges[army.owner] = (defender.grudges[army.owner] ?? 0) + 80;
   if (defender.kind === "kingdom" && army.owner === state.playerId) defender.attitude = Math.max(-100, defender.attitude - 25);
   // Only the player's own fronts reach the feed; the war panels show the rest.

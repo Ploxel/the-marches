@@ -61,8 +61,7 @@ export function grantCounty(state: GameState, realm: Realm, county: number, knig
   const id = state.realms.length;
   const lord = makeRealm(id, `${countyName(state, county)}`, tint(realm.color, id), "minor");
   lord.gold = 0;
-  lord.troops = Math.round(realm.troops * (state.geo.counties[county]!.fertility / Math.max(1, realm.fertility)));
-  realm.troops -= lord.troops;
+  lord.population = 0; // the county's people come with it (setCountyOwner)
   state.realms.push(lord);
   setCountyOwner(state, county, id);
   lord.capital = county;
@@ -131,7 +130,6 @@ export function absorbVassal(state: GameState, liege: Realm, vassal: Realm): boo
     ch.realm = liege.id;
     ch.role = "knight";
   }
-  liege.troops += vassal.troops;
   vassal.alive = false;
   vassal.liege = 0;
   state.events.push({ tick: state.tick, kind: "info", text: `${liege.name} absorbs its vassal ${vassal.name}.`, realm: liege.id });

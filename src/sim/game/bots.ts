@@ -2,7 +2,7 @@
 // (settlements, regiments, buildings), sign pacts with friends and declare
 // wars with a casus belli. At war their armies liberate occupied land, then
 // march on the war goal and other enemy counties. Minor polities only defend.
-import { UPKEEP_PER_MAN, maxTroops } from "./economy";
+import { UPKEEP_PER_MAN, maxPopulation } from "./economy";
 import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garrison, maxArmies, mergeArmies, orderMove, raiseArmy } from "./armies";
 import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentsOfRealm, startBuilding } from "./actions";
 import { countiesOf, levyCap } from "./counties";
@@ -133,7 +133,7 @@ const expansionism = (id: number) => 0.3 + 0.7 * ((id * 0.6180339887) % 1);
  * above 0.55 (subjugating minors, or a border war for its best county).
  */
 function considerWar(state: GameState, realm: Realm): void {
-  if (warsOf(state, realm.id).length || maxTroops(realm, state) <= 0) return;
+  if (warsOf(state, realm.id).length || maxPopulation(realm, state) <= 0) return;
   if (state.rng() > 0.2) return; // roughly monthly, staggered
   const mine = Math.max(100, realmStrength(state, realm.id) + availableLevies(state, realm.id));
   let best: { target: number; cb: CasusBelli; score: number } | null = null;

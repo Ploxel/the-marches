@@ -5,8 +5,9 @@
 import { availableLevies, armiesOf, countyTerrain, maxArmies, siegeDaysNeeded } from "../sim/game/armies";
 import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdingCost, regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
-import { countiesOf, countyName, countyPopulation, holdingStats, levyCap } from "../sim/game/counties";
-import { countyTax, domainLimit } from "../sim/game/economy";
+import { countiesOf, countyName, countyPopCap, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
+import { atWar as realmAtWar, countyTax, domainLimit } from "../sim/game/economy";
+import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
 import { BUILDINGS, BUILDING_IDS, BUILDING_SLOTS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
 import { TITLE_COST, duchyHeld, duchyOf, titleBlocker, titlesOf } from "../sim/game/duchies";
@@ -219,7 +220,12 @@ function renderCounty(state: GameState, id: number): string {
   html += duchySection(state, id);
   html += `<div class="spRow"><span>Development</span><b>${county.development.toFixed(1)}</b></div>`;
   html += `<div class="spRow"><span>Control</span>${bar(county.control, county.control < 60 ? "#d0573f" : "#86b46c")}<b>${Math.round(county.control)}%</b></div>`;
-  html += `<div class="spRow"><span>Population</span><b>${formatCount(countyPopulation(state, county))}</b></div>`;
+  if (ownerId) {
+    const cap = countyPopCap(state, county);
+    const growth = countyPopGrowth(state, county, owner.kind !== "minor" && realmAtWar(state, owner)) * DAYS_PER_MONTH;
+    const tip = "People living here. They grow toward what the land, development and farms can hold, and move with the county when it changes hands.";
+    html += `<div class="spRow" title="${tip}"><span>Population <span class="rate">${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
+  } else if (county.population > 0) html += `<div class="spRow"><span>Population</span><b>${formatCount(county.population)}</b></div>`;
   html += `<div class="spRow"><span>Area</span><b>${formatCount(km2)} km²</b></div>`;
   html += `<div class="spRow"><span>Siege time</span><b>${Math.round(siegeDaysNeeded(state, id))} days</b></div>`;
   if (mine || owner.kind !== "minor") {

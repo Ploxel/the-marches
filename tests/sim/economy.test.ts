@@ -3,7 +3,7 @@ import { step } from "../../src/sim/game/step";
 import { raiseArmy } from "../../src/sim/game/armies";
 import { armyUpkeep, grossIncome } from "../../src/sim/game/economy";
 import { formatDate } from "../../src/sim/game/calendar";
-import { onCountyCaptured } from "../../src/sim/game/counties";
+import { onCountyCaptured, seedRealmPopulation } from "../../src/sim/game/counties";
 import { startBuilding } from "../../src/sim/game/actions";
 import { claimBlocker, startClaim } from "../../src/sim/game/territory";
 import { started } from "./helpers";
@@ -29,7 +29,7 @@ describe("counties and claims", () => {
     const state = started(5, true);
     const p = state.realms[state.playerId]!;
     p.gold = 1000;
-    p.troops = 3000;
+    seedRealmPopulation(state, p.id, 3000);
     const target = state.geo.counties[p.capital]!.neighbors.find((c) => !claimBlocker(state, p, c));
     expect(target).toBeDefined();
     expect(startClaim(state, p, target!)).toBe(true);
@@ -84,7 +84,7 @@ describe("economy", () => {
     const state = started(5);
     const p = state.realms[state.playerId]!;
     const early = grossIncome(state, p);
-    p.troops = 5000;
+    seedRealmPopulation(state, p.id, 5000);
     for (const nb of state.geo.counties[p.capital]!.neighbors) {
       p.gold = 400;
       startClaim(state, p, nb);

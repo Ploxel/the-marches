@@ -6,7 +6,7 @@
 // debt breaks morale and makes men desert. Ideas drawn from Fantasy Map
 // Simulator's province economy and CK3; constants our own.
 import type { Army, County, GameState, Realm, Regiment } from "./types";
-import { countiesOf, countyPopCap, countyPopulation, holdingStats } from "./counties";
+import { addCountyPop, countiesOf, countyPopCap, countyPopGrowth, holdingStats, realmPopCap } from "./counties";
 import { countyDistance, vassalsOf } from "./territory";
 import { TITLE_TAX, duchyOf, titlesOf } from "./duchies";
 import { atWar as atWarWith } from "./diplomacy";
@@ -19,10 +19,6 @@ import { REGIMENT_SIZE, UNITS } from "./units";
 import { applyLosses } from "./armyUnits";
 import { DAYS_PER_MONTH } from "./calendar";
 
-const GROWTH_SPEED = 2.2;
-const WAR_GROWTH_FACTOR = 0.7;
-const POP_PER_FERTILITY = 130;
-const MINOR_POP_PER_FERTILITY = 11;
 
 // All gold flows are per month (D-36); a day accrues 1/DAYS_PER_MONTH.
 const BASE_INCOME = 3;
@@ -41,11 +37,9 @@ const SUPPLY_COST_MAX = 3;
 const DEBT_DESERTION_PER_TICK = 0.0015;
 const DEBT_MORALE_LOSS_PER_TICK = 0.003;
 
-export function maxTroops(realm: Realm, state?: GameState): number {
-  if (realm.kind === "minor") return Math.round(300 + realm.fertility * MINOR_POP_PER_FERTILITY);
-  let countyBonus = 0;
-  if (state) for (const c of countiesOf(state, realm.id)) countyBonus += countyPopCap(c);
-  return Math.round(1500 + POP_PER_FERTILITY * Math.pow(Math.max(realm.fertility, 0), 0.78) + countyBonus);
+/** People the realm's counties can hold (v0.2: the sum of their caps). */
+export function maxPopulation(realm: Realm, state: GameState): number {
+  return realmPopCap(state, realm.id);
 }
 
 /** D-41: settlements a ruler can manage before income suffers. */
@@ -53,11 +47,11 @@ export function domainLimit(state: GameState, realm: Realm): number {
   return 4 + Math.floor((rulerOf(state, realm.id)?.stewardship ?? 8) / 3) + titlesOf(state, realm.id).length;
 }
 
-export function countyTax(state: GameState, county: County, fillHint?: number): number {
+export function countyTax(state: GameState, county: County): number {
   const realm = state.realms[state.countyOwner[county.id]!];
   if (!realm || county.occupier) return 0; // occupied: the enemy takes it (D-57)
-  const pop = countyPopulation(state, county);
-  const fill = fillHint ?? Math.min(1, realm.troops / Math.max(1, maxTroops(realm, state)));
+  const pop = county.population;
+  const fill = Math.min(1, pop / Math.max(1, countyPopCap(state, county)));
   const market = county.buildings.includes("market") ? 1.35 : 1;
   const title = duchyOf(state, county.id).holder === realm.id ? TITLE_TAX : 1; // D-64
   return (pop * TAX_PER_PERSON + state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill)) *
@@ -69,14 +63,12 @@ export function atWar(state: GameState, realm: Realm): boolean {
   return state.wars.some((w) => w.attackers.includes(realm.id) || w.defenders.includes(realm.id));
 }
 
-/** Troops gained this day (can be negative above the cap). */
-export function troopGrowth(realm: Realm, war = false, state?: GameState): number {
-  const cap = maxTroops(realm, state);
-  if (realm.troops > cap) return -(realm.troops - cap) * 0.01;
-  const base = (2 + Math.pow(Math.max(realm.troops, 1), 0.73) / 40) * GROWTH_SPEED;
-  let rate = base * (1 - realm.troops / cap);
-  if (war) rate *= WAR_GROWTH_FACTOR;
-  return realm.kind === "minor" ? rate * 0.35 : rate;
+/** People the realm gains this day over all its counties (negative above the caps). */
+export function populationGrowth(state: GameState, realm: Realm): number {
+  const war = realm.kind !== "minor" && atWar(state, realm);
+  let sum = 0;
+  for (const c of countiesOf(state, realm.id)) sum += countyPopGrowth(state, c, war);
+  return sum;
 }
 
 /** D-65: gold/month owed by a realm's vassals (a share of their counties' tax). */
@@ -95,8 +87,7 @@ export function grossIncome(state: GameState, realm: Realm): number {
   if (realm.kind === "minor" || !realm.alive) return 0;
   const counties = countiesOf(state, realm.id);
   let tax = 0;
-  const fill = Math.min(1, realm.troops / Math.max(1, maxTroops(realm, state)));
-  for (const c of counties) tax += countyTax(state, c, fill);
+  for (const c of counties) tax += countyTax(state, c);
   // D-41: the domain limit counts settlements held, as in CK3.
   const held = counties.reduce((s, c) => s + c.holdings.length, 0);
   const over = Math.max(0, held - domainLimit(state, realm));
@@ -153,10 +144,19 @@ export function treasuryCombatFactor(realm: Realm): number {
 }
 
 export function economyTick(state: GameState): void {
+  const warOf = new Map<number, boolean>();
+  const o = state.countyOwner;
+  for (let i = 0; i < o.length; i++) {
+    const id = o[i]!;
+    if (!id) continue;
+    const realm = state.realms[id]!;
+    let war = warOf.get(id);
+    if (war === undefined) warOf.set(id, (war = realm.kind !== "minor" && atWar(state, realm)));
+    const g = countyPopGrowth(state, state.counties[i]!, war);
+    if (g) addCountyPop(state, i, g);
+  }
   for (const realm of state.realms) {
     if (!realm || !realm.alive || realm.id === 0) continue;
-    const war = realm.kind !== "minor" && atWar(state, realm);
-    realm.troops = Math.max(0, realm.troops + troopGrowth(realm, war, state));
     realm.income = grossIncome(state, realm);
     realm.upkeep = realmUpkeep(state, realm);
     realm.gold += (realm.income - realm.upkeep) / DAYS_PER_MONTH;

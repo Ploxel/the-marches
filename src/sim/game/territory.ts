@@ -2,6 +2,7 @@
 // Replaces 1.1's per-tile waves: on a continent-sized map the unit of land is
 // the county, as in Paradox games.
 import type { GameState, Realm } from "./types";
+import { addCountyPop, takeRealmPop } from "./counties";
 
 export const CLAIM_DAYS = 45;
 const CLAIM_BASE_GOLD = 90;
@@ -13,8 +14,10 @@ export function setCountyOwner(state: GameState, county: number, owner: number):
   const prev = state.countyOwner[county]!;
   if (prev === owner) return;
   const geo = state.geo.counties[county]!;
+  const people = state.counties[county]?.population ?? 0; // the people stay with the land (v0.2)
   if (prev) {
     const r = state.realms[prev]!;
+    r.population -= people;
     r.counties--;
     r.area -= geo.area;
     r.fertility -= geo.fertility;
@@ -22,6 +25,7 @@ export function setCountyOwner(state: GameState, county: number, owner: number):
   }
   if (owner) {
     const r = state.realms[owner]!;
+    r.population += people;
     r.counties++;
     r.area += geo.area;
     r.fertility += geo.fertility;
@@ -100,7 +104,6 @@ export function countyDistance(state: GameState, a: number, b: number): number {
 export function eliminate(state: GameState, realm: Realm, by: number): void {
   if (!realm.alive) return;
   realm.alive = false;
-  realm.troops = 0;
   // Its vassals go free; it no longer serves anyone.
   for (const v of vassalsOf(state, realm.id)) state.realms[v]!.liege = 0;
   realm.liege = 0;
@@ -129,14 +132,18 @@ export function claimBlocker(state: GameState, realm: Realm, county: number): st
     return "You can only settle counties next to your own.";
   }
   if (realm.gold < claimCost(realm)) return `Not enough gold — need ${claimCost(realm)}.`;
-  if (realm.troops < CLAIM_SETTLERS * 2) return "Not enough people to send settlers.";
+  if (realm.population < CLAIM_SETTLERS * 2) return "Not enough people to send settlers.";
   return null;
 }
 
 export function startClaim(state: GameState, realm: Realm, county: number): boolean {
   if (claimBlocker(state, realm, county)) return false;
   realm.gold -= claimCost(realm);
-  realm.troops -= CLAIM_SETTLERS;
+  // Settlers leave the bordering counties of the realm (v0.2) and arrive when the claim completes.
+  const from = state.geo.counties[county]!.neighbors.filter((nb) => state.countyOwner[nb] === realm.id);
+  const pool = from.reduce((s, c) => s + state.counties[c]!.population, 0);
+  if (pool >= CLAIM_SETTLERS) for (const c of from) addCountyPop(state, c, (-CLAIM_SETTLERS * state.counties[c]!.population) / pool);
+  else takeRealmPop(state, realm.id, CLAIM_SETTLERS);
   state.claims.push({ realm: realm.id, county, daysLeft: CLAIM_DAYS });
   return true;
 }
@@ -152,6 +159,7 @@ export function claimsTick(state: GameState, onSettled: (realm: Realm, county: n
     if (--claim.daysLeft > 0) continue;
     state.claims = state.claims.filter((c) => c !== claim);
     setCountyOwner(state, claim.county, realm.id);
+    addCountyPop(state, claim.county, CLAIM_SETTLERS);
     onSettled(realm, claim.county);
   }
 }

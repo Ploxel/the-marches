@@ -87,7 +87,7 @@ function borders(state: GameState, a: number, b: number): boolean {
 }
 
 function strength(state: GameState, realm: Realm): number {
-  let men = realm.troops * 0.3;
+  let men = realm.population * 0.3;
   for (const a of state.armies) if (a.owner === realm.id) men += a.size;
   return men + state.regiments.filter((r) => r.owner === realm.id).reduce((s, r) => s + r.size * 2, 0);
 }

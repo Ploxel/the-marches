@@ -4,13 +4,14 @@ import { HOLDING_DAYS, HOLDING_MIN_SPACING, bestHoldingCell, foundHolding, holdi
 import { countyTax } from "../../src/sim/game/economy";
 import { startClaim } from "../../src/sim/game/territory";
 import { started } from "./helpers";
+import { seedRealmPopulation } from "../../src/sim/game/counties";
 
 describe("settlements are founded, not spawned", () => {
   test("claimed counties start rural; founding takes gold, a spot and time", () => {
     const state = started(7, true);
     const p = state.realms[state.playerId]!;
     p.gold = 2000;
-    p.troops = 4000;
+    seedRealmPopulation(state, p.id, 4000);
     const target = state.geo.counties[p.capital]!.neighbors.find((c) => state.countyOwner[c] === 0)!;
     startClaim(state, p, target);
     for (let t = 0; t < 60; t++) step(state);

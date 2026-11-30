@@ -6,14 +6,14 @@ import { createRng } from "../rng";
 import { generateCounties } from "../world/countyGen";
 import { Terrain } from "../world/terrain";
 import type { World } from "../world/world";
-import { createCountyData, levyCap, refreshPopWeights } from "./counties";
+import { createCountyData, levyCap, refreshRealmPopulation, seedRealmPopulation } from "./counties";
 import { setupCharacters } from "./characters";
 import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
 import type { GameState, HoldingKind, Realm, RealmKind } from "./types";
 import { generateDuchies } from "./duchies";
 
-const START_TROOPS = 1500;
+const START_POPULATION = 1500;
 const START_GOLD = 250;
 
 export const PLAYER_COLOR = 0x2346d8;
@@ -44,12 +44,11 @@ export function makeRealm(id: number, name: string, color: number, kind: RealmKi
   return {
     id, name, color, kind,
     alive: true,
-    troops: START_TROOPS,
+    population: 0, // sum of its counties, kept by setCountyOwner/addCountyPop
     gold: START_GOLD,
     counties: 0,
     area: 0,
     fertility: 0,
-    popWeight: 0,
     capital: -1,
     income: 0,
     upkeep: 0,
@@ -163,6 +162,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     grant(realm, spot, 6);
     state.counties[spot]!.kind = "castle";
     state.counties[spot]!.development += 5;
+    seedRealmPopulation(state, realm.id, START_POPULATION);
     realm.nextThinkTick = 10 + k * 2;
     setupCharacters(state, realm.id, 2);
     state.regiments.push({ id: state.nextRegimentId++, owner: realm.id, type: "spearmen", size: REGIMENT_SIZE, army: 0 });
@@ -184,7 +184,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     }
     taken.push(spot);
     grant(realm, spot, Math.floor(rng() * 5));
-    realm.troops = 400 + realm.fertility * 8;
+    seedRealmPopulation(state, realm.id, 400 + realm.fertility * 8);
     realm.gold = 0;
     setupCharacters(state, realm.id, 0);
   }
@@ -203,7 +203,7 @@ function seatHolding(state: GameState, county: number): void {
 }
 
 function fillLevies(state: GameState): void {
-  refreshPopWeights(state);
+  refreshRealmPopulation(state);
   for (let i = 0; i < state.countyOwner.length; i++) {
     if (state.countyOwner[i]) state.counties[i]!.levies = levyCap(state, state.counties[i]!);
   }
@@ -231,6 +231,7 @@ export function spawnPlayer(state: GameState, county: number): boolean {
   if (nb !== undefined) setCountyOwner(state, nb, player.id);
   state.counties[county]!.kind = "castle";
   state.counties[county]!.development += 5;
+  seedRealmPopulation(state, player.id, START_POPULATION);
   setupCharacters(state, player.id, 2);
   state.regiments.push({ id: state.nextRegimentId++, owner: player.id, type: "spearmen", size: REGIMENT_SIZE, army: 0 });
   fillLevies(state);

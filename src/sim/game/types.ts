@@ -13,15 +13,13 @@ export interface Realm {
   color: number;
   kind: RealmKind;
   alive: boolean;
-  /** Population — the pool levies and settlers come from (D-17). */
-  troops: number;
+  /** Sum of its counties' population (cached; kept by territory.ts and counties.ts). */
+  population: number;
   gold: number;
   /** Counties owned and their summed area (px²) / fertility, kept by territory.ts. */
   counties: number;
   area: number;
   fertility: number;
-  /** Sum of county pop weights (development, capital), refreshed daily. */
-  popWeight: number;
   /** Capital county id, -1 if none. */
   capital: number;
   /** Last day's gold flows per month, for the HUD and AI. */
@@ -84,6 +82,8 @@ export interface County {
   construction: { id: BuildingId; daysLeft: number } | null;
   /** Levies available to raise right now (D-42). */
   levies: number;
+  /** People living here (v0.2): grows toward countyPopCap, moves with the land. */
+  population: number;
 }
 
 /** Colonisation of an unclaimed county (replaces 1.1's open-land waves). */

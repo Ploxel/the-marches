@@ -2,7 +2,7 @@
 // card (top-centre), clock/speed (top-right), control bar (bottom-centre),
 // settlers in progress above it, event feed (bottom-right), toasts and end
 // screen.
-import { armyUpkeep, atWar, maxTroops, troopGrowth } from "../sim/game/economy";
+import { armyUpkeep, atWar, maxPopulation, populationGrowth } from "../sim/game/economy";
 import type { GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, formatDate } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
@@ -125,13 +125,13 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     $("leaderboard").innerHTML =
       `<tr><td class="num">#</td><td>Realm</td><td class="num">Land</td><td class="num">Pop</td></tr>` +
       top
-        .map((r) => `<tr class="${r.id === player.id ? "me" : ""}"><td class="num">${all.indexOf(r) + 1}</td><td><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</td><td class="num">${landPct(state, size(r.id))}</td><td class="num">${formatCount(r.troops)}</td></tr>`)
+        .map((r) => `<tr class="${r.id === player.id ? "me" : ""}"><td class="num">${all.indexOf(r) + 1}</td><td><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</td><td class="num">${landPct(state, size(r.id))}</td><td class="num">${formatCount(r.population)}</td></tr>`)
         .join("");
   }
 
   // Control bar
   $("controlBar").classList.toggle("hidden", !player.alive);
-  const cap = maxTroops(player, state);
+  const cap = maxPopulation(player, state);
   $("goldValue").textContent = formatCount(Math.floor(player.gold));
   const net = player.income - player.upkeep;
   $("goldRate").textContent = player.alive ? `${signed(net)}/mo` : "";
@@ -141,10 +141,10 @@ export function renderHud(state: GameState, selectedArmy = 0): void {
     `Income ${player.income.toFixed(1)}/month (county taxes, domain limit)\n` +
     `Upkeep −${player.upkeep.toFixed(1)}/month (armies cost more far from your land)\n` +
     (player.gold < 0 ? "In debt: armies lose morale and desert, fight at ×0.9" : "Solvent: armies fight at ×1.1");
-  $("popFill").style.width = `${Math.min(100, (player.troops / cap) * 100)}%`;
-  $("popText").textContent = `${formatCount(player.troops)} / ${formatCount(cap)}`;
+  $("popFill").style.width = `${Math.min(100, (player.population / cap) * 100)}%`;
+  $("popText").textContent = `${formatCount(player.population)} / ${formatCount(cap)}`;
   const war = player.alive && atWar(state, player);
-  const growth = player.alive ? troopGrowth(player, war, state) * DAYS_PER_MONTH : 0;
+  const growth = player.alive ? populationGrowth(state, player) * DAYS_PER_MONTH : 0;
   $("popRate").textContent = `${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo${war ? " · war" : ""}`;
   const fielded = armiesOf(state, player.id).length;
   const cap2 = maxArmies(player);

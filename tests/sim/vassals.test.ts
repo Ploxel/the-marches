@@ -7,6 +7,7 @@ import { atWar, canEnter, casusBelli, declareBlocker, declareWar, endWar, makeVa
 import { absorbBlocker, absorbVassal, grantCounty, offerVassalage, offerVassalageBlocker, revokeCounty, setObligation } from "../../src/sim/game/vassals";
 import { blocArea, setCountyOwner, topLiege } from "../../src/sim/game/territory";
 import { forceWar, started } from "./helpers";
+import { seedRealmPopulation } from "../../src/sim/game/counties";
 import type { GameState } from "../../src/sim/game/types";
 
 /** Give the player a couple of extra counties around its capital. */
@@ -70,7 +71,7 @@ describe("vassals", () => {
     const state = started(51, true);
     const p = state.realms[state.playerId]!;
     const m = state.realms[minorNeighbour(state)]!;
-    p.troops *= 20; // overwhelming might
+    seedRealmPopulation(state, p.id, p.population * 20); // overwhelming might
     for (const c of state.counties) c.levies = 0;
     const theirCounty = state.countyOwner.findIndex((o) => o === m.id);
     state.counties[theirCounty]!.levies = 1000;

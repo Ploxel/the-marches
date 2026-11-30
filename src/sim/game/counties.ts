@@ -28,7 +28,7 @@ export function holdingStats(county: County) {
 }
 
 export function createCountyData(id: number, kind: HoldingKind, development: number): County {
-  return { id, kind, holdings: [], occupier: 0, development, control: 100, buildings: [], construction: null, levies: 0 };
+  return { id, kind, holdings: [], occupier: 0, development, control: 100, buildings: [], construction: null, levies: 0, population: 0 };
 }
 
 export function countiesOf(state: GameState, realmId: number): County[] {
@@ -42,6 +42,21 @@ export function countyName(state: GameState, county: number): string {
   return state.geo.counties[county]?.name ?? "?";
 }
 
+// ---------- population (v0.2: lives in each county) ----------
+
+const POP_PER_FERTILITY = 34;
+const POP_PER_DEVELOPMENT = 25;
+const FARMS_POP = 1500;
+const CAPITAL_POP = 800;
+const CAPITAL_FACTOR = 1.5;
+/** Independent minor polities: tribal land nobody organises, so far fewer people. */
+const MINOR_LAND_FACTOR = 0.2;
+const GROWTH_PER_HEAD = 0.007; // per day, logistic toward the cap
+const GROWTH_SEED = 50; // a near-empty county still draws people
+const OVERCAP_DECLINE = 0.01; // share of the excess lost per day
+export const WAR_GROWTH_FACTOR = 0.7;
+const MINOR_GROWTH_FACTOR = 0.35;
+
 /** How strongly a county draws people: fertile, developed land and the capital. */
 export function popWeight(state: GameState, county: County): number {
   const realm = state.realms[state.countyOwner[county.id]!];
@@ -51,31 +66,76 @@ export function popWeight(state: GameState, county: County): number {
   return state.geo.counties[county.id]!.fertility * (1 + county.development / 15) * capital * city;
 }
 
-/** Share of the owner's population living in this county. */
-export function countyPopulation(state: GameState, county: County): number {
+export function countyPopulation(_state: GameState, county: County): number {
+  return county.population;
+}
+
+/** People the county can hold: its land, development, farms and the seat of the realm. */
+export function countyPopCap(state: GameState, county: County): number {
   const realm = state.realms[state.countyOwner[county.id]!];
-  if (!realm || realm.popWeight <= 0) return 0;
-  return (realm.troops * popWeight(state, county)) / realm.popWeight;
+  const fert = state.geo.counties[county.id]!.fertility;
+  let cap = fert * POP_PER_FERTILITY + county.development * POP_PER_DEVELOPMENT + (county.buildings.includes("farms") ? FARMS_POP : 0);
+  if (realm?.capital === county.id) cap = cap * CAPITAL_FACTOR + CAPITAL_POP;
+  if (realm && realm.kind === "minor" && !realm.liege) cap *= MINOR_LAND_FACTOR;
+  return cap;
 }
 
-/** Refresh each realm's total popWeight (daily, and after ownership changes). */
-export function refreshPopWeights(state: GameState): void {
-  for (const r of state.realms) if (r) r.popWeight = 0;
-  for (let i = 0; i < state.countyOwner.length; i++) {
-    const o = state.countyOwner[i]!;
-    if (o) state.realms[o]!.popWeight += popWeight(state, state.counties[i]!);
-  }
+export function realmPopCap(state: GameState, realmId: number): number {
+  let cap = 0;
+  const o = state.countyOwner;
+  for (let i = 0; i < o.length; i++) if (o[i] === realmId) cap += countyPopCap(state, state.counties[i]!);
+  return cap;
 }
 
-export function levyCap(state: GameState, county: County): number {
+/** Change a county's population (clamped at 0), keeping its owner's cached total in step. */
+export function addCountyPop(state: GameState, county: number, delta: number): number {
+  const c = state.counties[county]!;
+  const next = Math.max(0, c.population + delta);
+  const applied = next - c.population;
+  c.population = next;
+  const owner = state.countyOwner[county]!;
+  if (owner) state.realms[owner]!.population += applied;
+  return applied;
+}
+
+/** Spread `total` people over a realm's counties by popWeight (match setup and spawn). */
+export function seedRealmPopulation(state: GameState, realmId: number, total: number): void {
+  const mine = countiesOf(state, realmId);
+  const weights = mine.map((c) => Math.max(0.01, popWeight(state, c)));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  mine.forEach((c, i) => addCountyPop(state, c.id, (total * weights[i]!) / sum - c.population));
+}
+
+/** Remove `men` from a realm's counties, in proportion to their population (settlers, plague). */
+export function takeRealmPop(state: GameState, realmId: number, men: number): void {
+  const realm = state.realms[realmId]!;
+  if (realm.population <= 0 || men <= 0) return;
+  const share = Math.min(1, men / realm.population);
+  for (const c of countiesOf(state, realmId)) addCountyPop(state, c.id, -c.population * share);
+}
+
+/** People a county gains this day (negative above its cap). */
+export function countyPopGrowth(state: GameState, county: County, atWar: boolean): number {
+  const realm = state.realms[state.countyOwner[county.id]!];
+  if (!realm || county.occupier) return 0;
+  const cap = countyPopCap(state, county);
+  if (county.population > cap) return -(county.population - cap) * OVERCAP_DECLINE;
+  let rate = GROWTH_PER_HEAD * (county.population + GROWTH_SEED) * (1 - county.population / Math.max(1, cap));
+  if (atWar) rate *= WAR_GROWTH_FACTOR;
+  return realm.kind === "minor" ? rate * MINOR_GROWTH_FACTOR : rate;
+}
+
+/** Recompute every realm's cached population from its counties (daily, cancels float drift). */
+export function refreshRealmPopulation(state: GameState): void {
+  for (const r of state.realms) if (r) r.population = 0;
+  const o = state.countyOwner;
+  for (let i = 0; i < o.length; i++) if (o[i]) state.realms[o[i]!]!.population += state.counties[i]!.population;
+}
+
+export function levyCap(_state: GameState, county: County): number {
   if (county.occupier) return 0;
   const barracks = county.buildings.includes("barracks") ? 1.5 : 1;
-  return countyPopulation(state, county) * LEVY_RATE * (county.control / 100) * holdingStats(county).levy * barracks * (1 + county.development / 200);
-}
-
-/** Population-cap contribution of the county's development and farms. */
-export function countyPopCap(county: County): number {
-  return county.development * 25 + (county.buildings.includes("farms") ? 1500 : 0);
+  return county.population * LEVY_RATE * (county.control / 100) * holdingStats(county).levy * barracks * (1 + county.development / 200);
 }
 
 export function onCountyCaptured(county: County): void {
@@ -86,7 +146,7 @@ export function onCountyCaptured(county: County): void {
 }
 
 export function countiesTick(state: GameState): void {
-  refreshPopWeights(state);
+  refreshRealmPopulation(state);
   const enemyIn = new Set<number>();
   const ownIn = new Set<number>();
   for (const a of state.armies) {
