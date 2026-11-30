@@ -7,6 +7,7 @@ import { generateCounties } from "../world/countyGen";
 import { Terrain } from "../world/terrain";
 import type { World } from "../world/world";
 import { createCountyData, levyCap, refreshRealmPopulation, seedRealmPopulation } from "./counties";
+import { houseStartingPopulation } from "./houses";
 import { setupCharacters } from "./characters";
 import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
@@ -204,6 +205,10 @@ function seatHolding(state: GameState, county: number): void {
 
 function fillLevies(state: GameState): void {
   refreshRealmPopulation(state);
+  // Everyone starts with homes for the people they have (v0.2).
+  for (let i = 0; i < state.countyOwner.length; i++) {
+    if (state.countyOwner[i] && !state.counties[i]!.houses.length) houseStartingPopulation(state, i);
+  }
   for (let i = 0; i < state.countyOwner.length; i++) {
     if (state.countyOwner[i]) state.counties[i]!.levies = levyCap(state, state.counties[i]!);
   }

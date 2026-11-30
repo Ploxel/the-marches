@@ -5,7 +5,8 @@
 import { availableLevies, armiesOf, countyTerrain, maxArmies, siegeDaysNeeded } from "../sim/game/armies";
 import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdingCost, regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
-import { countiesOf, countyName, countyPopCap, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
+import { countiesOf, countyLandCap, countyName, countyPopCap, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
+import { HOUSE_COST, HOUSE_DAYS, HOUSE_POP, RURAL_HOUSING, housingCap, standingHouses } from "../sim/game/houses";
 import { atWar as realmAtWar, countyTax, domainLimit } from "../sim/game/economy";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
@@ -53,10 +54,12 @@ let issue: Issue = () => undefined;
 let stateRef: GameState | null = null;
 
 let onPlace: (county: number, kind: HoldingKind) => void = () => undefined;
+let onPlaceHouses: (county: number) => void = () => undefined;
 
-export function initPanels(issueCommand: Issue, placeHolding: (county: number, kind: HoldingKind) => void): void {
+export function initPanels(issueCommand: Issue, placeHolding: (county: number, kind: HoldingKind) => void, placeHouses: (county: number) => void): void {
   issue = issueCommand;
   onPlace = placeHolding;
+  onPlaceHouses = placeHouses;
   // pointerdown, not click: the panel may re-render between press and release.
   $("sidePanel").addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
@@ -116,6 +119,12 @@ function onAction(act: string, arg: string): void {
       break;
     case "place":
       if (mode?.kind === "county") onPlace(mode.county, arg as HoldingKind);
+      return;
+    case "houses":
+      if (mode?.kind === "county") onPlaceHouses(mode.county);
+      return;
+    case "steward":
+      if (mode?.kind === "county") issue({ kind: "setAutoHouses", county: mode.county, on: arg === "on" });
       return;
     case "raiseHere":
       if (mode?.kind === "county") openRaise(mode.county);
@@ -244,6 +253,21 @@ function renderCounty(state: GameState, id: number): string {
       html += `<button class="spBtn" data-act="place" data-arg="${k}" ${player.gold < cost ? "disabled" : ""} title="Choose the spot on the map. Tax ×${HOLDINGS[k].tax} · Levies ×${HOLDINGS[k].levy} · Defence ×${HOLDINGS[k].defence}">Found ${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
     }
     html += `</div>`;
+  }
+  // Houses (v0.2): homes cap the population; the player lays them out by hand.
+  if (ownerId) {
+    const standing = standingHouses(county);
+    const building = county.houses.length - standing;
+    const land = countyLandCap(state, county);
+    const homes = housingCap(county);
+    const limit = homes < land ? "homes" : "land";
+    html += `<div class="spSection">Houses ${standing}${building ? ` <span class="spSub">+${building} building</span>` : ""}</div>`;
+    html += `<div class="spRow" title="Farmsteads shelter ${RURAL_HOUSING}; each house ${HOUSE_POP} more. The land feeds what fertility, development and farms allow."><span>Room for</span><b>${formatCount(homes)} homes · ${formatCount(land)} land</b></div>`;
+    if (mine) {
+      html += `<div class="spSub">Growth is limited by ${limit === "homes" ? "<b>homes</b> — build houses" : "the <b>land</b> — develop it or build farms"}.</div>`;
+      html += `<div class="spGrid"><button class="spBtn primary" data-act="houses" title="Click to place a house, drag to lay out a row. Right-click or Esc to stop.">Build houses<small>${HOUSE_COST}g · ${HOUSE_DAYS}d each</small></button>`;
+      html += `<button class="spBtn ${county.autoHouses ? "on" : ""}" data-act="steward" data-arg="${county.autoHouses ? "off" : "on"}" title="The steward lays out houses here whenever people need them (${HOUSE_COST}g each).">Steward builds<small>${county.autoHouses ? "on" : "off"}</small></button></div>`;
+    }
   }
   html += `<div class="spSection">Buildings ${county.buildings.length}/${BUILDING_SLOTS}</div>`;
   html += `<div class="spTags">${county.buildings.map((b) => `<span class="tag" title="${BUILDINGS[b].effect}">${BUILDINGS[b].label}</span>`).join("") || `<span class="spSub">None yet</span>`}</div>`;

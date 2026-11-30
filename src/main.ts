@@ -12,6 +12,7 @@ import { topLiege } from "./sim/game/territory";
 import { SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
 import type { GameState, HoldingKind } from "./sim/game/types";
 import { HOLDING_MIN_SPACING, holdingBlocker } from "./sim/game/actions";
+import { HOUSE_COST, HOUSE_RADIUS, HOUSE_SPACING, MAX_ROW, houseAnchors, houseSpotBlocker } from "./sim/game/houses";
 import type { World, WorldTiles } from "./sim/world/world";
 import { loadWorld } from "./render/loadWorld";
 import { bakeTerrain } from "./render/terrainTexture";
@@ -91,6 +92,8 @@ async function bootstrap(): Promise<void> {
   let hoverCounty = -1;
   let placing: { county: number; kind: HoldingKind } | null = null;
   let placingWhy: string | null = null;
+  /** House-building mode (v0.2): click places one house, a left-drag lays out a row. */
+  let housing: { county: number } | null = null;
   initPanels(
     (cmd) => {
       session.state.commands.push(cmd);
@@ -100,6 +103,12 @@ async function bootstrap(): Promise<void> {
       placing = { county, kind };
       closePanel();
       showToast(`Click where the new ${kind} should stand. Right-click or Esc to cancel.`);
+    },
+    (county) => {
+      cancelPlacing();
+      housing = { county };
+      closePanel();
+      showToast("Click to place a house, drag to lay out a street. Right-click or Esc when done.");
     },
   );
 
@@ -166,7 +175,7 @@ async function bootstrap(): Promise<void> {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     const s = session.state;
     if (e.key === "Escape") {
-      if (placing) cancelPlacing();
+      if (placing || housing) cancelPlacing();
       closePanel();
       session.armies.selected = 0;
     }
@@ -257,6 +266,50 @@ async function bootstrap(): Promise<void> {
     return tiles.cell[Math.floor(y) * world.width + Math.floor(x)]!;
   }
 
+  type Spot = { x: number; y: number; rot: number; ok: boolean };
+  /** The county houses go into: the player's county under the cursor, else the one chosen. */
+  function houseCounty(sx: number, sy: number): number {
+    const c = countyAt(sx, sy);
+    const s = session.state;
+    return c >= 0 && s.countyOwner[c] === s.playerId ? c : housing!.county;
+  }
+  /** Planned houses for a click (one) or a drag (a row along the drag), checked like the sim will. */
+  function planHouses(county: number, ax: number, ay: number, bx: number, by: number, row: boolean): Spot[] {
+    const s = session.state;
+    const p = s.realms[s.playerId]!;
+    const a = session.camera.screenToTile(ax, ay);
+    const b = session.camera.screenToTile(bx, by);
+    const out: Spot[] = [];
+    const accepted: { x: number; y: number; rot: number; daysLeft: number }[] = [];
+    let budget = Math.floor(p.gold / HOUSE_COST);
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!row || len < HOUSE_SPACING) {
+      // A lone house faces the nearest settlement.
+      const anchor = houseAnchors(s, s.counties[county]!).reduce((m, o) => (Math.hypot(o.x - b.x, o.y - b.y) < Math.hypot(m.x - b.x, m.y - b.y) ? o : m));
+      const rot = Math.atan2(anchor.y - b.y, anchor.x - b.x) + Math.PI / 2;
+      return [{ x: b.x, y: b.y, rot, ok: budget > 0 && !houseSpotBlocker(s, p, county, b.x, b.y) }];
+    }
+    const rot = Math.atan2(b.y - a.y, b.x - a.x);
+    const stepLen = HOUSE_SPACING * 1.4;
+    const n = Math.min(MAX_ROW, Math.floor(len / stepLen) + 1);
+    for (let k = 0; k < n; k++) {
+      const x = a.x + Math.cos(rot) * stepLen * k;
+      const y = a.y + Math.sin(rot) * stepLen * k;
+      const ok = budget > 0 && !houseSpotBlocker(s, p, county, x, y, accepted);
+      if (ok) {
+        accepted.push({ x, y, rot, daysLeft: 1 });
+        budget--;
+      }
+      out.push({ x, y, rot, ok });
+    }
+    return out;
+  }
+  function showHouseGhosts(spots: Spot[], county: number): void {
+    const s = session.state;
+    const rings = houseAnchors(s, s.counties[county]!).map((o) => ({ ...o, r: HOUSE_RADIUS }));
+    session.markers.houseGhosts(spots, rings, session.camera.scale);
+  }
+
   canvas.addEventListener("pointerdown", (e) => {
     try {
       canvas.setPointerCapture(e.pointerId);
@@ -279,9 +332,15 @@ async function bootstrap(): Promise<void> {
       placingWhy = why;
       if (cell >= 0) session.markers.ghost(world.cx[cell]!, world.cy[cell]!, !why, HOLDING_MIN_SPACING, session.camera.scale);
     }
+    if (housing && !(drag && drag.button !== 0 && drag.moved)) {
+      const county = houseCounty(drag ? drag.sx : e.clientX, drag ? drag.sy : e.clientY);
+      const row = !!drag && drag.button === 0 && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > DRAG_THRESHOLD_PX;
+      showHouseGhosts(planHouses(county, drag?.sx ?? e.clientX, drag?.sy ?? e.clientY, e.clientX, e.clientY, row), county);
+    }
     if (!drag) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > DRAG_THRESHOLD_PX) drag.moved = true;
     if (!drag.moved) return;
+    if (housing && drag.button === 0) return; // laying out a row, not panning
     if (drag.button === 0 && !placing) {
       selBox.classList.remove("hidden");
       selBox.style.left = `${Math.min(drag.sx, e.clientX)}px`;
@@ -301,6 +360,19 @@ async function bootstrap(): Promise<void> {
     selBox.classList.add("hidden");
     if (!d) return;
     const s = session.state;
+    if (housing && d.button === 0) {
+      const county = houseCounty(d.sx, d.sy);
+      const spots = planHouses(county, d.sx, d.sy, e.clientX, e.clientY, d.moved).filter((p) => p.ok);
+      if (spots.length) {
+        s.commands.push({ kind: "buildHouses", county, spots: spots.map(({ x, y, rot }) => ({ x, y, rot })) });
+        showToast(`${spots.length} house${spots.length > 1 ? "s" : ""} laid out (${spots.length * HOUSE_COST} gold).`);
+      } else {
+        const p = s.realms[s.playerId]!;
+        const { x, y } = session.camera.screenToTile(e.clientX, e.clientY);
+        showToast(p.gold < HOUSE_COST ? "Not enough gold." : houseSpotBlocker(s, p, county, x, y) ?? "No room for a house there.");
+      }
+      return;
+    }
     if (d.moved) {
       if (d.button === 0 && !placing) {
         const ids = session.armies.inScreenRect(s.playerId, d.sx, d.sy, e.clientX, e.clientY, toScreen);
@@ -311,7 +383,7 @@ async function bootstrap(): Promise<void> {
     }
     const county = countyAt(e.clientX, e.clientY);
     if (d.button === 2) {
-      if (placing) cancelPlacing();
+      if (placing || housing) cancelPlacing();
       else if (county >= 0) orderSelected(county);
       return;
     }
@@ -350,6 +422,7 @@ async function bootstrap(): Promise<void> {
   function cancelPlacing(): void {
     placing = null;
     placingWhy = null;
+    housing = null;
     session.markers.clearGhost();
   }
 
@@ -452,7 +525,8 @@ async function bootstrap(): Promise<void> {
       renderBattleReport(state);
       renderPanels(state);
     }
-    canvas.style.cursor = state.phase === "spawn" ? "crosshair" : "default";
+    canvas.style.cursor = state.phase === "spawn" || housing ? "crosshair" : "default";
+    if (housing && state.countyOwner[housing.county] !== state.playerId) cancelPlacing();
   });
 }
 

@@ -1,13 +1,10 @@
 // Living settlements (Phase 01.36, Crownage-style urban sprawl; v0.2: TOWN_SCALE halves every footprint).
 //
-// Growth is organic: each county has a fixed plan of house plots laid along
-// the roads that lead to its neighbouring counties (ribbon development) plus
-// infill around the centre. Plots are revealed in order of how attractive
-// they are — close to the market and right on a road first — so a hamlet is
-// a cluster at the crossroads, a village stretches along its roads, and a
-// city fills in between them. The settlement's outline is wherever its
-// houses are, in real map units (1 tile = 4 km), so cities spread across
-// the land and the map's scale stays readable. Every building constructed
+// v0.2: houses are sim state (county.houses, see sim/game/houses.ts) — laid
+// out by the player or the steward — and are drawn where they stand; each
+// house belongs to its nearest settlement (or the county seat while rural).
+// The settlement's outline is wherever its houses are, in real map units
+// (1 tile = 4 km). Every building constructed
 // adds houses and shows on the map (farmland, market, barracks, walls,
 // paddock).
 //
@@ -21,7 +18,11 @@
 import { Container, Graphics, Sprite, Text, TextStyle } from "pixi.js";
 import { spriteTexture, type SpriteName } from "./pixelArt";
 import { countyPopulation } from "../sim/game/counties";
-import type { GameState, Holding } from "../sim/game/types";
+import { standingHouses } from "../sim/game/houses";
+
+/** Synthetic holding ids for rural hamlets (houses around a county seat). */
+const RURAL_ID = 1_000_000;
+import type { GameState, Holding, House } from "../sim/game/types";
 import type { WorldTiles } from "../sim/world/world";
 import { formatCount } from "./labels";
 
@@ -35,8 +36,6 @@ const LOD1 = 1.4;
 /** v0.2: one knob for every town footprint (houses, plots, lanes, landmarks). 1 = the v0.1 size. */
 export const TOWN_SCALE = 0.5;
 const LOD2 = 4 / TOWN_SCALE;
-const PLOT = 0.34 * TOWN_SCALE; // tiles between plots along a road (exaggerated so towns read)
-const MAX_PLOTS = 520;
 const ART_PX = 0.042 * TOWN_SCALE; // tiles per sprite art pixel (a house is ~0.4 tiles at scale 1)
 const S = TOWN_SCALE;
 
@@ -57,18 +56,7 @@ function rng(seed: number): () => number {
   };
 }
 
-interface Plot {
-  x: number; // map px
-  y: number;
-  rot: number; // street direction
-  key: number; // reveal order
-  d: number; // distance from centre, tiles
-  size: number;
-  roof: number;
-}
-
 interface Layout {
-  plots: Plot[];
   roads: { a: number; len: number }[]; // directions to neighbouring seats
   fieldSeeds: { a: number; r: number; w: number; h: number; rot: number; color: number }[];
 }
@@ -81,10 +69,11 @@ const nameStyle = new TextStyle({
   letterSpacing: 1,
 });
 
-/** Houses revealed for a population and number of buildings. */
-function houseCount(pop: number, buildings: number): number {
-  return Math.min(MAX_PLOTS, Math.round((2 + pop / 32) * (1 + 0.12 * buildings)));
-}
+/** A house with its distance from its settlement's centre (tiles). */
+type Home = House & { d: number };
+
+/** A stable small integer per house position (roof colour, chimney). */
+const houseHash = (h: House) => (Math.floor(h.x * 977) * 31 + Math.floor(h.y * 613)) >>> 0;
 
 export class Markers {
   readonly settlements = new Container();
@@ -131,7 +120,7 @@ export class Markers {
     return { x: this.state.world.cx[h.cell]!, y: this.state.world.cy[h.cell]! };
   }
 
-  /** A settlement's fixed town plan: ribbons along the roads to the nearest other settlements, plus infill. */
+  /** A settlement's fixed plan: roads to the nearest other settlements and the fields around it. */
   private layout(h: Holding): Layout {
     const cached = this.layouts.get(h.id);
     if (cached) return cached;
@@ -152,66 +141,22 @@ export class Markers {
       }));
     }
     if (!roads.length) roads.push({ a: r() * Math.PI * 2, len: 10 });
-    const plots: Plot[] = [];
-    const taken = new Set<number>();
-    const tryPlot = (x: number, y: number, rot: number, key: number, d: number) => {
-      if (!this.isLand(x, y)) return;
-      // One house per ~0.3-tile cell: no stacked plots.
-      const cell = Math.round(x / (0.3 * S)) * 100003 + Math.round(y / (0.3 * S));
-      if (taken.has(cell)) return;
-      taken.add(cell);
-      plots.push({ x, y, rot, key, d, size: 0.8 + r() * 0.45, roof: Math.floor(r() * 4) });
-    };
-    // Ribbons: both sides of each road, the road wanders a little.
-    roads.forEach((road, ri) => {
-      let a = road.a;
-      let x = o.x;
-      let y = o.y;
-      const steps = Math.min(40, Math.floor((road.len * 0.45) / PLOT));
-      for (let k = 1; k <= steps; k++) {
-        a += (r() - 0.5) * 0.12;
-        x += Math.cos(a) * PLOT;
-        y += Math.sin(a) * PLOT;
-        for (const side of [-1, 1]) {
-          if (r() < 0.12) continue; // gaps between plots
-          const off = (0.26 + r() * 0.06) * S;
-          const px = x + Math.cos(a + (side * Math.PI) / 2) * off;
-          const py = y + Math.sin(a + (side * Math.PI) / 2) * off;
-          // Main roads (nearest neighbours) build up first.
-          tryPlot(px, py, a, (k * PLOT * (1.05 + ri * 0.12) + r() * 0.2 * S) / S, k * PLOT);
-        }
-      }
-    });
-    // Infill: blocks around the centre, aligned with the nearest road.
-    for (let k = 0; k < 420; k++) {
-      const d = Math.sqrt(r()) * 4.2 * S;
-      const ang = r() * Math.PI * 2;
-      const near = roads.reduce((best, rd) => (Math.abs(Math.sin(rd.a - ang)) < Math.abs(Math.sin(best.a - ang)) ? rd : best), roads[0]!);
-      if (d < 0.4 * S) continue; // keep the market square open
-      // Snap infill into a rough grid aligned with the nearest road (blocks and lanes).
-      const ca = Math.cos(near.a), sa = Math.sin(near.a);
-      const u0 = Math.round((Math.cos(ang) * d * ca + Math.sin(ang) * d * sa) / (0.42 * S)) * 0.42 * S;
-      const v0 = Math.round((-Math.cos(ang) * d * sa + Math.sin(ang) * d * ca) / (0.36 * S)) * 0.36 * S;
-      tryPlot(o.x + u0 * ca - v0 * sa + (r() - 0.5) * 0.06 * S, o.y + u0 * sa + v0 * ca + (r() - 0.5) * 0.06 * S, near.a + (r() < 0.8 ? 0 : Math.PI / 2), (d * 0.95 + r() * 0.25 * S) / S, d);
-    }
-    plots.sort((p, q) => p.key - q.key);
     const fieldSeeds = Array.from({ length: 48 }, () => {
       const a = r() * Math.PI * 2;
       return { a, r: r(), w: 0.7 + r() * 0.8, h: 0.35 + r() * 0.3, rot: a + (r() - 0.5) * 0.6, color: FIELDS[Math.floor(r() * FIELDS.length)]! };
     });
-    const layout = { plots: plots.slice(0, MAX_PLOTS), roads, fieldSeeds };
+    const layout = { roads, fieldSeeds };
     this.layouts.set(h.id, layout);
     return layout;
   }
 
-  /** Farthest revealed house in each of 16 directions → the town's outline. */
-  private outline(h: Holding, n: number): { pts: number[]; extent: number } {
-    const L = this.layout(h);
+  /** Farthest house in each of 16 directions → the town's outline. */
+  private outline(h: Holding, homes: Home[], n: number): { pts: number[]; extent: number } {
     const o = this.origin(h);
     const reach = new Array(16).fill(0.35 * S);
     let extent = 0.35 * S;
-    for (let k = 0; k < n && k < L.plots.length; k++) {
-      const p = L.plots[k]!;
+    for (let k = 0; k < n && k < homes.length; k++) {
+      const p = homes[k]!;
       const a = Math.atan2(p.y - o.y, p.x - o.x);
       const b = ((Math.round((a / (Math.PI * 2)) * 16) % 16) + 16) % 16;
       const d = Math.hypot(p.x - o.x, p.y - o.y) + 0.2 * S;
@@ -239,7 +184,7 @@ export class Markers {
     ];
   }
 
-  private drawTown(c: number, h: Holding, principal: boolean, pop: number, lod: number, pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null): void {
+  private drawTown(c: number, h: Holding, homes: Home[], principal: boolean, rural: boolean, pop: number, lod: number, pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null): void {
     const { state } = this;
     const county = state.counties[c]!;
     const realm = state.realms[state.countyOwner[c]!]!;
@@ -247,9 +192,9 @@ export class Markers {
     const tier = settlementTier(pop);
     const o = this.origin(h);
     const has = (b: string) => county.buildings.includes(b as never);
-    const n = houseCount(pop, county.buildings.length) + (capital ? 6 : 0);
+    const n = homes.length;
     const L = this.layout(h);
-    const { pts, extent } = this.outline(h, n);
+    const { pts, extent } = this.outline(h, homes, n);
     const ground = this.ground;
 
     if (lod === 0) {
@@ -294,25 +239,27 @@ export class Markers {
     }
     ground.stroke({ width: Math.max(0.1 * S, 1.4 / pxPerTile), color: ROAD, alpha: 0.85, cap: "round" });
 
-    // Houses as pixel sprites: stone near the centre, timber outside.
+    // Houses as pixel sprites: stone near the centre, timber outside; scaffolds while building.
     const step = near ? 1 : 2;
-    for (let k = 0; k < n && k < L.plots.length; k += step) {
-      const p = L.plots[k]!;
-      const stone = p.d < (0.8 + tier * 0.3) * S;
-      const name: SpriteName = stone ? "stone" : p.roof === 0 ? "houseBrown" : p.d > extent * 0.75 ? "cottage" : "house";
-      this.place(name, p.x, p.y, p.rot, near ? 1 : 1.3, near);
-      if (near && k % 7 === 3 && this.chimneys.length < 1200) this.chimneys.push(p.x, p.y - 0.12 * S);
+    for (let k = 0; k < n; k += step) {
+      const p = homes[k]!;
+      const hash = houseHash(p);
+      const stone = !rural && p.d < (0.8 + tier * 0.3) * S;
+      const name: SpriteName = stone ? "stone" : hash % 4 === 0 ? "houseBrown" : p.d > extent * 0.75 ? "cottage" : "house";
+      const building = p.daysLeft > 0;
+      this.place(name, p.x, p.y, p.rot, near ? 1 : 1.3, near && !building, building ? 0.4 : 1);
+      if (near && !building && hash % 7 === 3 && this.chimneys.length < 1200) this.chimneys.push(p.x, p.y - 0.12 * S);
     }
 
     // Walls hug the inner town (built walls, or any city): thick grey with a lit top.
-    if (has("walls") || tier >= 3) {
-      const inner = this.outline(h, Math.floor(n * 0.55)).pts;
+    if (!rural && (has("walls") || tier >= 3)) {
+      const inner = this.outline(h, homes, Math.floor(n * 0.55)).pts;
       this.top.poly(inner).stroke({ width: Math.max(0.16 * S, 2.6 / pxPerTile), color: 0x6f7378, join: "round" });
       this.top.poly(inner).stroke({ width: Math.max(0.07 * S, 1.1 / pxPerTile), color: 0xb8bcc2, join: "round" });
     }
     if (mill && (near || tier >= 2)) this.place("windmill", mill.x, mill.y, 0, 1.5, near);
 
-    if (!near) return;
+    if (!near || rural) return;
     // Landmarks.
     if (has("barracks")) {
       const rd = L.roads[1] ?? L.roads[0]!;
@@ -338,7 +285,7 @@ export class Markers {
   }
 
   /** Place a pixel sprite (pooled), optionally with a soft drop shadow. */
-  private place(name: SpriteName, x: number, y: number, rot: number, scale: number, shadow: boolean): void {
+  private place(name: SpriteName, x: number, y: number, rot: number, scale: number, shadow: boolean, alpha = 1): void {
     const tex = spriteTexture(name);
     const k = ART_PX * scale;
     if (shadow) {
@@ -358,7 +305,7 @@ export class Markers {
     s.rotation = rot;
     s.scale.set(k);
     s.tint = 0xffffff;
-    s.alpha = 1;
+    s.alpha = alpha;
   }
 
   private nextSprite(): Sprite {
@@ -383,13 +330,13 @@ export class Markers {
       const owner = state.countyOwner[c]!;
       const county = state.counties[c]!;
       for (const h of county.holdings) siteSig += `${h.id},`;
-      if (!owner || !county.holdings.length) {
+      if (!owner || (!county.holdings.length && !county.houses.length)) {
         pops.push(0);
         continue;
       }
       const pop = countyPopulation(state, county);
       pops.push(pop);
-      sig += `${c}:${owner}:${houseCount(pop, county.buildings.length)}:${county.kind.charAt(0)}${county.buildings.length}:${county.holdings.map((h) => (h.daysLeft > 0 ? "b" : h.kind.charAt(0))).join("")},`;
+      sig += `${c}:${owner}:${county.houses.length}:${standingHouses(county)}:${settlementTier(pop)}:${county.kind.charAt(0)}${county.buildings.length}:${county.holdings.map((h) => (h.daysLeft > 0 ? "b" : h.kind.charAt(0))).join("")},`;
     }
     // New settlements change everyone's roads: rebuild the plans.
     if (siteSig !== this.siteSig) {
@@ -416,23 +363,40 @@ export class Markers {
     for (let c = 0; c < state.countyOwner.length; c++) {
       const owner = state.countyOwner[c]!;
       const county = state.counties[c]!;
-      if (!owner || !county.holdings.length) continue;
+      if (!owner || (!county.holdings.length && !county.houses.length)) continue;
+      for (const h of county.holdings) if (h.daysLeft > 0) this.drawSite(h, lod, pxPerTile);
       const built = county.holdings.filter((h) => h.daysLeft <= 0);
-      // Population lives mostly in the principal settlement.
-      const weights = built.map((_, k) => (k === 0 ? 1 : 0.55));
-      const wsum = weights.reduce((a, b) => a + b, 0) || 1;
-      for (const h of county.holdings) {
-        if (h.daysLeft > 0) {
-          this.drawSite(h, lod, pxPerTile);
-          continue;
-        }
-        const k = built.indexOf(h);
-        const pop = (pops[c]! * weights[k]!) / wsum;
+      const rural = !built.length;
+      // Rural counties: the houses gather around the county seat, with no landmark.
+      const towns: Holding[] = rural
+        ? [{ id: RURAL_ID + c, cell: state.geo.counties[c]!.seat, kind: county.kind, name: state.geo.counties[c]!.name, daysLeft: 0 }]
+        : built;
+      // Each house belongs to its nearest settlement.
+      const homes: Home[][] = towns.map(() => []);
+      for (const hs of county.houses) {
+        let best = 0;
+        let bestD = Infinity;
+        towns.forEach((t, k) => {
+          const o = this.origin(t);
+          const d = Math.hypot(hs.x - o.x, hs.y - o.y);
+          if (d < bestD) {
+            bestD = d;
+            best = k;
+          }
+        });
+        homes[best]!.push({ ...hs, d: bestD });
+      }
+      for (const list of homes) list.sort((a, b) => a.d - b.d);
+      const total = county.houses.length || 1;
+      for (let k = 0; k < towns.length; k++) {
+        const h = towns[k]!;
+        if (rural && !homes[k]!.length) continue;
+        const pop = (pops[c]! * Math.max(homes[k]!.length, county.houses.length ? 0 : 1)) / total;
         const principal = k === 0;
-        this.drawTown(c, h, principal, pop, lod, pxPerTile, pad);
+        this.drawTown(c, h, homes[k]!, principal, rural, pop, lod, pxPerTile, pad);
         const tier = settlementTier(pop);
         const capital = principal && state.realms[owner]!.capital === c;
-        if ((lod === 2 && (tier >= 1 || capital)) || (lod === 1 && (tier >= 3 || capital))) {
+        if (!rural && ((lod === 2 && (tier >= 1 || capital)) || (lod === 1 && (tier >= 3 || capital)))) {
           live.add(h.id);
           let t = this.nameTexts.get(h.id);
           if (!t) {
@@ -500,6 +464,19 @@ export class Markers {
 
   clearGhost(): void {
     this.ghostG.clear();
+  }
+
+  /** House placement preview: the buildable rings and each planned house, green if it can stand. */
+  houseGhosts(spots: { x: number; y: number; rot: number; ok: boolean }[], rings: { x: number; y: number; r: number }[], pxPerTile: number): void {
+    const g = this.ghostG;
+    g.clear();
+    for (const r of rings) g.circle(r.x, r.y, r.r).fill({ color: 0xf3e9d2, alpha: 0.05 }).stroke({ width: 1.5 / pxPerTile, color: 0xf3e9d2, alpha: 0.45 });
+    const w = 0.16 * TOWN_SCALE * 2;
+    const h = 0.1 * TOWN_SCALE * 2;
+    for (const s of spots) {
+      const col = s.ok ? 0x86b46c : 0xd0573f;
+      g.poly(this.quad(s.x, s.y, s.rot, w, h)).fill({ color: col, alpha: 0.75 }).stroke({ width: 1 / pxPerTile, color: INK, alpha: 0.8 });
+    }
   }
 
   pulse(county: number, ok: boolean, now: number, pxPerTile: number): void {
