@@ -28,7 +28,7 @@ export function holdingStats(county: County) {
 }
 
 export function createCountyData(id: number, kind: HoldingKind, development: number): County {
-  return { id, kind, holdings: [], occupier: 0, development, control: 100, buildings: [], construction: null, levies: 0, population: 0 };
+  return { id, kind, holdings: [], occupier: 0, development, control: 100, buildings: [], construction: null, levies: 0, population: 0, peak: 0 };
 }
 
 export function countiesOf(state: GameState, realmId: number): County[] {

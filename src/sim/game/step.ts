@@ -12,6 +12,7 @@ import { blocArea, claimsTick, startClaim } from "./territory";
 import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./diplomacy";
 import { createTitle, duchiesTick } from "./duchies";
 import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
+import { townsTick } from "./towns";
 import type { Command, GameState } from "./types";
 import { VICTORY_SHARE } from "./types";
 
@@ -159,6 +160,7 @@ export function step(state: GameState): void {
   vassalsTick(state);
   duchiesTick(state);
   countiesTick(state);
+  townsTick(state);
   militaryTick(state);
   charactersTick(state);
   economyTick(state);

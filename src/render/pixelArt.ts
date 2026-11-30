@@ -25,6 +25,13 @@ const PALETTE: Record<string, string> = {
   o: "#00000044", // soft shadow
   f: "#d9cfb8", // sail cloth
   y: "#e2b04a", // banner / gold
+  A: "#c8443a", // awning red
+  c: "#efe6d2", // awning / canvas light
+  e: "#2e2a26", // iron
+  x: "#ff9a3c", // forge glow
+  h: "#6b5a3e", // dark wood
+  v: "#5f86a6", // vat water
+  V: "#8a6a3a", // tanning liquor
 };
 
 const SPRITES = {
@@ -66,6 +73,91 @@ const SPRITES = {
     ".sdssdssdssds.",
     ".ssssssssssss.",
     ".SSSSSSSSSSSS.",
+  ],
+  // v0.2 living towns: trades and street furniture.
+  // Shop: brown roof over a striped awning.
+  shop: [
+    "..bBBBBBBb..",
+    ".bBBBBBBBBb.",
+    "bbbbbbbbbbbb",
+    ".wwwwwwwwww.",
+    "AcAcAcAcAcAc",
+    ".wdwwdwwwdw.",
+    ".WWWWWWWWWW.",
+  ],
+  // Tavern: long hall with a hanging sign.
+  tavern: [
+    "...qRRRRRRRRRq..",
+    "..qRRRRRRRRRRRq.",
+    ".qRRRRRRRRRRRRRq",
+    "qrrrrrrrrrrrrrrq",
+    ".wwwwwwwwwwwwww.",
+    ".wdwwdwwdwwdwwwh",
+    ".wwwwwwddwwwwwyy",
+    ".WWWWWWddWWWWWyy",
+  ],
+  // Smithy: slate roof, chimney, glowing forge, anvil outside.
+  smithy: [
+    "........kk..",
+    "..gGGGGGkkg.",
+    ".gGGGGGGGGGg",
+    "gggggggggggg",
+    ".SSSSSSSSSS.",
+    ".SdxxdSSSdS.",
+    ".SSxxSSSSSS.",
+    ".ee.........",
+  ],
+  // Tannery: open vats by a shed.
+  tannery: [
+    "..hhhhhh...",
+    ".hBBBBBBh..",
+    ".WWWWWWWW..",
+    "hhh.hhh.hhh",
+    "hVh.hvh.hVh",
+    "hhh.hhh.hhh",
+  ],
+  // Chapel: small, with a bell gable.
+  chapel: [
+    "...k....",
+    "..sGs...",
+    ".gGGGg..",
+    "gGGGGGg.",
+    "ggggggg.",
+    ".sssss..",
+    ".sdsds..",
+    ".SSSSS..",
+  ],
+  // Watch tower at the town's entrances.
+  tower: [
+    "s.s.s.",
+    "ssssss",
+    ".sdss.",
+    ".ssss.",
+    ".sSss.",
+    ".ssds.",
+    ".SSSS.",
+  ],
+  // Market stall.
+  stall: [
+    "AcAcAc",
+    "AcAcAc",
+    "h....h",
+    "hyyVyh",
+  ],
+  // Village well.
+  well: [
+    ".hhhh.",
+    ".h..h.",
+    "ssvvss",
+    "SSSSSS",
+  ],
+  // Ruin: roofless broken walls.
+  ruin: [
+    "s........s",
+    "sS.....s.s",
+    "ss..S..sss",
+    "sSs.ss.sSs",
+    "SSSSSSSSSS",
   ],
   church: [
     "......kk......",

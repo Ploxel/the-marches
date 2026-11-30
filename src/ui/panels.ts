@@ -6,6 +6,7 @@ import { availableLevies, armiesOf, countyTerrain, maxArmies, siegeDaysNeeded } 
 import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdingCost, regimentCap, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
+import { PEOPLE_PER_HOUSEHOLD, tierName, townPopulations, townProfile } from "../sim/game/towns";
 import { atWar as realmAtWar, countyTax, domainLimit } from "../sim/game/economy";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
@@ -244,6 +245,20 @@ function renderCounty(state: GameState, id: number): string {
       html += `<button class="spBtn" data-act="place" data-arg="${k}" ${player.gold < cost ? "disabled" : ""} title="Choose the spot on the map. Tax ×${HOLDINGS[k].tax} · Levies ×${HOLDINGS[k].levy} · Defence ×${HOLDINGS[k].defence}">Found ${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
     }
     html += `</div>`;
+  }
+  // v0.2 living towns: who lives here and what they do (from the population alone).
+  if (ownerId && county.population > 0) {
+    const pops = townPopulations(county);
+    const built = county.holdings.filter((h) => h.daysLeft <= 0);
+    html += `<div class="spSection">Life <span class="spSub">— ${formatCount(county.population / PEOPLE_PER_HOUSEHOLD)} households</span></div>`;
+    if (!built.length) html += `<div class="spSub">Farmsteads across the land; a hamlet of ${formatCount(pops[0]!)} at ${countyName(state, id)}.</div>`;
+    built.forEach((h, k) => {
+      const p = townProfile(pops[k]!, h.id * 13 + 5, county.kind); // same seed and kind as the map (markers.ts)
+      const ruins = county.peak > county.population * 1.05 ? ` · <span style="color:var(--red)">empty homes of ${formatCount(county.peak - county.population)} lost</span>` : "";
+      html += `<div class="spRow"><span>${h.name}</span><b>${tierName(p.tier)} · ${formatCount(p.population)}</b></div>`;
+      const top = p.trades.slice(0, 8).map((t) => `${t.name} ${t.count}`).join(" · ");
+      if (top) html += `<div class="spSub" title="${p.trades.map((t) => `${t.name}: ${t.count}`).join("\n")}">${top}${p.trades.length > 8 ? ` · +${p.trades.length - 8} more` : ""}${ruins}</div>`;
+    });
   }
   html += `<div class="spSection">Buildings ${county.buildings.length}/${BUILDING_SLOTS}</div>`;
   html += `<div class="spTags">${county.buildings.map((b) => `<span class="tag" title="${BUILDINGS[b].effect}">${BUILDINGS[b].label}</span>`).join("") || `<span class="spSub">None yet</span>`}</div>`;

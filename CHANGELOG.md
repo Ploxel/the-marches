@@ -7,7 +7,7 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 ### Added
 
 - **Population per county**: each county holds its own people, growing toward what its land feeds (fertility, development, farms, capital). People move with the land on conquest, grant, revoke and absorb; levies killed in battle are missed in the counties that sent them; settlers leave the bordering counties; occupation costs the county 20 % of its people.
-- **Houses and manual urban sprawl**: a county shelters 150 people on farmsteads plus 25 per house. *Build houses* in the county panel: click places one house, drag lays out a street (1 gold, 20 days each, within 4 tiles of a settlement). Homes are a hard ceiling on growth. AI realms and vassals build automatically; player counties can opt into *Steward builds*.
+- **Living towns**: nothing about buildings is stored; each settlement's look follows from its population. A fixed street plan per town (main roads toward its neighbours, side streets, back lanes, a market square) is generated only when you zoom in, and growth builds the next lots outward: ribbons along the roads first, then the blocks between. Trades come from support values (one shoemaker per ~150 people, a tavern per ~400, a smithy per ~1,500…, after S. John Ross's *Medieval Demographics Made Easy*) and show as shops with awnings, taverns, smithies, tanneries at the edge, chapels, watch towers at the entrances, market stalls and windmills in the fields. Cities get walls; a shrinking town leaves ruins that fade over about a decade; rural counties show a hamlet at their seat. The county panel lists households and trades.
 - **Smaller towns**: houses, plots and landmarks drawn at half size; max zoom doubled (96 px/tile).
 
 ### Fixed
@@ -18,9 +18,12 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Known issues
 
-- Houses can be placed over a river (rivers are drawn over land cells, not water).
+- Town streets and lots can run over rivers (rivers are drawn over land cells, not water).
+- Walls are an outline of the inner town and can cut through a few houses.
+- The first look at the whole map at mid zoom takes ~120 ms while town plans are generated (cached afterwards).
+- Trade support values are approximations, not checked against the source.
 - At max zoom the terrain is visibly pixelated (96 px per 4 km tile).
-- AI expansion with houses was tuned on one seed in a headless sim; not playtested by hand.
+- Not playtested by hand yet.
 
 ## [0.1.0] — 2026-11-30
 

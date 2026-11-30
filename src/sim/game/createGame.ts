@@ -204,6 +204,7 @@ function seatHolding(state: GameState, county: number): void {
 
 function fillLevies(state: GameState): void {
   refreshRealmPopulation(state);
+  for (const c of state.counties) c.peak = c.population; // no ruins at the start
   for (let i = 0; i < state.countyOwner.length; i++) {
     if (state.countyOwner[i]) state.counties[i]!.levies = levyCap(state, state.counties[i]!);
   }

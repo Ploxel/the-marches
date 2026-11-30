@@ -84,6 +84,8 @@ export interface County {
   levies: number;
   /** People living here (v0.2): grows toward countyPopCap, moves with the land. */
   population: number;
+  /** Recent peak population, decaying slowly: towns show ruins between it and today (v0.2). */
+  peak: number;
 }
 
 /** Colonisation of an unclaimed county (replaces 1.1's open-land waves). */
