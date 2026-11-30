@@ -3,7 +3,7 @@
 // Selected army shows a ring and its marching path; battles get crossed
 // swords, sieges a progress arc, routed armies fade.
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
-import { marchDays, siegeProgress, speedOf } from "../sim/game/armies";
+import { dailyMarch, siegeProgress } from "../sim/game/armies";
 import { atSea, linkBetween } from "../sim/game/routes";
 import type { Army, GameState } from "../sim/game/types";
 import { formatCount } from "./labels";
@@ -63,7 +63,7 @@ export class ArmyLayer {
     // v0.3: the sim moves armies once a day; between days they glide on (dayFrac of today's march).
     let progress = army.progress;
     if (next !== undefined && !army.battle && (army.state === "moving" || army.state === "routed") && this.dayFrac > 0) {
-      progress = Math.min(0.999, progress + this.dayFrac * (speedOf(this.state, army) / Math.max(0.5, marchDays(this.state, army.county, next))));
+      progress = Math.min(0.999, progress + this.dayFrac * dailyMarch(this.state, army));
     }
     if (next === undefined || progress <= 0) {
       // Armies sharing a county stand side by side instead of overlapping.

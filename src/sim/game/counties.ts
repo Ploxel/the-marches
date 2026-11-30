@@ -5,6 +5,7 @@ import { BUILDINGS, HOLDINGS } from "./units";
 import { holdingsTick } from "./actions";
 import type { County, GameState, HoldingKind } from "./types";
 import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
+import { growthWeather } from "./climate";
 
 const CONTROL_PER_DAY = 0.2;
 const DEVELOPMENT_PER_DAY = 0.006; // ~2 points a year in peace, CK3 pace
@@ -137,6 +138,7 @@ export function countyPopGrowth(state: GameState, county: County, atWar: boolean
   if (county.population > cap) return -(county.population - cap) * OVERCAP_DECLINE;
   let rate = GROWTH_PER_HEAD * (county.population + GROWTH_SEED) * (1 - county.population / Math.max(1, cap));
   if (atWar) rate *= WAR_GROWTH_FACTOR;
+  rate *= growthWeather(state, county.id); // v0.3: cold winters slow growth
   return realm.kind === "minor" ? rate * MINOR_GROWTH_FACTOR : rate;
 }
 

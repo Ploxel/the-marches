@@ -12,6 +12,7 @@ import { countyName } from "./counties";
 import { atWar, recordBattle } from "./diplomacy";
 import type { AdvantageFactor, Army, Battle, GameState } from "./types";
 import { atSea } from "./routes";
+import { battleWeatherFactors } from "./climate";
 
 const MANEUVER_DAYS = 3;
 const PURSUIT_DAYS = 3;
@@ -62,6 +63,7 @@ export function advantageFactors(state: GameState, county: number, armies: Army[
   if (!defending && countyHasRiver(state, county)) out.push({ label: "River crossing", value: RIVER_CROSSING });
   if (cmd?.trait === "Hill Fighter" && (terrain === Terrain.Hills || terrain === Terrain.Mountains)) out.push({ label: "Hill Fighter", value: 6 });
   if (cmd?.trait === "Forest Fighter" && terrain === Terrain.Forest) out.push({ label: "Forest Fighter", value: 6 });
+  if (armies[0]) out.push(...battleWeatherFactors(state, county, armies[0].owner, defending)); // v0.3
   out.push({ label: "Fortune (dice)", value: roll });
   return out;
 }

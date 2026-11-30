@@ -17,6 +17,7 @@ import { battlesTick, setRouter } from "./battles";
 import type { Army, County, GameState, Realm } from "./types";
 import { EMBARK_DAYS, SAIL_KM_PER_DAY, linkBetween, wadeFactor, type Link } from "./routes";
 import { ROAD_SPEED, roadLevel } from "./roads";
+import { exposureLoss, marchWeather, siegeWeather, supplyWeather } from "./climate";
 export { atSea } from "./routes";
 
 /** Share of an occupied county's people lost to flight and plunder (v0.2). */
@@ -327,6 +328,7 @@ export function supplyLimit(state: GameState, county: number, owner: number): nu
   if (state.countyOwner[county] === owner) limit *= 1.5;
   const t = countyTerrain(state, county);
   if (t === Terrain.Mountains || t === Terrain.Sand) limit *= 0.7;
+  limit *= supplyWeather(state, county); // v0.3: little to forage in snow and heat
   return Math.round(limit);
 }
 
@@ -345,6 +347,12 @@ function attritionTick(state: GameState): void {
     const g = groups.get(k);
     if (g) g.push(a);
     else groups.set(k, [a]);
+  }
+  // v0.3: exposure — blizzards, deep cold and heat kill men, less so those used to it.
+  for (const a of state.armies) {
+    if (a.battle || a.size <= 0) continue;
+    const loss = exposureLoss(state, a);
+    if (loss) applyLosses(state, a, a.size * loss);
   }
   for (const list of groups.values()) {
     const men = list.reduce((s, a) => s + a.size, 0);
@@ -434,6 +442,15 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   });
 }
 
+/** Share of the current leg an army covers today: its speed, the way, and the weather where it is heading (v0.3). */
+export function dailyMarch(state: GameState, army: Army): number {
+  const next = army.path[0];
+  if (next === undefined) return 0;
+  const link = linkBetween(state.links, army.county, next);
+  const weather = marchWeather(state, next, roadLevel(state, army.county, next), !!link?.sea);
+  return speedOf(state, army) / Math.max(0.5, marchDays(state, army.county, next)) / weather;
+}
+
 export function speedOf(state: GameState, army: Army): number {
   const c = characterById(state, army.commander);
   return c?.alive && c.trait === "Organizer" ? 1.25 : 1;
@@ -450,7 +467,7 @@ export function armiesTick(state: GameState): void {
     }
     if (army.path.length) {
       const next = army.path[0]!;
-      army.progress += speedOf(state, army) / Math.max(0.5, marchDays(state, army.county, next));
+      army.progress += dailyMarch(state, army);
       if (army.progress >= 1) {
         army.progress = 0;
         army.county = next;
@@ -474,7 +491,7 @@ export function armiesTick(state: GameState): void {
       army.state = "siege";
       const besiegers = menIn(state, army.county, army.owner);
       const strength = Math.max(0.25, Math.min(1.5, besiegers / (3 * garrison(state, army.county))));
-      army.siege += strength / siegeDaysNeeded(state, army.county);
+      army.siege += (strength / siegeDaysNeeded(state, army.county)) * siegeWeather(state, army.county);
       if (army.siege >= 1) {
         captureCounty(state, army);
         for (const a of state.armies) if (a.county === army.county && a.owner === army.owner) a.siege = 0;

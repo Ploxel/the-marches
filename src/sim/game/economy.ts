@@ -19,7 +19,9 @@ export const LEVY_SHARE = [0.15, 0.3, 0.45] as const;
 import { rulerOf } from "./characters";
 import { REGIMENT_SIZE, UNITS } from "./units";
 import { applyLosses } from "./armyUnits";
-import { DAYS_PER_MONTH, DAYS_PER_WEEK, isWeekTick } from "./calendar";
+import { DAYS_PER_MONTH, DAYS_PER_WEEK, dateOf, isWeekTick } from "./calendar";
+import { harvestFactors } from "./climate";
+import { SKY_NAMES, seasonLabel } from "../world/weather";
 
 
 // All gold flows are per month (D-36); a day accrues 1/DAYS_PER_MONTH.
@@ -65,9 +67,14 @@ export function countyTaxParts(state: GameState, county: County): Part[] | null 
   const pop = county.population;
   const fill = Math.min(1, pop / Math.max(1, countyPopCap(state, county)));
   const held = holdingStats(county);
+  // v0.3: the land's yield follows the farming year and the day's weather (climate.ts).
+  const land = state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill);
+  const h = harvestFactors(state, county.id);
   return [
     { label: "People", value: pop * TAX_PER_PERSON },
-    { label: "Land", value: state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill) },
+    { label: "Land", value: land },
+    { label: `Harvest (${seasonLabel(dateOf(state.tick).month, h.w.climate).toLowerCase()})`, value: land * (h.season - 1) },
+    { label: `Weather (${SKY_NAMES[h.w.sky].toLowerCase()})`, value: land * h.season * (h.weather - 1) },
     { label: "Development", value: 1 + county.development / 50, mul: true },
     { label: "Control", value: county.control / 100, mul: true },
     { label: held.label, value: held.tax, mul: true },

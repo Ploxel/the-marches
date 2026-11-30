@@ -186,7 +186,7 @@ export function waterDepth(world: Pick<World, "width" | "height" | "water" | "la
 }
 
 /** Smooth value noise in 0..1 (bilinear over a hashed lattice, smoothstep). */
-function valueNoise(x: number, y: number): number {
+export function valueNoise(x: number, y: number): number {
   const x0 = Math.floor(x), y0 = Math.floor(y);
   const fx = x - x0, fy = y - y0;
   const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
@@ -197,7 +197,7 @@ function valueNoise(x: number, y: number): number {
 }
 
 /** A stable small integer from a pair of ints. */
-function hash2(a: number, b: number): number {
+export function hash2(a: number, b: number): number {
   let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
   return (h ^ (h >>> 16)) >>> 0;
