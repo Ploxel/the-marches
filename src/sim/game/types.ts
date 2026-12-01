@@ -97,6 +97,9 @@ export interface County {
   occupier: number;
   development: number; // 0..100
   control: number; // 0..100
+  /** v0.5: land cleared and worked by hand (fields of a nearby town). */
+  worked?: boolean;
+  fieldWorks?: { daysLeft: number } | null;
   /** v0.4 navy: a ship on the slipway (missing in old saves). */
   shipyard?: { type: ShipType; daysLeft: number } | null;
   /** Levies available to raise right now (D-42). */
@@ -294,6 +297,8 @@ export type Command =
   | { kind: "breakPact"; target: number }
   | { kind: "createTitle"; duchy: number }
   | { kind: "createDuchy"; title: number; name?: string }
+  | { kind: "clearFields"; county: number }
+  | { kind: "abandonFields"; county: number }
   | { kind: "renameTitle"; tier: "county" | "duchy" | "realm"; id: number; name: string }
   | { kind: "grantCounty"; county: number; knight: number }
   | { kind: "revokeCounty"; county: number }

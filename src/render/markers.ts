@@ -759,6 +759,8 @@ export class Markers {
     const pops = townPopulations(away ? { ...county, population: county.population + away } : county);
     const ratio = county.population + away > 0 ? Math.max(1, county.peak / (county.population + away)) : 1;
     if (!built.length) {
+      // v0.5: only worked land has farmsteads; claimed wild land is empty.
+      if (!county.worked) return [];
       const s = this.seat(c);
       return [{ id: RURAL_ID + c, county: c, cell: state.geo.counties[c]!.seat, name: state.geo.counties[c]!.name, ...s, principal: true, rural: true, pop: pops[0]!, peak: pops[0]! * ratio }];
     }

@@ -14,6 +14,7 @@ import { REGIMENT_SIZE } from "./units";
 import type { GameState, HoldingKind, Realm, RealmKind } from "./types";
 import { SITE, generateSites } from "./sites";
 import { foundCounty, organizeStartingCounties } from "./titles";
+import { seedFields } from "./fields";
 
 const START_POPULATION = 1500;
 /** v0.5 casillas: AI kingdoms start with about a duchy (~30 casillas), minors with a county or two. */
@@ -225,6 +226,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
   }
 
   organizeStartingCounties(state); // v0.5: each starting town founds its county
+  for (const r of state.realms) if (r?.alive && r.capital >= 0) seedFields(state, r.capital); // and works its best land
   fillLevies(state);
   state.changed.length = 0;
   return state;
@@ -270,6 +272,7 @@ export function spawnPlayer(state: GameState, county: number): boolean {
   // v0.5: the player starts with the casillas around the seat; the town founds its county.
   for (const c of state.geo.counties[county]!.neighbors) if (state.countyOwner[c] === 0) setCountyOwner(state, c, player.id);
   foundCounty(state, county);
+  seedFields(state, county);
   state.counties[county]!.kind = "city";
   state.counties[county]!.development += 5;
   seedRealmPopulation(state, player.id, START_POPULATION);

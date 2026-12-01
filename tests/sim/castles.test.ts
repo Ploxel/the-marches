@@ -72,3 +72,27 @@ describe("v0.5 castles: a cost that shields the land around it", () => {
     expect(zone.some((c) => state.counties[c]!.occupier === enemy.id)).toBe(true);
   });
 });
+
+describe("v0.5 worked land is cleared by hand", () => {
+  test("fields feed their town; each town works only a few", async () => {
+    const { fieldBlocker, fieldsAllowed, fieldsOf, startFields } = await import("../../src/sim/game/fields");
+    const { countyPopCap } = await import("../../src/sim/game/counties");
+    const state = started(5, true);
+    const p = state.realms[state.playerId]!;
+    p.gold = 5000;
+    const town = p.capital;
+    const before = countyPopCap(state, state.counties[town]!);
+    const free = state.geo.counties[town]!.neighbors.filter((c) => state.countyOwner[c] === p.id && !state.counties[c]!.worked && !state.counties[c]!.holdings.length);
+    const room = fieldsAllowed(state, town) - fieldsOf(state, town, true).length;
+    if (room > 0 && free.length) {
+      expect(startFields(state, p, free[0]!)).toBe(true);
+      for (let d = 0; d < 70; d++) step(state);
+      expect(state.counties[free[0]!]!.worked).toBe(true);
+      expect(countyPopCap(state, state.counties[town]!)).toBeGreaterThan(before);
+    }
+    // Fill the town's quota: the next one is refused.
+    for (const c of free) startFields(state, p, c);
+    const extra = free.find((c) => !state.counties[c]!.worked && !state.counties[c]!.fieldWorks);
+    if (extra !== undefined) expect(fieldBlocker(state, p, extra)).toMatch(/already works/);
+  });
+});

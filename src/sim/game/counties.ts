@@ -8,7 +8,7 @@ import type { County, GameState, HoldingKind } from "./types";
 import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
 import { growthWeather } from "./climate";
 import { casillasOf } from "./ownership";
-import { topLiege } from "./territory";
+import { fieldsOf } from "./fields";
 
 const CONTROL_PER_DAY = 0.2;
 const DEVELOPMENT_PER_DAY = 0.006; // ~2 points a year in peace, CK3 pace
@@ -49,7 +49,8 @@ export function countyName(state: GameState, county: number): string {
 // v0.5 (user): people live in the settlements. A town feeds on the land around it, the casillas next to
 // a settlement are its fields (a few farmsteads), and the rest is near-empty wild land.
 const TOWN_BASE = 150;
-const TOWN_PER_FERTILITY = 70; // over the town's casilla and its neighbours
+const TOWN_PER_FERTILITY = 70; // the town's own casilla
+const TOWN_PER_FIELD = 160; // per fertility of each worked field around it
 const TOWN_PER_DEVELOPMENT = 8;
 const SITE_RIVER_POP = 250;
 const SITE_HARBOUR_POP = 250;
@@ -57,7 +58,7 @@ const SITE_GOOD_POP = 150;
 const CASTLE_POP_SHARE = 0.35;
 const FIELDS_PER_FERTILITY = 90;
 const FIELDS_PER_DEVELOPMENT = 3;
-const WILD_PER_FERTILITY = 10;
+const WILD_PER_FERTILITY = 0; // v0.5: unworked land holds nobody
 const FARMS_POP = 600;
 const CAPITAL_POP = 800;
 const CAPITAL_FACTOR = 1.5;
@@ -74,15 +75,10 @@ export type LandUse = "town" | "fields" | "wild";
 const standing = (c: County) => c.holdings.some((h) => h.daysLeft <= 0);
 
 /** What a casilla is: a settlement, the fields of one next to it (same lord), or wild land. */
-export function landUse(state: GameState, county: County): LandUse {
+export function landUse(_state: GameState, county: County): LandUse {
   if (standing(county)) return "town";
-  const owner = state.countyOwner[county.id]!;
-  // Fields of a town held by the same lord, or within the same realm (a vassal's land beside the liege's town).
-  for (const nb of state.geo.counties[county.id]!.neighbors) {
-    const o = state.countyOwner[nb]!;
-    if (o && (o === owner || topLiege(state, o) === topLiege(state, owner)) && standing(state.counties[nb]!)) return "fields";
-  }
-  return "wild";
+  // v0.5 (user): only land cleared by hand is worked; everything else stays wild.
+  return county.worked ? "fields" : "wild";
 }
 
 export const LAND_USE_TEXT: Record<LandUse, string> = { town: "Settlement", fields: "Fields", wild: "Wild land" };
@@ -103,11 +99,12 @@ export function countyPopCapParts(state: GameState, county: County): { label: st
   const use = landUse(state, county);
   const parts: { label: string; value: number; mul?: boolean }[] = [];
   if (use === "town") {
-    let around = geo.fertility;
-    for (const nb of geo.neighbors) around += state.geo.counties[nb]!.fertility;
+    const fields = fieldsOf(state, county.id);
+    const worked = fields.reduce((s, c) => s + state.geo.counties[c]!.fertility, 0);
     const f = state.sites?.[county.id] ?? 0;
     parts.push({ label: "Town", value: TOWN_BASE });
-    parts.push({ label: "Land around it", value: around * TOWN_PER_FERTILITY });
+    parts.push({ label: "Its own land", value: geo.fertility * TOWN_PER_FERTILITY });
+    if (fields.length) parts.push({ label: `Worked fields (${fields.length})`, value: worked * TOWN_PER_FIELD });
     parts.push({ label: "Development", value: county.development * TOWN_PER_DEVELOPMENT });
     if (f & 2) parts.push({ label: "River", value: SITE_RIVER_POP });
     if (f & 4) parts.push({ label: "Harbour", value: SITE_HARBOUR_POP });

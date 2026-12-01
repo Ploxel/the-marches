@@ -63,7 +63,7 @@ describe("population per county", () => {
   test("a granted county keeps its people and the vassal can grow them (v0.1 bug)", () => {
     const state = started(3, true);
     const p = state.realms[state.playerId]!;
-    const c = ownCounties(state, p.id).find((x) => x !== p.capital)!;
+    const c = ownCounties(state, p.id).find((x) => x !== p.capital && state.counties[x]!.worked)!;
     const knight = state.characters.find((k) => k.realm === p.id && k.role === "knight")!;
     const people = state.counties[c]!.population;
     expect(people).toBeGreaterThan(0);
@@ -97,7 +97,7 @@ describe("population per county", () => {
     expect(Math.abs(sumOf(state, p.id) - p.population)).toBeLessThan(1e-6);
   });
 
-  test("settlers leave a bordering county and arrive in the new one", () => {
+  test("settlers only move the border: the new casilla is empty until you build or work it (v0.5)", () => {
     const state = started(3, true);
     const p = state.realms[state.playerId]!;
     seedRealmPopulation(state, p.id, 4000);
@@ -108,9 +108,9 @@ describe("population per county", () => {
     state.commands.push({ kind: "claim", county: target });
     const before = p.population;
     step(state);
-    expect(p.population).toBeLessThan(before);
+    expect(p.population).toBeCloseTo(before, 0);
     for (let d = 0; d < 60; d++) step(state);
     expect(state.countyOwner[target]).toBe(p.id);
-    expect(state.counties[target]!.population).toBeGreaterThan(0);
+    expect(state.counties[target]!.population).toBe(0);
   });
 });

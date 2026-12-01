@@ -12,6 +12,7 @@ import { bestFreeCommander } from "./characters";
 import { blocOf, borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim, topLiege, vassalsOf } from "./territory";
 import { UNITS } from "./units";
 import { isSite } from "./sites";
+import { FIELD_COST, fieldBlocker, startFields } from "./fields";
 import { CASTLE_COST, castlesOf, shieldedCasillas, standingCastle } from "./castles";
 import { HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtsOf, levelOf } from "./districts";
 import { allies, casusBelli, cbGoal, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
@@ -75,6 +76,21 @@ function tryFoundHolding(state: GameState, realm: Realm, reserve: number): boole
   return false;
 }
 
+/** v0.5: clear fields on the richest unworked land next to our towns. */
+function tryFields(state: GameState, realm: Realm, reserve: number): boolean {
+  if (realm.gold < FIELD_COST + reserve) return false;
+  let best = -1;
+  let bestF = -1;
+  for (const c of countiesOfRealm(state, realm.id)) {
+    const f = state.geo.counties[c]!.fertility;
+    if (f > bestF && !fieldBlocker(state, realm, c)) {
+      bestF = f;
+      best = c;
+    }
+  }
+  return best >= 0 && startFields(state, realm, best);
+}
+
 /** v0.5: a castle on an exposed border casilla not yet shielded by another; about one per 30 casillas. */
 function tryCastle(state: GameState, realm: Realm, reserve: number): boolean {
   if (realm.counties < 15 || realm.gold < CASTLE_COST + reserve * 2) return false;
@@ -100,6 +116,7 @@ function invest(state: GameState, realm: Realm): void {
   const reserve = 120;
   // v0.5 casillas: settling land never ends, so it must not starve settlements and a standing force.
   if (holdingsOfRealm(state, realm.id) < domainLimit(state, realm) && tryFoundHolding(state, realm, reserve)) return;
+  if (tryFields(state, realm, reserve)) return; // towns grow only on the land they work
   const want = Math.max(2, Math.floor(regimentCap(state, realm) * 0.6));
   const have = regimentsOfRealm(state, realm.id).length;
   // Gold being saved up for a settlement or a regiment: settlers only get what is left over.

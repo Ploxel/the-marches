@@ -30,6 +30,7 @@ import { BUILDINGS, BUILDING_IDS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, 
 import { titlesOf } from "../sim/game/duchies";
 import { COUNTY_RADIUS, DUCHY_COST, DUCHY_MAX_COUNTIES, claimDuchyBlocker, countyTitleOf, duchyBlocker, duchyCandidates, duchyCountiesHeld, duchyOf, titleHeld } from "../sim/game/titles";
 import { askName } from "./nameDialog";
+import { FIELD_COST, FIELD_DAYS, fieldBlocker, fieldTown, fieldsAllowed, fieldsOf } from "../sim/game/fields";
 import { LEVY_SHARE, TAX_SHARE, vassalTribute } from "../sim/game/economy";
 import { OBLIGATION_TEXT, absorbBlocker, grantBlocker, offerVassalageBlocker, revokeBlocker, vassalageScore, VASSAL_ACCEPT, ABSORB_GOLD_PER_COUNTY } from "../sim/game/vassals";
 import { blocArea, topLiege, vassalsOf } from "../sim/game/territory";
@@ -188,6 +189,12 @@ function onAction(act: string, arg: string): void {
       if (mode?.kind === "county") issue({ kind: "foundHolding", county: mode.county, cell: stateRef.geo.counties[mode.county]!.seat, holding: arg as HoldingKind });
       void onPlace;
       return;
+    case "clearFields":
+      if (mode?.kind === "county") issue({ kind: "clearFields", county: mode.county });
+      break;
+    case "abandonFields":
+      if (mode?.kind === "county") issue({ kind: "abandonFields", county: mode.county });
+      break;
     case "formDuchy": {
       const t = stateRef.countyTitles[Number(arg)];
       if (t) askName("Form a duchy", `Duchy of ${stateRef.geo.counties[t.seat]!.name}`, "Name your new duchy. You can rename it later while you hold it.", (name) => issue({ kind: "createDuchy", title: t.id, name }));
@@ -308,6 +315,7 @@ function renderCounty(state: GameState, id: number): string {
   const capital = owner.capital === id;
   let html = header(geo.name, `${county.holdings.length ? holding.label : LAND_USE_TEXT[landUse(state, county)]}${capital ? " · Capital" : ""} · ${owner.name} · ${terrain}`, owner.color);
   html += siteRow(state, id);
+  html += landRow(state, id, mine);
   if (county.occupier) {
     const occ = state.realms[county.occupier]!;
     html += `<div class="spWarn" style="border-color:${hex(occ.color)}">Occupied by ${occ.name} — yields nothing to its owner until peace.</div>`;
@@ -419,6 +427,26 @@ const DISTRICT_EFFECT: Record<BuildingId, (w: number, level: number) => string> 
 };
 
 const stat = (label: string, value: string, tip: string) => `<div class="hStat"${tipAttr(`<div class="tipTitle">${label}</div>${tip}`)}><span>${label}</span><b>${value}</b></div>`;
+
+/** v0.5: is this land worked, and by which town — and the button to clear or abandon fields. */
+function landRow(state: GameState, id: number, mine: boolean): string {
+  const c = state.counties[id]!;
+  const p = state.realms[state.playerId]!;
+  if (c.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle")) {
+    const n = fieldsOf(state, id).length;
+    return `<div class="spRow"${tipAttr(`<div class="tipTitle">Worked fields</div>A town grows on the land it works. Clear fields on your land within two casillas of it; more with each level of the town.`)}><span>Land</span><b>works ${n}/${fieldsAllowed(state, id)} fields</b></div>`;
+  }
+  if (c.holdings.length) return "";
+  const town = fieldTown(state, id);
+  let html = "";
+  if (c.worked) html += `<div class="spRow"><span>Land</span><b>Fields of ${town >= 0 ? countyName(state, town) : "—"}</b></div>`;
+  else if (c.fieldWorks) html += `<div class="spRow"><span>Land</span><b>Clearing fields · ${c.fieldWorks.daysLeft}d</b></div>`;
+  else html += `<div class="spRow"${tipAttr(`<div class="tipTitle">Unworked land</div>Yours, but nobody lives or farms here. Found a town, or clear fields for a town of yours within two casillas.`)}><span>Land</span><b class="spSub">unworked</b></div>`;
+  if (!mine) return html;
+  if (c.worked || c.fieldWorks) return html + `<button class="spBtn wide" data-act="abandonFields">Let the fields go wild<small>the town loses them</small></button>`;
+  const why = fieldBlocker(state, p, id);
+  return html + `<button class="spBtn wide" data-act="clearFields" ${why ? "disabled" : ""} title="${why ?? `Feeds ${town >= 0 ? countyName(state, town) : "the nearest town"}: more people and tax there.`}">Clear fields<small>${why ?? `${FIELD_COST} gold · ${FIELD_DAYS} days`}</small></button>`;
+}
 
 /** v0.5: what draws (or doesn't draw) settlers to this casilla. */
 function siteRow(state: GameState, id: number): string {

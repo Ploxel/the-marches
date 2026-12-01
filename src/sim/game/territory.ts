@@ -2,7 +2,6 @@
 // Replaces 1.1's per-tile waves: on a continent-sized map the unit of land is
 // the county, as in Paradox games.
 import type { GameState, Realm } from "./types";
-import { addCountyPop, takeRealmPop } from "./counties";
 import { bumpOwnership, casillasOf } from "./ownership";
 
 export const CLAIM_DAYS = 45;
@@ -10,7 +9,6 @@ export const CLAIM_DAYS = 45;
 const CLAIM_BASE_GOLD = 40;
 const CLAIM_GOLD_GROWTH = 1.035;
 const CLAIM_GROWTH_PER = 3;
-const CLAIM_SETTLERS = 40;
 const MAX_CLAIMS = 2;
 
 export function setCountyOwner(state: GameState, county: number, owner: number): void {
@@ -135,18 +133,14 @@ export function claimBlocker(state: GameState, realm: Realm, county: number): st
     return "You can only settle casillas next to your own.";
   }
   if (realm.gold < claimCost(realm)) return `Not enough gold — need ${claimCost(realm)}.`;
-  if (realm.population < CLAIM_SETTLERS * 2) return "Not enough people to send settlers.";
+
   return null;
 }
 
 export function startClaim(state: GameState, realm: Realm, county: number): boolean {
   if (claimBlocker(state, realm, county)) return false;
   realm.gold -= claimCost(realm);
-  // Settlers leave the bordering counties of the realm (v0.2) and arrive when the claim completes.
-  const from = state.geo.counties[county]!.neighbors.filter((nb) => state.countyOwner[nb] === realm.id);
-  const pool = from.reduce((s, c) => s + state.counties[c]!.population, 0);
-  if (pool >= CLAIM_SETTLERS) for (const c of from) addCountyPop(state, c, (-CLAIM_SETTLERS * state.counties[c]!.population) / pool);
-  else takeRealmPop(state, realm.id, CLAIM_SETTLERS);
+  // v0.5 (user): settlers only mark the land as yours — it stays empty until you found a town or clear fields.
   state.claims.push({ realm: realm.id, county, daysLeft: CLAIM_DAYS });
   return true;
 }
@@ -162,7 +156,6 @@ export function claimsTick(state: GameState, onSettled: (realm: Realm, county: n
     if (--claim.daysLeft > 0) continue;
     state.claims = state.claims.filter((c) => c !== claim);
     setCountyOwner(state, claim.county, realm.id);
-    addCountyPop(state, claim.county, CLAIM_SETTLERS);
     onSettled(realm, claim.county);
   }
 }

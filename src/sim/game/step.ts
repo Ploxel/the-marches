@@ -15,6 +15,7 @@ import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./
 import { createTitle } from "./duchies";
 import { createDuchy, renameTitle, titlesTick } from "./titles";
 import { migrationTick } from "./migration";
+import { abandonFields, fieldsTick, startFields } from "./fields";
 import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
 import { townsTick } from "./towns";
 import { buildRoad, roadsTick, ROAD_NAMES } from "./roads";
@@ -120,6 +121,12 @@ function applyCommand(state: GameState, cmd: Command): void {
       return;
     case "createDuchy":
       if (playing) createDuchy(state, player, cmd.title, cmd.name);
+      return;
+    case "clearFields":
+      if (playing) startFields(state, player, cmd.county);
+      return;
+    case "abandonFields":
+      if (playing) abandonFields(state, player, cmd.county);
       return;
     case "renameTitle":
       if (playing) renameTitle(state, player, cmd.tier, cmd.id, cmd.name);
@@ -229,6 +236,7 @@ function stepDay(state: GameState): void {
   prof("diplomacyTick", () => diplomacyTick(state));
   prof("vassalsTick", () => vassalsTick(state));
   prof("titlesTick", () => titlesTick(state));
+  fieldsTick(state);
   prof("countiesTick", () => countiesTick(state));
   prof("townsTick", () => townsTick(state));
   prof("migrationTick", () => migrationTick(state));
