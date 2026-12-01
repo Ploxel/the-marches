@@ -234,6 +234,24 @@
       #mmFoot button { background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
       .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(10, 9, 7, 0.55); }
       .modalBox { position: static; padding: 22px 26px; min-width: 320px; max-width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; display: flex; flex-direction: column; gap: 14px; font-size: 13px; }
+      #roadmapBox { max-width: min(720px, calc(100vw - 32px)); width: 720px; }
+      #roadmapBody { overflow-y: auto; max-height: calc(100vh - 220px); padding-right: 8px; font-size: 12.5px; }
+      .rmList { position: relative; padding-left: 6px; }
+      .rmList::before { content: ""; position: absolute; left: 12px; top: 8px; bottom: 8px; width: 2px; background: linear-gradient(var(--gold), rgba(226,176,74,0.15)); }
+      .rmStep { display: flex; gap: 12px; margin-bottom: 12px; position: relative; }
+      .rmDot { flex: none; width: 14px; height: 14px; border-radius: 50%; margin-top: 3px; border: 2px solid var(--gold); background: #1b150e; z-index: 1; }
+      .rmStep.done .rmDot { background: var(--gold); }
+      .rmStep.now .rmDot { background: radial-gradient(var(--gold) 40%, #1b150e 45%); box-shadow: 0 0 8px rgba(226,176,74,0.7); }
+      .rmStep.next .rmDot { border-color: rgba(226,176,74,0.4); }
+      .rmBody { flex: 1; }
+      .rmHead { font-family: var(--serif); font-size: 15px; letter-spacing: 0.03em; }
+      .rmHead b { color: var(--gold); font-weight: 400; margin-right: 6px; }
+      .rmTag { margin-left: 8px; font-family: "Segoe UI", sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); border: 1px solid var(--panel-edge); border-radius: 3px; padding: 1px 5px; }
+      .rmStep.now .rmTag { color: var(--gold); border-color: var(--gold); }
+      .rmBody ul { list-style: none; margin: 4px 0 0; padding: 0; }
+      .rmBody li { color: var(--muted); margin: 2px 0; }
+      .rmBody li.ok { color: var(--ink); }
+      .rmStep.next .rmBody { opacity: 0.75; }
       #newsBox { max-width: min(760px, calc(100vw - 32px)); width: 760px; }
       #newsBody { overflow-y: auto; max-height: calc(100vh - 220px); padding-right: 8px; font-size: 12.5px; line-height: 1.5; }
       #newsBody .clH2 { font-family: var(--serif); font-size: 17px; color: var(--gold); margin: 16px 0 4px; letter-spacing: 0.04em; }
@@ -526,6 +544,7 @@
           <button class="mmBtn" id="mmLoad" type="button">Load game<small>Open a save file from this device</small></button>
           <button class="mmBtn" id="mmMulti" type="button" disabled>Multiplayer<small>The persistent world — in development</small></button>
           <button class="mmBtn" id="mmNews" type="button">What's new<small>The changelog: what changed in each version</small></button>
+          <button class="mmBtn" id="mmRoadmap" type="button">Roadmap<small>Where the game is heading, version by version</small></button>
           <button class="mmBtn" id="mmSettings" type="button">Settings</button>
           <button class="mmBtn" id="mmCredits" type="button">Credits</button>
         </div>
@@ -565,6 +584,7 @@
         <button class="btn wide" id="gmLoad" type="button">Load game from file</button>
         <button class="btn wide" id="gmLeaderboard" type="button">Leaderboard</button>
         <button class="btn wide" id="gmNews" type="button">What's new</button>
+        <button class="btn wide" id="gmRoadmap" type="button">Roadmap</button>
         <button class="btn wide" id="gmSettings" type="button">Settings</button>
         <button class="btn wide danger" id="gmExit" type="button">Exit to main menu</button>
         <div id="gmExitConfirm" class="hidden row"><span class="dim">Unsaved progress is lost.</span><button class="btn danger" id="gmExitYes" type="button">Exit</button></div>
@@ -596,6 +616,15 @@
         <div class="rule"></div>
         <div id="newsBody"></div>
         <div class="row"><button class="btn" data-close="newsModal" type="button">Close</button></div>
+      </div>
+    </div>
+
+    <div id="roadmapModal" class="modal hidden">
+      <div class="modalBox panel" id="roadmapBox">
+        <h2>Roadmap</h2>
+        <div class="rule"></div>
+        <div id="roadmapBody"></div>
+        <div class="row"><button class="btn" data-close="roadmapModal" type="button">Close</button></div>
       </div>
     </div>
 

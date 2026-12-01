@@ -11,6 +11,7 @@ const MIN_SCREEN_PX = 7;
 const FADE_FROM_PX = 70;
 const FADE_RANGE_PX = 110;
 const MAX_ANGLE = 0.55;
+const MINOR_LABELS_FROM = 1.4; // px per tile
 
 const nameStyle = new TextStyle({
   fontFamily: "Marcellus SC",
@@ -165,7 +166,9 @@ export class RealmLabels {
       const screen = l.sizeTiles * pxPerTile;
       // Fade out when zoomed in so huge names don't cover the map.
       const fade = Math.max(0, Math.min(1, 1 - (screen - FADE_FROM_PX) / FADE_RANGE_PX));
-      const show = realm.alive && screen >= MIN_SCREEN_PX && fade > 0.02;
+      // v0.5 (user): far out, only kingdoms are named; minor lords appear as you come closer.
+      const minorHidden = realm.kind === "minor" && !realm.liege && pxPerTile < MINOR_LABELS_FROM;
+      const show = realm.alive && !minorHidden && screen >= MIN_SCREEN_PX && fade > 0.02;
       l.root.alpha = 0.25 + 0.75 * fade;
       l.name.visible = show;
       l.pop.visible = show && screen * 0.48 >= 7;

@@ -190,6 +190,11 @@ export function declareBlocker(state: GameState, attacker: number, target: numbe
   return null;
 }
 
+/** True if the realm still holds a standing town or temple (its centre of organisation). */
+function hasTown(state: GameState, realm: number): boolean {
+  return countiesOfRealm(state, realm).some((c) => state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle"));
+}
+
 /** v0.5: a war for frontier land takes at most this many casillas. */
 const MARCH_SIZE = 8;
 
@@ -332,6 +337,14 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
       }
     }
     text = `${a.name} wins the war against ${d.name}${war.cb.kind === "county" ? ` and takes ${taken} casillas of the ${state.countyTitles[war.cb.title]!.name}` : war.cb.kind === "march" ? ` and takes ${taken} casillas of the marches` : ` and takes ${taken} casillas of the ${duchyOf(state, war.goal[0] ?? 0)?.name ?? "duchy"}`}.`;
+    // v0.5 (user): a realm left without a single town has nothing left to hold it together — the victor takes it all.
+    for (const id of war.defenders) {
+      const loser = state.realms[id];
+      if (!loser?.alive || loser.liege || hasTown(state, id)) continue;
+      for (const c of countiesOfRealm(state, id)) setCountyOwner(state, c, war.attacker);
+      text += ` With no town left, ${loser.name} is annexed whole.`;
+      eliminate(state, loser, war.attacker);
+    }
     if (d.alive && d.counties === 0) eliminate(state, d, war.attacker);
   } else if (winner === 1) {
     const pay = Math.max(0, Math.min(a.gold, a.income * REPARATIONS_MONTHS));

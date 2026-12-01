@@ -16,12 +16,14 @@ const BAND_ALPHA = 90;
 const HOVER_BOOST = 45;
 
 /** Map modes (v0.3): what the overlay colours counties by. */
-export const MAP_MODES = ["political", "terrain", "land", "population", "wealth", "development", "control"] as const;
+export const MAP_MODES = ["political", "terrain", "land", "soil", "sites", "population", "wealth", "development", "control"] as const;
 export type MapMode = (typeof MAP_MODES)[number];
 export const MAP_MODE_LABEL: Record<MapMode, string> = {
   political: "Political",
   terrain: "Terrain",
   land: "Land use",
+  soil: "Soil",
+  sites: "Good sites",
   population: "Population",
   wealth: "Wealth",
   development: "Development",
@@ -33,7 +35,11 @@ const DATA: Partial<Record<MapMode, { value: (s: GameState, c: number) => number
   wealth: { value: (s, c) => countyTax(s, s.counties[c]!), max: (v) => quantile(v, 0.97), unit: "gold/month" },
   development: { value: (s, c) => s.counties[c]!.development, max: (v) => Math.max(10, quantile(v, 0.97)), unit: "" },
   control: { value: (s, c) => s.counties[c]!.control, max: () => 100, unit: "%" },
+  // v0.5: how rich the soil is (fertility of the casilla), owned or not.
+  soil: { value: (s, c) => s.geo.counties[c]!.fertility, max: (v) => quantile(v, 0.95), unit: "fertility" },
 };
+/** Modes that colour every casilla, not only those with a lord. */
+const WORLD_MODES = new Set<MapMode>(["population", "soil"]);
 /** Sequential ramp, pale straw → deep oxblood (readable over the terrain). */
 const RAMP: [number, number, number][] = [[247, 236, 196], [240, 190, 110], [214, 120, 60], [160, 50, 40], [80, 16, 28]];
 const DATA_ALPHA = 200;
@@ -125,7 +131,7 @@ export class TerritoryOverlay {
     const n = this.state.geo.count;
     if (d) {
       this.values = new Float64Array(n);
-      for (let c = 0; c < n; c++) this.values[c] = this.state.countyOwner[c] || this.mode === "population" ? d.value(this.state, c) : 0;
+      for (let c = 0; c < n; c++) this.values[c] = this.state.countyOwner[c] || WORLD_MODES.has(this.mode) ? d.value(this.state, c) : 0;
       this.scaleMax = d.max(this.values);
     }
     for (let c = 0; c < n; c++) this.paintCounty(c);
@@ -273,7 +279,15 @@ export class TerritoryOverlay {
   private paintData(county: number): void {
     const data = this.img.data;
     let r = 0, g = 0, b = 0, a = 0;
-    if (this.mode === "land") {
+    if (this.mode === "sites") {
+      // v0.5 good sites by what they offer: harbour blue, river teal, ore grey, rich soil green; plain land dim.
+      const f = this.state.sites?.[county] ?? 0;
+      if (!(f & 1)) [r, g, b, a] = [40, 34, 28, 110];
+      else if (f & 4) [r, g, b, a] = [60, 110, 190, 210];
+      else if (f & 2) [r, g, b, a] = [60, 160, 150, 210];
+      else if (f & 32) [r, g, b, a] = [130, 130, 140, 210];
+      else [r, g, b, a] = [110, 170, 70, 210];
+    } else if (this.mode === "land") {
       // v0.5 land use: towns, castles, worked fields, fields being cleared, unworked land (owned), unclaimed.
       const c = this.state.counties[county]!;
       const standing = c.holdings.filter((h) => h.daysLeft <= 0);

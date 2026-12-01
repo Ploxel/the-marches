@@ -10,7 +10,7 @@ import { economyTick } from "./economy";
 import { buyRegiment, convertHolding, foundHolding, militaryTick, startBuilding, upgradeHolding } from "./actions";
 import { countiesTick, countyName } from "./counties";
 import { charactersTick } from "./characters";
-import { blocArea, claimsTick, startClaim } from "./territory";
+import { blocArea, claimsTick, startClaim, townSpreadTick } from "./territory";
 import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./diplomacy";
 import { createTitle } from "./duchies";
 import { createDuchy, renameTitle, titlesTick } from "./titles";
@@ -237,6 +237,7 @@ function stepDay(state: GameState): void {
   prof("vassalsTick", () => vassalsTick(state));
   prof("titlesTick", () => titlesTick(state));
   fieldsTick(state);
+  townSpreadTick(state);
   prof("countiesTick", () => countiesTick(state));
   prof("townsTick", () => townsTick(state));
   prof("migrationTick", () => migrationTick(state));

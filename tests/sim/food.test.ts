@@ -34,3 +34,25 @@ describe("v0.5 population: slow growth, war leaves scars", () => {
     expect(state.counties[p.capital]!.moved ?? 0).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe("v0.5 conquest and growth", () => {
+  test("a realm left without a town is annexed whole at peace", async () => {
+    const { endWar } = await import("../../src/sim/game/diplomacy");
+    const state = started(5, true);
+    const p = state.realms[state.playerId]!;
+    const minor = state.realms.find((r) => r?.alive && r.kind === "minor" && r.counties > 2)!;
+    const seat = minor.capital;
+    const war = forceWar(state, p.id, minor.id, [seat]);
+    endWar(state, war, 0);
+    expect(minor.alive).toBe(false);
+    expect(state.countyOwner.some((o) => o === minor.id)).toBe(false);
+  });
+
+  test("towns spread over the free land around them", () => {
+    const state = started(5, true);
+    const p = state.realms[state.playerId]!;
+    const before = p.counties;
+    for (let d = 0; d < 365 * 2; d++) step(state);
+    expect(p.counties).toBeGreaterThan(before);
+  });
+});

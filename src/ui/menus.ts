@@ -3,6 +3,7 @@
 // match (Esc or ☰: save, load, leaderboard, settings, main menu). Saves are
 // files the player keeps and can open in any browser.
 import { changelogHtml } from "./changelog";
+import { roadmapHtml } from "./roadmap";
 import type { GameState } from "../sim/game/types";
 import { formatDate } from "../sim/game/calendar";
 import { saveGame, type SaveFile } from "../sim/game/save";
@@ -81,6 +82,12 @@ export function initMenus(h: MenuHandlers): void {
   };
   $("mmNews").addEventListener("click", news);
   $("gmNews").addEventListener("click", news);
+  const roadmap = () => {
+    $("roadmapBody").innerHTML = roadmapHtml();
+    openModal("roadmapModal");
+  };
+  $("mmRoadmap").addEventListener("click", roadmap);
+  $("gmRoadmap").addEventListener("click", roadmap);
   $("mainMenu").addEventListener("pointerdown", () => playMusic(), { once: true });
   $("musicToggle").addEventListener("click", () => {
     musicOn = !musicOn;
@@ -199,7 +206,7 @@ export function closeModal(id: string): void {
 }
 /** Closes the topmost open modal; true if one was open. */
 export function closeTopModal(): boolean {
-  for (const id of ["noticeModal", "newsModal", "leaderboardModal", "settingsModal", "creditsModal", "setupModal"]) {
+  for (const id of ["noticeModal", "newsModal", "roadmapModal", "leaderboardModal", "settingsModal", "creditsModal", "setupModal"]) {
     if (!$(id).classList.contains("hidden")) {
       closeModal(id);
       return true;
