@@ -4,6 +4,7 @@
 // fight phased battles (battles.ts) when hostile armies share a county,
 // suffer attrition above a county's supply limit, and besiege counties —
 // slowly, or by costly assault. Armies in one county can merge or split.
+import { MAX_LEVEL, districtLevel, districtWeight, levelOf } from "./districts";
 import { Terrain } from "../world/terrain";
 import { MinHeap } from "./heap";
 import { addCountyPop, countiesOf, countyName, holdingStats } from "./counties";
@@ -376,20 +377,23 @@ function attritionTick(state: GameState): void {
 export function garrison(state: GameState, county: number): number {
   const data = state.counties[county]!;
   const owner = state.realms[state.countyOwner[county]!];
-  const walls = data.buildings.includes("walls") ? 1.8 : 1;
+  const walls = 1 + 0.8 * districtWeight(data, "walls");
   const capital = owner?.capital === county ? 1.5 : 1;
   return Math.round((80 + data.development * 10) * holdingStats(data).defence * walls * capital);
 }
 
 // ---------- sieges (v0.4, after CK3): fort levels, siege engines, events, breaches ----------
 
-/** How fortified a county is: its main holding (castle 2, city or temple 1, rural 0), walls +2, the capital +1. */
+/** How fortified a county is: its main holding (castle 1 + level, city or temple 1, rural 0), walls 1 + level, the capital +1. */
 export function fortLevel(state: GameState, county: number): number {
   const data = state.counties[county]!;
   const built = data.holdings.some((h) => h.daysLeft <= 0);
-  const holding = !built ? 0 : data.kind === "castle" ? 2 : 1;
+  const principal = data.holdings.find((h) => h.daysLeft <= 0);
+  // A castle's level raises its fort (CK3): +1 per level above the first.
+  const holding = !built ? 0 : data.kind === "castle" ? 1 + levelOf(principal!) : 1;
   const owner = state.realms[state.countyOwner[county]!];
-  return holding + (data.buildings.includes("walls") ? 2 : 0) + (owner?.capital === county ? 1 : 0);
+  const walls = Math.min(MAX_LEVEL, districtLevel(data, "walls"));
+  return holding + (walls ? 1 + walls : 0) + (owner?.capital === county ? 1 : 0);
 }
 
 /** Siege progress needed (in days at the base rate of 1/day): 30 + 25 per fort level, more with development. */

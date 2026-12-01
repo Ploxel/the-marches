@@ -1,3 +1,4 @@
+import { hasDistrict } from "../../src/sim/game/districts";
 import { describe, expect, test } from "vitest";
 import { step } from "../../src/sim/game/step";
 import { raiseArmy } from "../../src/sim/game/armies";
@@ -53,7 +54,7 @@ describe("counties and claims", () => {
     p.gold = 1000;
     expect(startBuilding(state, p, p.capital, "market")).toBe(true);
     for (let t = 0; t < 200; t++) step(state);
-    expect(state.counties[p.capital]!.buildings).toContain("market");
+    expect(hasDistrict(state.counties[p.capital]!, "market")).toBe(true);
   });
 });
 

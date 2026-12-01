@@ -6,11 +6,12 @@ import { UPKEEP_PER_MAN, maxPopulation } from "./economy";
 import { armyQuality } from "./quality";
 import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garrison, maxArmies, mergeArmies, orderMove, raiseArmy } from "./armies";
 import { SHIPS, buildShip, fleetsOf, isPort, shipBlocker, shipCount } from "./navy";
-import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentsOfRealm, startBuilding } from "./actions";
+import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentsOfRealm, startBuilding, upgradeBlocker, upgradeHolding } from "./actions";
 import { countiesOf, levyCap } from "./counties";
 import { bestFreeCommander } from "./characters";
 import { blocOf, borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim, topLiege, vassalsOf } from "./territory";
-import { BUILDINGS, UNITS } from "./units";
+import { UNITS } from "./units";
+import { HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtsOf, levelOf } from "./districts";
 import { allies, casusBelli, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
 import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
 import { ABSORB_GOLD_PER_COUNTY, absorbBlocker, absorbVassal, grantBlocker, grantCounty, offerVassalage, offerVassalageBlocker } from "./vassals";
@@ -91,10 +92,21 @@ function invest(state: GameState, realm: Realm): void {
     buyRegiment(state, realm, next);
     return;
   }
+  // Districts compete with settlers only through the reserve: a crown that waits for its next claim still builds (v0.4).
+  const spare = realm.gold - reserve * 2;
   for (const county of countiesOf(state, realm.id)) {
-    for (const b of AI_BUILD_ORDER) {
-      if (realm.gold > BUILDINGS[b].cost + reserve + claimCost(realm) && !buildBlocker(state, realm, county.id, b)) {
-        startBuilding(state, realm, county.id, b);
+    for (const h of county.holdings) {
+      if (h.daysLeft > 0 || h.works) continue;
+      for (const b of AI_BUILD_ORDER) {
+        const level = (districtsOf(h).find((d) => d.id === b)?.level ?? 0) + 1;
+        if (level <= MAX_LEVEL && spare > districtCost(b, level).cost && !buildBlocker(state, realm, county.id, b, h.id)) {
+          startBuilding(state, realm, county.id, b, h.id);
+          return;
+        }
+      }
+      const next = levelOf(h) + 1;
+      if (next <= MAX_LEVEL && spare > HOLDING_UPGRADE[next]!.cost && !upgradeBlocker(state, realm, county.id, h.id)) {
+        upgradeHolding(state, realm, county.id, h.id);
         return;
       }
     }

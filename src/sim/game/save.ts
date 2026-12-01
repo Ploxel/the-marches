@@ -5,6 +5,7 @@
 // the same world. Everything that changes in play is saved as is, plus the
 // position of the random generator, so a loaded match plays on exactly as the
 // original would have.
+import { migrateCounty } from "./districts";
 import type { World, WorldTiles } from "../world/world";
 import { createGame } from "./createGame";
 import type { GameState } from "./types";
@@ -85,6 +86,7 @@ export function loadGame(file: SaveFile, world: World, tiles?: WorldTiles): Game
     else (state as unknown as Record<string, unknown>)[k] = v;
   }
   state.rng.restore(file.rng);
+  for (const c of state.counties) migrateCounty(c);
   state.commands = [];
   // The renderer repaints every county once.
   state.changed = state.counties.map((c) => c.id);

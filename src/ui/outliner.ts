@@ -5,7 +5,7 @@ import type { GameState } from "../sim/game/types";
 import { armiesOf } from "../sim/game/armies";
 import { countyName } from "../sim/game/counties";
 import { cbLabel, sideOf, warscore, warsOf } from "../sim/game/diplomacy";
-import { BUILDINGS } from "../sim/game/units";
+import { worksLabel, worksOf } from "../sim/game/districts";
 import { ROAD_NAMES } from "../sim/game/roads";
 import { formatCount } from "../render/labels";
 import { carriedMen, fleetsOf, shipCount } from "../sim/game/navy";
@@ -78,7 +78,7 @@ export function renderOutliner(state: GameState, selected: number): void {
   const works: string[] = [];
   for (const c of state.counties) {
     if (state.countyOwner[c.id] !== p.id) continue;
-    if (c.construction) works.push(`<button type="button" class="olItem" data-go="county:${c.id}">${BUILDINGS[c.construction.id].label} · ${countyName(state, c.id)}<span>${c.construction.daysLeft}d</span></button>`);
+    for (const h of worksOf(c)) works.push(`<button type="button" class="olItem" data-go="county:${c.id}">${worksLabel(h)}<span>${Math.max(0, h.works!.daysLeft)}d</span></button>`);
     for (const h of c.holdings) if (h.daysLeft > 0) works.push(`<button type="button" class="olItem" data-go="county:${c.id}">${h.name}<span>${h.daysLeft}d</span></button>`);
   }
   for (const r of Object.values(state.roads)) {

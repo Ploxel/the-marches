@@ -2,11 +2,13 @@
 // unclaimed land), raise-army dialog, men-at-arms roster. One panel open at a
 // time on the right. Static markup is rebuilt only when it changes so
 // buttons and inputs stay usable.
-import { availableLevies, armiesOf, countyTerrain, maxArmies, siegeDaysNeeded } from "../sim/game/armies";
-import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
+import { availableLevies, armiesOf, countyTerrain, fortLevel, garrison, maxArmies, siegeDaysNeeded, supplyLimit } from "../sim/game/armies";
+import { FUTURE_DISTRICTS, HOLDING_LEVEL_NAMES, HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtSlots, districtsOf, holdingTier, levelOf, levelWeight } from "../sim/game/districts";
+import { DISTRICT_ICON, EMPTY_ICON, KIND_ICON, LOCK_ICON, holdingScene } from "./holdingArt";
+import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
-import { PEOPLE_PER_HOUSEHOLD, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
+import { PEOPLE_PER_HOUSEHOLD, TIER_POP, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
 import { MAX_ROAD, ROAD_NAMES, ROAD_SPEED, roadBetween, roadBlocker, roadCost } from "../sim/game/roads";
 
 const GUILD_LABEL: Record<string, string> = {
@@ -18,16 +20,16 @@ import { atWar as realmAtWar, countyTax, countyTaxParts } from "../sim/game/econ
 import { partsTip, tipAttr } from "./tooltip";
 import { SHIPS, SHIP_TYPES, isPort, shipBlocker } from "../sim/game/navy";
 import { leviesAway } from "../sim/game/levies";
-import { renderWindow } from "./windows";
+import { PORTRAIT_SVG, renderWindow } from "./windows";
 import { weatherLine, weatherTip } from "./weatherUi";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
-import { BUILDINGS, BUILDING_IDS, BUILDING_SLOTS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
+import { BUILDINGS, BUILDING_IDS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
 import { TITLE_COST, duchyHeld, duchyOf, titleBlocker, titlesOf } from "../sim/game/duchies";
 import { LEVY_SHARE, TAX_SHARE, vassalTribute } from "../sim/game/economy";
 import { OBLIGATION_TEXT, absorbBlocker, grantBlocker, offerVassalageBlocker, revokeBlocker, vassalageScore, VASSAL_ACCEPT, ABSORB_GOLD_PER_COUNTY } from "../sim/game/vassals";
 import { blocArea, topLiege, vassalsOf } from "../sim/game/territory";
-import type { CasusBelli, Command, GameState, HoldingKind, PactKind, PeaceKind, ShipType, War } from "../sim/game/types";
+import type { BuildingId, CasusBelli, Command, GameState, HoldingKind, PactKind, PeaceKind, ShipType, War } from "../sim/game/types";
 import {
   allies,
   casusBelli,
@@ -65,6 +67,9 @@ let mode: Mode = null;
 let built = "";
 let issue: Issue = () => undefined;
 let stateRef: GameState | null = null;
+/** Settlement window: the holding tab shown (0 = the principal, −1 = found a new one) and the district picker. */
+let holdingTab = 0;
+let picking = false;
 
 let onPlace: (county: number, kind: HoldingKind) => void = () => undefined;
 
@@ -81,6 +86,10 @@ export function initPanels(issueCommand: Issue, placeHolding: (county: number, k
 }
 
 export function openCounty(county: number): void {
+  if (mode?.kind !== "county" || mode.county !== county) {
+    holdingTab = 0;
+    picking = false;
+  }
   mode = { kind: "county", county };
   built = "";
 }
@@ -137,8 +146,24 @@ function onAction(act: string, arg: string): void {
       if (mode?.kind === "county") issue({ kind: "claim", county: mode.county });
       break;
     case "build":
-      if (mode?.kind === "county") issue({ kind: "build", county: mode.county, building: arg as never });
+      if (mode?.kind === "county") {
+        const [b, h] = arg.split(":");
+        issue({ kind: "build", county: mode.county, building: b as never, holding: Number(h) });
+        picking = false;
+      }
       break;
+    case "upgrade":
+      if (mode?.kind === "county") issue({ kind: "upgradeHolding", county: mode.county, holding: Number(arg) });
+      break;
+    case "htab":
+      holdingTab = arg === "new" ? -1 : Number(arg);
+      picking = false;
+      built = "";
+      return;
+    case "picker":
+      picking = !picking;
+      built = "";
+      return;
     case "road":
       if (mode?.kind === "county") issue({ kind: "buildRoad", a: mode.county, b: Number(arg) });
       break;
@@ -264,8 +289,7 @@ function renderCounty(state: GameState, id: number): string {
   if (!mine) html += `<button class="spBtn wide" data-act="realm" data-arg="${ownerId}">${owner.liege === state.playerId ? "Your vassal" : "Diplomacy with"} ${owner.name}</button>`;
   html += duchySection(state, id);
   html += `<div class="spRow"${tipAttr(weatherTip(state, id, state.playerId))}><span>Weather</span><b>${weatherLine(state, id)}</b></div>`;
-  html += `<div class="spRow"><span>Development</span><b>${county.development.toFixed(1)}</b></div>`;
-  html += `<div class="spRow"><span>Control</span>${bar(county.control, county.control < 60 ? "#d0573f" : "#86b46c")}<b>${Math.round(county.control)}%</b></div>`;
+  html += holderStrip(state, id);
   if (ownerId) {
     const cap = countyPopCap(state, county);
     const growth = countyPopGrowth(state, county, owner.kind !== "minor" && realmAtWar(state, owner)) * DAYS_PER_MONTH;
@@ -274,27 +298,7 @@ function renderCounty(state: GameState, id: number): string {
     html += `<div class="spRow"${tipAttr(tip)}><span>Population <span class="rate">${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
   } else if (county.population > 0) html += `<div class="spRow"><span>Population</span><b>${formatCount(county.population)}</b></div>`;
   html += `<div class="spRow"><span>Area</span><b>${formatCount(km2)} km²</b></div>`;
-  html += `<div class="spRow"><span>Siege time</span><b>${Math.round(siegeDaysNeeded(state, id))} days</b></div>`;
-  if (mine || owner.kind !== "minor") {
-    html += `<div class="spRow"><span>Levies</span><b>${formatCount(county.levies)} / ${formatCount(levyCap(state, county))}</b></div>`;
-    const parts = countyTaxParts(state, county);
-    const tax = countyTax(state, county);
-    const tip = parts ? partsTip("County tax", parts, tax, "gold/mo", "People and land, then each multiplier.") : partsTip("County tax", [], 0, "gold/mo", "Occupied: the enemy takes it.");
-    html += `<div class="spRow"${tipAttr(tip)}><span>Tax</span><b>${tax.toFixed(1)} gold/mo</b></div>`;
-  }
-  // Settlements: founded by hand at a chosen spot.
-  html += `<div class="spSection">Settlements ${county.holdings.length}/${MAX_HOLDINGS_PER_COUNTY}</div>`;
-  html += county.holdings.length
-    ? county.holdings.map((h) => `<div class="spRow"><span>${h.name}</span><b>${h.daysLeft > 0 ? `building · ${h.daysLeft}d` : HOLDINGS[h.kind].label}</b></div>`).join("")
-    : `<div class="spSub">Rural land — no town, castle or temple yet. It yields little until you found one.</div>`;
-  if (mine && county.holdings.length < MAX_HOLDINGS_PER_COUNTY) {
-    const cost = holdingCost(state, player);
-    html += `<div class="spGrid">`;
-    for (const k of ["city", "castle", "temple"] as HoldingKind[]) {
-      html += `<button class="spBtn" data-act="place" data-arg="${k}" ${player.gold < cost ? "disabled" : ""} title="Choose the spot on the map. Tax ×${HOLDINGS[k].tax} · Levies ×${HOLDINGS[k].levy} · Defence ×${HOLDINGS[k].defence}">Found ${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
-    }
-    html += `</div>`;
-  }
+  html += holdingView(state, id, mine || owner.kind !== "minor");
   // v0.2 living towns: who lives here and what they do (from the population alone).
   if (ownerId && county.population > 0) {
     const pops = townPopulations(county);
@@ -350,23 +354,7 @@ function renderCounty(state: GameState, id: number): string {
       }
     }
   }
-  html += `<div class="spSection">Buildings ${county.buildings.length}/${BUILDING_SLOTS}</div>`;
-  html += `<div class="spTags">${county.buildings.map((b) => `<span class="tag" title="${BUILDINGS[b].effect}">${BUILDINGS[b].label}</span>`).join("") || `<span class="spSub">None yet</span>`}</div>`;
-  if (county.construction) {
-    const b = BUILDINGS[county.construction.id];
-    html += `<div class="spRow"><span>Building ${b.label}</span>${bar(100 - (county.construction.daysLeft / b.days) * 100, "#e2b04a")}<b>${county.construction.daysLeft}d</b></div>`;
-  }
   if (mine) {
-    if (!county.construction && county.buildings.length < BUILDING_SLOTS) {
-      html += `<div class="spGrid">`;
-      for (const b of BUILDING_IDS) {
-        if (county.buildings.includes(b)) continue;
-        const why = buildBlocker(state, player, id, b);
-        const s = BUILDINGS[b];
-        html += `<button class="spBtn" data-act="build" data-arg="${b}" ${why ? "disabled" : ""} title="${s.effect}${why ? "\n" + why : ""}">${s.label}<small>${s.cost}g · ${s.days}d</small></button>`;
-      }
-      html += `</div>`;
-    }
     if (county.holdings.some((h) => h.daysLeft <= 0)) {
     html += `<div class="spSection">Convert principal settlement</div><div class="spGrid">`;
     for (const k of Object.keys(HOLDINGS) as HoldingKind[]) {
@@ -392,6 +380,123 @@ function renderCounty(state: GameState, id: number): string {
   } else if (owner.liege === state.playerId) {
     const why = revokeBlocker(state, player, id);
     html += `<button class="spBtn wide danger" data-act="revoke" ${why ? "disabled" : ""} title="${why ?? "Every vassal will resent it (tyranny −40)."}">Revoke this county<small>tyranny with all your vassals</small></button>`;
+  }
+  return html;
+}
+
+const DISTRICT_EFFECT: Record<BuildingId, (w: number, level: number) => string> = {
+  farms: (w) => `+${formatCount(1500 * w)} room for people · +${Math.round(30 * w)} % development`,
+  barracks: (w) => `+${Math.round(50 * w)} % levies · +1 regiment cap`,
+  walls: (w, l) => `Fort +${1 + l} · garrison +${Math.round(80 * w)} %`,
+  market: (w) => `+${Math.round(35 * w)} % tax`,
+  stables: () => `−30 % cavalry upkeep across the realm`,
+};
+
+const stat = (label: string, value: string, tip: string) => `<div class="hStat"${tipAttr(`<div class="tipTitle">${label}</div>${tip}`)}><span>${label}</span><b>${value}</b></div>`;
+
+/** CK3 holder strip: who holds the county and how it is doing. */
+function holderStrip(state: GameState, id: number): string {
+  const county = state.counties[id]!;
+  const owner = state.realms[state.countyOwner[id]!]!;
+  const ctl = Math.round(county.control);
+  let h = `<div class="hHolder"><div class="hPortrait" style="border-color:${hex(owner.color)}">${PORTRAIT_SVG}</div><div class="hStats">`;
+  h += stat("Control", `<span style="color:${ctl < 60 ? "var(--red)" : "inherit"}">${ctl}%</span>`, "Below 100 % the county pays less tax and gives fewer levies. Grows each week; faster with your army here and with a temple.");
+  h += stat("Development", county.development.toFixed(1), "Raises tax, levies and room for people. Grows slowly in peace; farmland and temples speed it up.");
+  h += stat("Opinion", "—", "Popular opinion — coming with the laws and estates.");
+  h += stat("Culture", "—", "Culture — coming with cultures and races.");
+  h += stat("Faith", "—", "Faith — coming with the faith system.");
+  return h + `</div></div>`;
+}
+
+/** v0.4 CK3 settlement view: tabs per holding, its picture, numbers, level and district slots. */
+function holdingView(state: GameState, id: number, numbers: boolean): string {
+  const county = state.counties[id]!;
+  const ownerId = state.countyOwner[id]!;
+  const owner = state.realms[ownerId]!;
+  const player = state.realms[state.playerId]!;
+  const mine = ownerId === state.playerId;
+  const list = county.holdings;
+  const canFound = mine && list.length < MAX_HOLDINGS_PER_COUNTY;
+  const sel = holdingTab === -1 && canFound ? undefined : list.find((h) => h.id === holdingTab) ?? list.find((h) => h.daysLeft <= 0) ?? list[0];
+  let html = `<div class="hTabs">`;
+  for (const h of list) html += `<button class="hTab${h === sel ? " on" : ""}" data-act="htab" data-arg="${h.id}" title="${h.name}">${KIND_ICON[h.kind]}<span>${h.name}</span></button>`;
+  if (canFound) html += `<button class="hTab${!sel ? " on" : ""}" data-act="htab" data-arg="new" title="Found a settlement">${EMPTY_ICON}<span>Found</span></button>`;
+  for (let k = list.length + (canFound ? 1 : 0); k < MAX_HOLDINGS_PER_COUNTY; k++) html += `<span class="hTab empty">${EMPTY_ICON}</span>`;
+  html += `</div>`;
+  if (!sel) {
+    html += `<div class="spSub">${list.length ? "" : "Rural land — no town, castle or temple yet. It yields little until you found one. "}Choose the kind, then the spot on the map.</div>`;
+    if (canFound) {
+      const cost = holdingCost(state, player);
+      html += `<div class="spGrid three">`;
+      for (const k of ["city", "castle", "temple"] as HoldingKind[]) {
+        html += `<button class="spBtn" data-act="place" data-arg="${k}" ${player.gold < cost ? "disabled" : ""} title="Tax ×${HOLDINGS[k].tax} · Levies ×${HOLDINGS[k].levy} · Defence ×${HOLDINGS[k].defence}">${KIND_ICON[k]}${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
+      }
+      html += `</div>`;
+    }
+    return html;
+  }
+  const lvl = levelOf(sel);
+  const founding = sel.daysLeft > 0;
+  const kindLabel = HOLDINGS[sel.kind].label;
+  html += `<div class="hTitle"><div class="hName serif">${sel.name}</div><div class="spSub">${founding ? `Being founded · ${sel.daysLeft} days` : `${mine ? "Your " : ""}${kindLabel} holding · level ${lvl}, ${HOLDING_LEVEL_NAMES[sel.kind][lvl]}`}</div></div>`;
+  html += `<div class="hBody"><div class="hArt">${holdingScene(sel.kind, founding ? 1 : lvl, hex(owner.color), founding || !!sel.works)}</div><div class="hCol">`;
+  if (numbers) {
+    const parts = countyTaxParts(state, county);
+    const tax = countyTax(state, county);
+    const tip = parts ? partsTip("County tax", parts, tax, "gold/mo", "People and land, then each multiplier.") : partsTip("County tax", [], 0, "gold/mo", "Occupied: the enemy takes it.");
+    html += `<div class="hNum"${tipAttr(tip)}><span>Tax</span><b>${tax.toFixed(1)}</b></div>`;
+    html += `<div class="hNum"${tipAttr(`<div class="tipTitle">Levies</div>Men ready to raise in the county, of its cap.`)}><span>Levies</span><b>${formatCount(county.levies)}<small>/${formatCount(levyCap(state, county))}</small></b></div>`;
+  }
+  html += `<div class="hNum"${tipAttr(`<div class="tipTitle">Loot</div>What raiders carry off — coming with raiding.`)}><span>Loot</span><b>—</b></div>`;
+  html += `<div class="hNum"${tipAttr(`<div class="tipTitle">Supply limit</div>Men an army can keep here without attrition.`)}><span>Supply</span><b>${formatCount(supplyLimit(state, id, ownerId))}</b></div>`;
+  html += `<div class="hNum"${tipAttr(`<div class="tipTitle">Garrison</div>Defenders who hold the walls in a siege.`)}><span>Garrison</span><b>${formatCount(garrison(state, id))}</b></div>`;
+  html += `<div class="hNum"${tipAttr(`<div class="tipTitle">Fort level</div>Siege takes about ${Math.round(siegeDaysNeeded(state, id))} days. Castles add their level; walls add theirs.`)}><span>Fort</span><b>${fortLevel(state, id)}</b></div>`;
+  html += `</div></div>`;
+  if (founding) return html;
+  const works = sel.works;
+  // The holding's own level (CK3 holding district).
+  if (works?.what === "holding") {
+    html += `<div class="spRow"><span>Rising to level ${works.level}</span>${bar(100 - (works.daysLeft / works.days) * 100, "#e2b04a")}<b>${Math.max(0, works.daysLeft)}d</b></div>`;
+  } else if (mine && lvl < MAX_LEVEL) {
+    const why = upgradeBlocker(state, player, id, sel.id);
+    const up = HOLDING_UPGRADE[lvl + 1]!;
+    html += `<button class="spBtn wide" data-act="upgrade" data-arg="${sel.id}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${HOLDING_LEVEL_NAMES[sel.kind][lvl + 1]}</div>+15 % tax and levies in the county${sel.kind === "castle" ? ", fort +1" : ""}; districts here may rise to level ${lvl + 1}.${why ? `<div class="tipNote">${why}</div>` : ""}`)}>Raise to level ${lvl + 1} — ${HOLDING_LEVEL_NAMES[sel.kind][lvl + 1]}<small>${up.cost}g · ${Math.round(up.days / 30)} months</small></button>`;
+  }
+  // District slots.
+  const ds = districtsOf(sel);
+  const slots = districtSlots(state, county, sel);
+  const newWorks = works && works.what !== "holding" && !ds.some((d) => d.id === works.what) ? works : null;
+  const used = ds.length + (newWorks ? 1 : 0);
+  html += `<div class="spSection">Districts <span class="spSub">${used}/${slots}</span></div><div class="hSlots">`;
+  const pips = (n: number, of: number) => `<i class="pips">${Array.from({ length: of }, (_, k) => `<i class="${k < n ? "on" : ""}"></i>`).join("")}</i>`;
+  const tile = (bid: BuildingId, level: number, buildingNow: boolean) => {
+    const st = BUILDINGS[bid];
+    const why = mine ? buildBlocker(state, player, id, bid, sel.id) : "Not yours.";
+    const next = Math.min(MAX_LEVEL, level + 1);
+    const c = districtCost(bid, next);
+    const prog = buildingNow ? `<b class="slotProg" style="height:${Math.round((1 - works!.daysLeft / works!.days) * 100)}%"></b>` : "";
+    const tip = `<div class="tipTitle">${st.label}${level ? ` · level ${level}` : ""}</div>${level ? DISTRICT_EFFECT[bid](levelWeight(level), level) : ""}${level < MAX_LEVEL ? `<div class="tipNote">Level ${next}: ${DISTRICT_EFFECT[bid](levelWeight(next), next)} — ${c.cost} gold, ${c.days} days</div>` : ""}${buildingNow ? `<div class="tipNote">Building level ${works!.level}: ${Math.max(0, works!.daysLeft)} days</div>` : why && mine ? `<div class="tipNote">${why}</div>` : ""}`;
+    return `<button class="hSlot${buildingNow ? " busy" : ""}" data-act="build" data-arg="${bid}:${sel.id}" ${why || buildingNow ? "disabled" : ""}${tipAttr(tip)}>${prog}${DISTRICT_ICON[bid]}<span>${st.label}</span>${pips(level, MAX_LEVEL)}</button>`;
+  };
+  for (const d of ds) html += tile(d.id, d.level, works?.what === d.id);
+  if (newWorks) html += tile(newWorks.what as BuildingId, 0, true);
+  for (let k = used; k < slots; k++) html += mine ? `<button class="hSlot free${picking ? " on" : ""}" data-act="picker" title="Build a district">${EMPTY_ICON}<span>Empty</span></button>` : `<span class="hSlot free">${EMPTY_ICON}<span>Empty</span></span>`;
+  const capBonus = slots - Math.min(6, 1 + Math.ceil(holdingTier(county, sel) / 2));
+  for (let k = slots; k < 6 + capBonus; k++) {
+    const need = 2 * (k - capBonus) - 1;
+    html += `<span class="hSlot locked"${tipAttr(`<div class="tipTitle">Locked slot</div>Opens when ${sel.name} grows into a ${tierName(need).toLowerCase()} (${formatCount(TIER_POP[need - 1] ?? 0)}+ people).`)}>${LOCK_ICON}<span>Locked</span></span>`;
+  }
+  html += `</div>`;
+  if (picking && mine && used < slots) {
+    html += `<div class="hPicker">`;
+    for (const bid of BUILDING_IDS) {
+      if (ds.some((d) => d.id === bid)) continue;
+      const why = buildBlocker(state, player, id, bid, sel.id);
+      const c = districtCost(bid, 1);
+      html += `<button class="spBtn hPick" data-act="build" data-arg="${bid}:${sel.id}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${BUILDINGS[bid].label}</div>${DISTRICT_EFFECT[bid](1, 1)}${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${DISTRICT_ICON[bid]}<span>${BUILDINGS[bid].label}<em>${DISTRICT_EFFECT[bid](1, 1)}</em></span><small>${c.cost}g · ${c.days}d</small></button>`;
+    }
+    for (const f of FUTURE_DISTRICTS) html += `<button class="spBtn hPick" disabled title="${f.note}">${LOCK_ICON}<span>${f.label}<em>${f.note}</em></span><small>soon</small></button>`;
+    html += `</div>`;
   }
   return html;
 }
@@ -687,6 +792,7 @@ export function renderPanels(state: GameState): void {
     return;
   }
   el.classList.remove("hidden");
+  el.classList.toggle("holdingP", mode.kind === "county");
   if (mode.kind === "raise") {
     if (built !== "raise") {
       el.innerHTML = renderRaise(state, mode.rally);

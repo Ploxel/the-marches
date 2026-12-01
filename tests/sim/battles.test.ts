@@ -1,3 +1,4 @@
+import { addDistrict } from "../../src/sim/game/districts";
 import { describe, expect, test } from "vitest";
 import { step, stepHour } from "../../src/sim/game/step";
 import { assault, assaultBlocker, garrison, mergeArmies, raiseArmy, splitArmy, supplyLimit } from "../../src/sim/game/armies";
@@ -99,7 +100,7 @@ describe("supply and sieges", () => {
     army.state = "idle";
     // Keep the minor from fielding a defence for this test.
     state.realms[state.countyOwner[goal]!]!.nextThinkTick = Infinity;
-    state.counties[goal]!.buildings.push("walls"); // v0.4: walled → fort level ≥ 2, needs a breach
+    addDistrict(state.counties[goal]!, "walls"); // v0.4: walled → fort level ≥ 2, needs a breach
     step(state);
     expect(army.state).toBe("siege");
     expect(assaultBlocker(state, army)).toMatch(/walls hold/);

@@ -3,6 +3,7 @@
 // and levies once a realm holds it.
 import { BUILDINGS, HOLDINGS } from "./units";
 import { holdingsTick } from "./actions";
+import { districtWeight, districtsOf, hasDistrict, holdingLevelBonus } from "./districts";
 import type { County, GameState, HoldingKind } from "./types";
 import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
 import { growthWeather } from "./climate";
@@ -25,12 +26,12 @@ export function holdingStats(county: County) {
   const built = builtHoldings(county);
   if (!built.length) return RURAL;
   const base = HOLDINGS[built[0]!.kind];
-  const extra = 1 + 0.2 * (built.length - 1);
+  const extra = 1 + 0.2 * (built.length - 1) + 0.15 * holdingLevelBonus(county);
   return { label: base.label, tax: base.tax * extra, levy: base.levy * extra, development: base.development, control: base.control, defence: base.defence };
 }
 
 export function createCountyData(id: number, kind: HoldingKind, development: number): County {
-  return { id, kind, holdings: [], occupier: 0, development, control: 100, buildings: [], construction: null, levies: 0, population: 0, peak: 0 };
+  return { id, kind, holdings: [], occupier: 0, development, control: 100, levies: 0, population: 0, peak: 0 };
 }
 
 export function countiesOf(state: GameState, realmId: number): County[] {
@@ -80,7 +81,7 @@ export function countyPopCapParts(state: GameState, county: County): { label: st
     { label: "Land", value: fert * POP_PER_FERTILITY },
     { label: "Development", value: county.development * POP_PER_DEVELOPMENT },
   ];
-  if (county.buildings.includes("farms")) parts.push({ label: "Farms", value: FARMS_POP });
+  if (hasDistrict(county, "farms")) parts.push({ label: "Farmland", value: FARMS_POP * districtWeight(county, "farms") });
   if (realm?.capital === county.id) {
     const before = parts.reduce((s, p) => s + p.value, 0);
     parts.push({ label: "Capital", value: before * (CAPITAL_FACTOR - 1) + CAPITAL_POP });
@@ -151,7 +152,7 @@ export function refreshRealmPopulation(state: GameState): void {
 
 export function levyCap(_state: GameState, county: County): number {
   if (county.occupier) return 0;
-  const barracks = county.buildings.includes("barracks") ? 1.5 : 1;
+  const barracks = 1 + 0.5 * districtWeight(county, "barracks");
   return county.population * LEVY_RATE * (county.control / 100) * holdingStats(county).levy * barracks * (1 + county.development / 200);
 }
 
@@ -159,7 +160,7 @@ export function onCountyCaptured(county: County): void {
   county.control = CAPTURED_CONTROL;
   county.development *= 0.85;
   county.levies = 0;
-  county.construction = null;
+  for (const h of county.holdings) h.works = null;
 }
 
 export function countiesTick(state: GameState): void {
@@ -185,20 +186,27 @@ export function countiesTick(state: GameState): void {
     const besieged = enemyIn.has(i);
     if (!besieged) county.control = Math.min(100, county.control + W * CONTROL_PER_DAY * holding.control * (ownIn.has(i) ? 2 : 1));
     if (!besieged && county.control > 50) {
-      const farms = county.buildings.includes("farms") ? 1.3 : 1;
+      const farms = 1 + 0.3 * districtWeight(county, "farms");
       county.development = Math.min(100, county.development + W * DEVELOPMENT_PER_DAY * holding.development * farms);
     }
     const cap = levyCap(state, county);
     county.levies = Math.min(cap, county.levies + (W * cap) / LEVY_REFILL_DAYS);
-    if (county.construction && !besieged) {
-      county.construction.daysLeft -= W;
-      if (county.construction.daysLeft <= 0) {
-        county.buildings.push(county.construction.id);
-        if (ownerId === state.playerId) {
-          state.events.push({ tick: state.tick, kind: "info", text: `${BUILDINGS[county.construction.id].label} completed in ${countyName(state, i)}.`, realm: ownerId });
-        }
-        county.construction = null;
+    if (!besieged) for (const h of county.holdings) {
+      const w = h.works;
+      if (!w || h.daysLeft > 0) continue;
+      w.daysLeft -= W;
+      if (w.daysLeft > 0) continue;
+      if (w.what === "holding") h.level = w.level;
+      else {
+        const d = districtsOf(h).find((x) => x.id === w.what);
+        if (d) d.level = w.level;
+        else h.districts!.push({ id: w.what, level: w.level });
       }
+      if (ownerId === state.playerId) {
+        const what = w.what === "holding" ? `${h.name} rises to level ${w.level}` : `${BUILDINGS[w.what].label}${w.level > 1 ? ` level ${w.level}` : ""} completed in ${h.name}`;
+        state.events.push({ tick: state.tick, kind: "info", text: `${what} (${countyName(state, i)}).`, realm: ownerId });
+      }
+      h.works = null;
     }
   }
 }

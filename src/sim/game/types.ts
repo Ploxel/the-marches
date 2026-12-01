@@ -70,6 +70,12 @@ export interface Holding {
   name: string;
   /** Days of construction left; 0 = standing. */
   daysLeft: number;
+  /** v0.4 CK3 holding level 1–4 (missing in old saves = 1). */
+  level?: number;
+  /** v0.4 districts built in this settlement, each with its own level. */
+  districts?: { id: BuildingId; level: number }[];
+  /** v0.4 the one project under way here: a district level or the holding's next level. */
+  works?: { what: BuildingId | "holding"; level: number; daysLeft: number; days: number } | null;
 }
 
 /** Dynamic county data (D-37); geography lives in state.geo.counties[id]. */
@@ -83,8 +89,6 @@ export interface County {
   occupier: number;
   development: number; // 0..100
   control: number; // 0..100
-  buildings: BuildingId[];
-  construction: { id: BuildingId; daysLeft: number } | null;
   /** v0.4 navy: a ship on the slipway (missing in old saves). */
   shipyard?: { type: ShipType; daysLeft: number } | null;
   /** Levies available to raise right now (D-42). */
@@ -264,7 +268,8 @@ export type Command =
   | { kind: "boardFleet"; army: number; fleet: number }
   | { kind: "landArmy"; army: number }
   | { kind: "disbandFleet"; fleet: number }
-  | { kind: "build"; county: number; building: BuildingId }
+  | { kind: "build"; county: number; building: BuildingId; holding?: number }
+  | { kind: "upgradeHolding"; county: number; holding: number }
   | { kind: "convert"; county: number; holding: HoldingKind }
   | { kind: "foundHolding"; county: number; cell: number; holding: HoldingKind }
   | { kind: "buildRoad"; a: number; b: number }

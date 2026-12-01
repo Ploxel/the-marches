@@ -1,5 +1,6 @@
 // v0.4 army rework: quality over numbers, within reason. A knight is worth about five or six levies;
 // professionals pay for themselves but levies are still an army; spears hold horse.
+import { addDistrict } from "../../src/sim/game/districts";
 import { describe, expect, test } from "vitest";
 import { step } from "../../src/sim/game/step";
 import { raiseArmy } from "../../src/sim/game/armies";
@@ -74,7 +75,7 @@ describe("CK3-style sieges", () => {
     const enemy = state.realms.find((r) => r?.kind === "kingdom" && r.alive)!;
     forceWar(state, p.id, enemy.id);
     const goal = enemy.capital;
-    state.counties[goal]!.buildings.push("walls");
+    addDistrict(state.counties[goal]!, "walls");
     expect(fortLevel(state, goal)).toBeGreaterThanOrEqual(3);
     const army = side(state, p.id, p.capital, 3000, [["spearmen", 1000], ["siegeEngines", 100]]);
     army.county = goal;

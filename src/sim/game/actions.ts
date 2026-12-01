@@ -1,7 +1,9 @@
 // Realm actions shared by player commands and AI (D-38, D-39, D-43):
 // building, converting holdings, buying men-at-arms.
-import { BUILDINGS, BUILDING_SLOTS, CONVERT_COST, UNITS } from "./units";
-import type { BuildingId, GameState, HoldingKind, Realm, RegimentType } from "./types";
+import { CONVERT_COST, UNITS } from "./units";
+import { HOLDING_UPGRADE, LEVEL_TIER, MAX_LEVEL, districtCost, districtSlots, districtsOf, hasDistrict, holdingTier, levelOf } from "./districts";
+import { tierName } from "./towns";
+import type { BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType } from "./types";
 import { titlesOf } from "./duchies";
 
 const REGIMENT_REFILL_PER_DAY = 1;
@@ -11,7 +13,7 @@ const REINFORCE_COST_SHARE = 0.5;
 /** v0.4: men-at-arms cap, expandable as in CK3 — land, barracks and titles each add regiments. */
 export function regimentCapParts(state: GameState, realm: Realm): { label: string; value: number }[] {
   let barracks = 0;
-  for (let c = 0; c < state.countyOwner.length; c++) if (state.countyOwner[c] === realm.id && state.counties[c]!.buildings.includes("barracks")) barracks++;
+  for (let c = 0; c < state.countyOwner.length; c++) if (state.countyOwner[c] === realm.id && hasDistrict(state.counties[c]!, "barracks")) barracks++;
   return [
     { label: "Crown", value: 2 },
     { label: `Counties (${realm.counties}, one per 4)`, value: Math.ceil(realm.counties / 4) },
@@ -63,21 +65,59 @@ export function buyRegiment(state: GameState, realm: Realm, type: RegimentType):
   return true;
 }
 
-export function buildBlocker(state: GameState, realm: Realm, county: number, building: BuildingId): string | null {
+/** The settlement a build order goes to: the one named, else the county's principal. */
+export function holdingFor(state: GameState, county: number, holding?: number): Holding | undefined {
+  const data = state.counties[county];
+  return holding !== undefined ? data?.holdings.find((h) => h.id === holding) : data?.holdings.find((h) => h.daysLeft <= 0);
+}
+
+/** v0.4 CK3 districts: a new district needs a free slot, a higher level needs the holding at that level. */
+export function buildBlocker(state: GameState, realm: Realm, county: number, building: BuildingId, holding?: number): string | null {
   const data = state.counties[county];
   if (!data || state.countyOwner[county] !== realm.id) return "Not your county.";
-  if (!data.holdings.some((h) => h.daysLeft <= 0)) return "Found a settlement here first.";
-  if (data.construction) return "Already building something here.";
-  if (data.buildings.includes(building)) return "Already built.";
-  if (data.buildings.length >= BUILDING_SLOTS) return "No free building slots.";
-  if (realm.gold < BUILDINGS[building].cost) return `Not enough gold — need ${BUILDINGS[building].cost}.`;
+  const h = holdingFor(state, county, holding);
+  if (!h || h.daysLeft > 0) return "Found a settlement here first.";
+  if (h.works) return "Already building something in this settlement.";
+  const d = districtsOf(h).find((x) => x.id === building);
+  const level = (d?.level ?? 0) + 1;
+  if (level > MAX_LEVEL) return "At its highest level.";
+  if (d && level > levelOf(h)) return `Raise ${h.name} to level ${level} first.`;
+  if (!d && districtsOf(h).length >= districtSlots(state, data, h)) return "No free district slots — the settlement must grow.";
+  const { cost } = districtCost(building, level);
+  if (realm.gold < cost) return `Not enough gold — need ${cost}.`;
   return null;
 }
 
-export function startBuilding(state: GameState, realm: Realm, county: number, building: BuildingId): boolean {
-  if (buildBlocker(state, realm, county, building)) return false;
-  realm.gold -= BUILDINGS[building].cost;
-  state.counties[county]!.construction = { id: building, daysLeft: BUILDINGS[building].days };
+export function startBuilding(state: GameState, realm: Realm, county: number, building: BuildingId, holding?: number): boolean {
+  if (buildBlocker(state, realm, county, building, holding)) return false;
+  const h = holdingFor(state, county, holding)!;
+  const level = (districtsOf(h).find((x) => x.id === building)?.level ?? 0) + 1;
+  const { cost, days } = districtCost(building, level);
+  realm.gold -= cost;
+  h.works = { what: building, level, daysLeft: days, days };
+  return true;
+}
+
+/** Raising the settlement itself: more tax and levies, more fort for castles, and room for higher districts. */
+export function upgradeBlocker(state: GameState, realm: Realm, county: number, holding: number): string | null {
+  const data = state.counties[county];
+  if (!data || state.countyOwner[county] !== realm.id) return "Not your county.";
+  const h = holdingFor(state, county, holding);
+  if (!h || h.daysLeft > 0) return "Still being founded.";
+  if (h.works) return "Already building something in this settlement.";
+  const level = levelOf(h) + 1;
+  if (level > MAX_LEVEL) return "At its highest level.";
+  if (holdingTier(data, h) < LEVEL_TIER[level]!) return `Needs a bigger settlement (${tierName(LEVEL_TIER[level]!)}).`;
+  if (realm.gold < HOLDING_UPGRADE[level]!.cost) return `Not enough gold — need ${HOLDING_UPGRADE[level]!.cost}.`;
+  return null;
+}
+
+export function upgradeHolding(state: GameState, realm: Realm, county: number, holding: number): boolean {
+  if (upgradeBlocker(state, realm, county, holding)) return false;
+  const h = holdingFor(state, county, holding)!;
+  const level = levelOf(h) + 1;
+  realm.gold -= HOLDING_UPGRADE[level]!.cost;
+  h.works = { what: "holding", level, daysLeft: HOLDING_UPGRADE[level]!.days, days: HOLDING_UPGRADE[level]!.days };
   return true;
 }
 

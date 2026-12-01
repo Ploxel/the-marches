@@ -157,6 +157,51 @@
       .ledger tr.me td { color: var(--gold); }
       @media (max-width: 1100px) { #topBar { right: 12px; top: 58px; } #leftRail { top: 118px; } #sidePanel { top: 118px !important; } #outliner { top: 118px; } }
 
+      /* ---------- Settlement window (v0.4, after CK3's holding view) ---------- */
+      #sidePanel.holdingP { width: 372px; }
+      .hHolder { display: flex; gap: 8px; align-items: stretch; }
+      .hPortrait { width: 54px; height: 54px; border: 2px solid var(--gold); border-radius: 4px; overflow: hidden; flex: none; }
+      .hPortrait svg { width: 100%; height: 100%; display: block; }
+      .hStats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; flex: 1; }
+      .hStat { background: rgba(0,0,0,0.25); border: 1px solid var(--panel-edge); border-radius: 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 3px 1px; }
+      .hStat span { color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; }
+      .hStat b { font-size: 13px; }
+      .hTabs { display: flex; gap: 4px; margin-top: 4px; border-bottom: 1px solid var(--panel-edge); }
+      .hTab { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 3px 4px; background: rgba(255,255,255,0.04); border: 1px solid var(--panel-edge); border-bottom: none; border-radius: 5px 5px 0 0; color: var(--muted); cursor: pointer; font-size: 10px; }
+      .hTab svg { width: 22px; height: 22px; }
+      .hTab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .hTab.on { background: rgba(226,176,74,0.16); border-color: var(--gold); color: var(--ink); }
+      .hTab.empty { opacity: 0.3; cursor: default; }
+      .hTitle { text-align: center; margin-top: 2px; }
+      .hName { font-size: 16px; color: var(--gold); }
+      .hBody { display: flex; gap: 8px; }
+      .hArt { flex: 1.35; border: 1px solid var(--panel-edge); border-radius: 4px; overflow: hidden; min-height: 116px; }
+      .hArt svg { width: 100%; height: 100%; display: block; }
+      .hCol { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+      .hNum { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 5px; background: rgba(0,0,0,0.22); border-radius: 3px; color: var(--muted); font-size: 11px; }
+      .hNum b { color: var(--ink); font-size: 12px; }
+      .hNum small { color: var(--muted); font-weight: normal; font-size: 10px; }
+      .hSlots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+      .hSlot { position: relative; overflow: hidden; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: rgba(0,0,0,0.28); border: 1px solid var(--panel-edge); border-radius: 4px; color: var(--ink); font-size: 10px; cursor: pointer; padding: 3px; box-sizing: border-box; }
+      .hSlot svg { width: 26px; height: 26px; position: relative; }
+      .hSlot span { position: relative; }
+      .hSlot:hover:not(:disabled):not(.locked) { border-color: var(--gold); }
+      .hSlot:disabled { cursor: default; }
+      .hSlot.free { border-style: dashed; color: var(--muted); }
+      .hSlot.free.on { border-color: var(--gold); }
+      .hSlot.locked { opacity: 0.35; cursor: default; color: var(--muted); }
+      .hSlot.busy { border-color: rgba(226,176,74,0.6); }
+      .slotProg { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(226,176,74,0.22); }
+      .pips { display: flex; gap: 2px; position: relative; }
+      .pips i { width: 7px; height: 4px; border-radius: 1px; background: rgba(255,255,255,0.15); }
+      .pips i.on { background: var(--gold); }
+      .hPicker { display: flex; flex-direction: column; gap: 4px; }
+      .spBtn.hPick { flex-direction: row; align-items: center; justify-content: flex-start; gap: 7px; text-align: left; }
+      .hPick svg { width: 22px; height: 22px; flex: none; }
+      .hPick span { flex: 1; display: flex; flex-direction: column; }
+      .hPick em { font-style: normal; color: var(--muted); font-size: 10px; }
+      .spBtn svg { width: 20px; height: 20px; }
+
       /* ---------- Menus (v0.3) ---------- */
       body.inMenu #realmCard, body.inMenu #clockPanel, body.inMenu #feed, body.inMenu #mapModes,
       body.inMenu #spawnToast, body.inMenu #hoverCard, body.inMenu #topBar, body.inMenu #leftRail, body.inMenu #outliner { display: none !important; }

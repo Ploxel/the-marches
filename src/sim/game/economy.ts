@@ -5,6 +5,7 @@
 // brake on hoarding. Armies cost upkeep that grows with distance from home;
 // debt breaks morale and makes men desert. Ideas drawn from Fantasy Map
 // Simulator's province economy and CK3; constants our own.
+import { districtWeight, hasDistrict } from "./districts";
 import type { Army, County, GameState, Realm, Regiment } from "./types";
 import { atSea } from "./routes";
 import { roadTrade, roadUpkeep } from "./roads";
@@ -81,7 +82,7 @@ export function countyTaxParts(state: GameState, county: County): Part[] | null 
     { label: "Development", value: 1 + county.development / 50, mul: true },
     { label: "Control", value: county.control / 100, mul: true },
     { label: held.label, value: held.tax, mul: true },
-    { label: "Market", value: county.buildings.includes("market") ? 1.35 : 1, mul: true },
+    { label: "Market", value: 1 + 0.35 * districtWeight(county, "market"), mul: true },
     { label: "Duchy title", value: duchyOf(state, county.id).holder === realm.id ? TITLE_TAX : 1, mul: true }, // D-64
     { label: "Roads", value: roadTrade(state, county.id), mul: true },
     { label: "Blockade", value: blockadeFactor(state, county.id), mul: true },
@@ -168,7 +169,7 @@ function supplyDistance(state: GameState, army: Army): number {
 
 function regimentUpkeep(state: GameState, reg: Regiment): number {
   const stats = UNITS[reg.type];
-  const stables = stats.cavalry && countiesOf(state, reg.owner).some((c) => c.buildings.includes("stables")) ? 0.7 : 1;
+  const stables = stats.cavalry && countiesOf(state, reg.owner).some((c) => hasDistrict(c, "stables")) ? 0.7 : 1;
   return stats.upkeep * (reg.size / stats.size) * stables;
 }
 

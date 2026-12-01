@@ -7,7 +7,7 @@ import { spawnPlayer } from "./createGame";
 import { botsTick } from "./bots";
 import { armiesTick, assault, assignCommander, disbandArmy, mergeArmies, orderMove, raiseArmy, splitArmy } from "./armies";
 import { economyTick } from "./economy";
-import { buyRegiment, convertHolding, foundHolding, militaryTick, startBuilding } from "./actions";
+import { buyRegiment, convertHolding, foundHolding, militaryTick, startBuilding, upgradeHolding } from "./actions";
 import { countiesTick, countyName } from "./counties";
 import { charactersTick } from "./characters";
 import { blocArea, claimsTick, startClaim } from "./territory";
@@ -72,7 +72,10 @@ function applyCommand(state: GameState, cmd: Command): void {
       if (playing) buyRegiment(state, player, cmd.type);
       return;
     case "build":
-      if (playing) startBuilding(state, player, cmd.county, cmd.building);
+      if (playing) startBuilding(state, player, cmd.county, cmd.building, cmd.holding);
+      return;
+    case "upgradeHolding":
+      if (playing) upgradeHolding(state, player, cmd.county, cmd.holding);
       return;
     case "foundHolding":
       if (playing) foundHolding(state, player, cmd.county, cmd.cell, cmd.holding);

@@ -15,6 +15,7 @@
 // fields in the outer wards. Level of detail (px per tile): far = outline
 // only; mid = roofs, streets and fields; near = shadows, ridges, details.
 // Only towns on screen are built at mid and near zoom.
+import { hasDistrict } from "../sim/game/districts";
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
 import { circumference, longestEdge, pointInConvex, planTown, splitConvex, type Building, type TownPlan } from "./townPlan";
 import { EMPTY_CELL, ROAD_CELL, lineCells, polyCells, rasterizeTown, toRuns, type TownRaster } from "./townGrid";
@@ -302,7 +303,7 @@ export class Markers {
     const capital = realm.capital === t.county && t.principal && !t.rural;
     const seed = t.id * 13 + 5;
     const kind = t.rural ? undefined : county.kind;
-    const has = (b: string) => county.buildings.includes(b as never);
+    const has = (b: string) => hasDistrict(county, b as never);
     const ground = this.ground;
     const noPlanYet = lod > 0 && !this.layouts.has(`${t.id}:${this.seatOf(t) ?? ""}`) && this.planBudget <= 0;
     if (noPlanYet) this.plansPending = true;
@@ -775,7 +776,7 @@ export class Markers {
       for (const h of county.holdings) siteSig += `${h.id},`;
       if (!owner) continue;
       // Redraw when a town gains or loses a roof (one roof ≈ PEOPLE_PER_ROOF people) or changes.
-      sig += `${c}:${owner}:${Math.round(county.population / PEOPLE_PER_ROOF)}:${Math.round(county.peak / PEOPLE_PER_ROOF)}:${county.kind.charAt(0)}${county.buildings.length}:${county.holdings.map((h) => (h.daysLeft > 0 ? "b" : h.kind.charAt(0))).join("")},`;
+      sig += `${c}:${owner}:${Math.round(county.population / PEOPLE_PER_ROOF)}:${Math.round(county.peak / PEOPLE_PER_ROOF)}:${county.kind.charAt(0)}${county.holdings.reduce((n, h) => n + (h.districts?.length ?? 0) + (h.level ?? 1), 0)}:${county.holdings.map((h) => (h.daysLeft > 0 ? "b" : h.kind.charAt(0))).join("")},`;
     }
     sig += `s${siteSig}`;
     sig += `z${Math.round(Math.log2(pxPerTile) * 3)}`;
