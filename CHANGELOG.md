@@ -9,6 +9,7 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 - **Population grows slowly**: births over deaths give at most ~10 % a year on empty land (a frontier boom, compressed for play), slowing to nothing as the land fills — no more towns filling in months. A new town arrives with 150 settlers from the realm's other towns; the rest come by migration. After 20 years AI realms hold 1.5–2.5× their starting people.
 - **War leaves scars**: occupied land is plundered — burned fields (80 % war damage on worked land, 50 % on a town, 30 % on wild land) feed far fewer people and pay less, healing over about a year of peace. Of the people lost, half die and half flee to the nearest free town of their lord. A besieged town loses 1 % of its people a week to hunger.
 - **Why your population changes**: the population tooltip now splits births over deaths, migration and refugees (last week) and war damage, under "People the land feeds".
+- **What's new**: the changelog can be read in the game (main menu and game menu).
 - **Land use map mode** (Land): towns, castles, worked fields, fields being cleared, unworked land, unclaimed.
 
 ### Known

@@ -2,6 +2,7 @@
 // the kingdom setup (name and banner colour), and the game menu during a
 // match (Esc or ☰: save, load, leaderboard, settings, main menu). Saves are
 // files the player keeps and can open in any browser.
+import { changelogHtml } from "./changelog";
 import type { GameState } from "../sim/game/types";
 import { formatDate } from "../sim/game/calendar";
 import { saveGame, type SaveFile } from "../sim/game/save";
@@ -74,6 +75,12 @@ export function initMenus(h: MenuHandlers): void {
   });
   $("mmSettings").addEventListener("click", () => openModal("settingsModal"));
   $("mmCredits").addEventListener("click", () => openModal("creditsModal"));
+  const news = () => {
+    $("newsBody").innerHTML = changelogHtml();
+    openModal("newsModal");
+  };
+  $("mmNews").addEventListener("click", news);
+  $("gmNews").addEventListener("click", news);
   $("mainMenu").addEventListener("pointerdown", () => playMusic(), { once: true });
   $("musicToggle").addEventListener("click", () => {
     musicOn = !musicOn;
@@ -192,7 +199,7 @@ export function closeModal(id: string): void {
 }
 /** Closes the topmost open modal; true if one was open. */
 export function closeTopModal(): boolean {
-  for (const id of ["noticeModal", "leaderboardModal", "settingsModal", "creditsModal", "setupModal"]) {
+  for (const id of ["noticeModal", "newsModal", "leaderboardModal", "settingsModal", "creditsModal", "setupModal"]) {
     if (!$(id).classList.contains("hidden")) {
       closeModal(id);
       return true;

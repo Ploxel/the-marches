@@ -234,6 +234,15 @@
       #mmFoot button { background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
       .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(10, 9, 7, 0.55); }
       .modalBox { position: static; padding: 22px 26px; min-width: 320px; max-width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; display: flex; flex-direction: column; gap: 14px; font-size: 13px; }
+      #newsBox { max-width: min(760px, calc(100vw - 32px)); width: 760px; }
+      #newsBody { overflow-y: auto; max-height: calc(100vh - 220px); padding-right: 8px; font-size: 12.5px; line-height: 1.5; }
+      #newsBody .clH2 { font-family: var(--serif); font-size: 17px; color: var(--gold); margin: 16px 0 4px; letter-spacing: 0.04em; }
+      #newsBody .clH2:first-child { margin-top: 0; }
+      #newsBody .clH3 { font-weight: 600; margin: 10px 0 2px; color: var(--ink); }
+      #newsBody .clH4 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 8px 0 2px; }
+      #newsBody ul { margin: 2px 0 6px; padding-left: 18px; }
+      #newsBody li { margin: 2px 0; }
+      #newsBody code { font-size: 11px; color: var(--muted); }
       .modalBox h2 { font-family: var(--serif); font-weight: 400; letter-spacing: 0.08em; margin: 0; font-size: 22px; color: var(--ink); }
       .modalBox .rule { height: 1px; background: linear-gradient(90deg, rgba(226,176,74,0.6), rgba(226,176,74,0)); }
       .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
@@ -516,6 +525,7 @@
           <button class="mmBtn" id="mmNew" type="button">New kingdom<small>Name your realm, raise your banner, choose your land</small></button>
           <button class="mmBtn" id="mmLoad" type="button">Load game<small>Open a save file from this device</small></button>
           <button class="mmBtn" id="mmMulti" type="button" disabled>Multiplayer<small>The persistent world — in development</small></button>
+          <button class="mmBtn" id="mmNews" type="button">What's new<small>The changelog: what changed in each version</small></button>
           <button class="mmBtn" id="mmSettings" type="button">Settings</button>
           <button class="mmBtn" id="mmCredits" type="button">Credits</button>
         </div>
@@ -554,6 +564,7 @@
         <button class="btn wide" id="gmSave" type="button">Save game to file</button>
         <button class="btn wide" id="gmLoad" type="button">Load game from file</button>
         <button class="btn wide" id="gmLeaderboard" type="button">Leaderboard</button>
+        <button class="btn wide" id="gmNews" type="button">What's new</button>
         <button class="btn wide" id="gmSettings" type="button">Settings</button>
         <button class="btn wide danger" id="gmExit" type="button">Exit to main menu</button>
         <div id="gmExitConfirm" class="hidden row"><span class="dim">Unsaved progress is lost.</span><button class="btn danger" id="gmExitYes" type="button">Exit</button></div>
@@ -576,6 +587,15 @@
         <div class="rule"></div>
         <div class="dim">Coming soon: music and sound volume, interface scale, language, keybindings, autosave.</div>
         <div class="row"><button class="btn" data-close="settingsModal" type="button">Close</button></div>
+      </div>
+    </div>
+
+    <div id="newsModal" class="modal hidden">
+      <div class="modalBox panel" id="newsBox">
+        <h2>What's new</h2>
+        <div class="rule"></div>
+        <div id="newsBody"></div>
+        <div class="row"><button class="btn" data-close="newsModal" type="button">Close</button></div>
       </div>
     </div>
 
