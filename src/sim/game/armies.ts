@@ -4,7 +4,7 @@
 // fight phased battles (battles.ts) when hostile armies share a county,
 // suffer attrition above a county's supply limit, and besiege counties —
 // slowly, or by costly assault. Armies in one county can merge or split.
-import { castleCover } from "./castles";
+import { castleCover, holdingZone } from "./castles";
 import { MAX_LEVEL, districtLevel, districtWeight, levelOf } from "./districts";
 import { Terrain } from "../world/terrain";
 import { MinHeap } from "./heap";
@@ -523,8 +523,15 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   const attacker = state.realms[army.owner]!;
   if (sameRealm(state, state.countyOwner[county]!, army.owner) && !atWar(state, state.countyOwner[county]!, army.owner)) {
     const was = data.occupier ? state.realms[data.occupier]!.name : "the enemy";
+    const by = data.occupier;
     data.occupier = 0;
-    if (army.owner === state.playerId) state.events.push({ tick: state.tick, kind: "conquest", text: `${countyName(state, county)} is liberated from ${was}.`, realm: army.owner });
+    // v0.5: the holding's land comes back with it.
+    let freed = 0;
+    for (const c of holdingZone(state, county)) if (state.counties[c]!.occupier === by && by) {
+      state.counties[c]!.occupier = 0;
+      freed++;
+    }
+    if (army.owner === state.playerId) state.events.push({ tick: state.tick, kind: "conquest", text: `${countyName(state, county)} is liberated from ${was}${freed ? ` with ${freed} casillas around it` : ""}.`, realm: army.owner });
     return;
   }
   const defenderId = state.countyOwner[county]!;
@@ -532,13 +539,23 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   data.occupier = army.owner;
   data.levies = 0;
   addCountyPop(state, county, -data.population * OCCUPATION_LOSS); // flight and plunder (v0.2)
+  // v0.5 (user): the land a town or castle holds falls with it — unless another castle still shields it.
+  let around = 0;
+  for (const c of holdingZone(state, county)) {
+    const z = state.counties[c]!;
+    if (z.occupier || castleCover(state, c) >= 0) continue;
+    z.occupier = army.owner;
+    z.levies = 0;
+    addCountyPop(state, c, -z.population * OCCUPATION_LOSS);
+    around++;
+  }
   defender.grudges[army.owner] = (defender.grudges[army.owner] ?? 0) + 80;
   if (defender.kind === "kingdom" && army.owner === state.playerId) defender.attitude = Math.max(-100, defender.attitude - 25);
   // Only the player's own fronts reach the feed; the war panels show the rest.
   if (army.owner === state.playerId || defenderId === state.playerId) state.events.push({
     tick: state.tick,
     kind: army.owner === state.playerId ? "conquest" : defenderId === state.playerId ? "attacked" : "info",
-    text: `${attacker.name} ${verb} ${countyName(state, county)} from ${defender.name}.`,
+    text: `${attacker.name} ${verb} ${countyName(state, county)} from ${defender.name}${around ? `, and ${around} casillas around it` : ""}.`,
     realm: army.owner,
     about: [defenderId],
   });

@@ -59,11 +59,14 @@
       #hoverStats b { color: var(--ink); font-weight: 600; }
 
       /* Top-right: clock + speed */
-      #clockPanel { top: 12px; right: 12px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; align-items: stretch; }
+      /* Fixed width: the date's length changes every day and must never shift the speed buttons. */
+      #clockPanel { top: 12px; right: 12px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; align-items: stretch; width: 330px; box-sizing: border-box; }
       #clockTop { display: flex; gap: 6px; align-items: center; justify-content: center; }
       #clockBtns { display: flex; gap: 4px; justify-content: space-between; }
+      #clockBtns .speedBtn { flex: 1; text-align: center; }
       #moon { display: inline-flex; width: 14px; height: 14px; }
-      #clock { font-size: 13px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      #clock { font-size: 12.5px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+      #clockTop { min-width: 0; }
       .speedBtn {
         background: rgba(255,255,255,0.05); border: 1px solid var(--panel-edge); color: var(--muted);
         border-radius: 4px; font: 600 12px/1 "Segoe UI", sans-serif; padding: 5px 7px; cursor: pointer;

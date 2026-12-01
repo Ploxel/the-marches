@@ -459,7 +459,7 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
         const cost = holdingCost(state, player, k);
         const why = holdingBlocker(state, player, id, seat, k);
         const what = k === "castle"
-          ? `A fortress, not a town: ${CASTLE_COST} gold and ${CASTLE_UPKEEP} gold/month upkeep. Few people live there, but enemies can't take your casillas within ${CASTLE_RANGE} steps until it falls. Not next to another castle; doesn't count toward the domain limit.`
+          ? `A fortress, not a town: ${CASTLE_COST} gold and ${CASTLE_UPKEEP} gold/month upkeep. Few people live there, but enemies can't take your casillas within ${CASTLE_RANGE} steps (3 from level 3) until it falls — and when it falls, they go with it. Not next to another castle; doesn't count toward the domain limit.`
           : `A town: people settle and trade here (tax ×${HOLDINGS[k].tax}, levies ×${HOLDINGS[k].levy}). Keeps ${TOWN_SPACING} casillas from other towns and temples; each one costs more and counts toward the domain limit.`;
         html += `<button class="spBtn" data-act="place" data-arg="${k}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${HOLDINGS[k].label}</div>${what}${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${KIND_ICON[k]}${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
       }

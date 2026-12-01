@@ -6,6 +6,8 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Changed
 
+- **Taking a holding takes its land**: when a town falls, its fields (the casillas next to it) fall with it; when a castle falls, every casilla it shielded goes too — unless another standing castle still shields it. Liberating the holding frees them again. Castles of level 3+ shield 3 casillas around them instead of 2.
+- The clock panel has a fixed width, so the speed buttons no longer move as the date changes.
 - **Where towns go**: a city or temple can be founded on any casilla you hold, as long as no other town or temple is within 2 casillas; each costs more than the last and counts toward the domain limit. **Sites** — the best spot around with a river, a harbour, rich soil or ore (3,876 in the world) — are not required, but a town there holds more people; the casilla window shows them, and zoomed in the map marks free sites with a gold diamond.
 - **Castles are a cost, not a town**: 150 gold and 1.5 gold/month upkeep (more per level), anywhere you hold — even beside a town — but never next to another castle; few people live there and they don't count toward the domain limit. **A standing castle shields your casillas within 2 steps**: enemies can't occupy or besiege them until it falls. Starting seats are now walled towns; the AI raises castles on exposed borders (about one per 30 casillas).
 - **People live in settlements**: a town feeds on its casilla and the land around it (plus river, harbour, development, level, farmland); the casillas next to it are its fields (a few farmsteads); the rest is wild land with almost nobody (and only a sixth of the land tax). After 20 years ~85 % of the people live in towns.

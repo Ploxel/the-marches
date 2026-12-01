@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { step } from "../../src/sim/game/step";
 import { holdingBlocker, holdingCost } from "../../src/sim/game/actions";
-import { CASTLE_COST, castleCover } from "../../src/sim/game/castles";
+import { CASTLE_COST, castleCover, holdingZone } from "../../src/sim/game/castles";
 import { dailySiege, raiseArmy } from "../../src/sim/game/armies";
 import { realmUpkeep } from "../../src/sim/game/economy";
 import { forceWar, started } from "./helpers";
@@ -47,5 +47,28 @@ describe("v0.5 castles: a cost that shields the land around it", () => {
     state.counties[castleAt]!.occupier = enemy.id;
     for (let d = 0; d < 12; d++) step(state);
     expect(state.counties[nb]!.occupier).toBe(enemy.id);
+  });
+
+  test("taking a castle takes the casillas it shields", () => {
+    const state = started(5, true);
+    const p = state.realms[state.playerId]!;
+    const enemy = state.realms.find((r) => r?.kind === "kingdom" && r.alive)!;
+    forceWar(state, enemy.id, p.id);
+    const castleAt = state.geo.counties[p.capital]!.neighbors.find((c) => state.countyOwner[c] === p.id && !state.counties[c]!.holdings.length)!;
+    state.counties[castleAt]!.holdings.push({ id: state.nextHoldingId++, cell: state.geo.counties[castleAt]!.seat, kind: "castle", name: "Keep", daysLeft: 0 });
+    const zone = holdingZone(state, castleAt);
+    expect(zone.length).toBeGreaterThan(0);
+    for (const c of state.counties) c.levies = 0;
+    state.counties[enemy.capital]!.levies = 3000;
+    const army = raiseArmy(state, enemy.id, enemy.capital, { levyShare: 1, regiments: [], commander: 0 })!;
+    army.county = castleAt;
+    army.readyTick = 0;
+    army.state = "idle";
+    step(state);
+    army.siege = 0.999;
+    army.siegeWalls = 2;
+    for (let d = 0; d < 3 && !state.counties[castleAt]!.occupier; d++) step(state);
+    expect(state.counties[castleAt]!.occupier).toBe(enemy.id);
+    expect(zone.some((c) => state.counties[c]!.occupier === enemy.id)).toBe(true);
   });
 });
