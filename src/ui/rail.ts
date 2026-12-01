@@ -28,7 +28,9 @@ export function initRail(): void {
   const rail = document.getElementById("leftRail")!;
   rail.innerHTML = WINDOWS.map((w) => {
     const tip = `<div class="tipTitle">${w.label}${w.key ? ` <span class="dim">(${w.key})</span>` : ""}</div><div>${w.blurb}</div>${w.soon ? `<div class="tipNote">In development: the window says what it will hold.</div>` : ""}`;
-    return `<button type="button" class="railBtn${w.soon ? " soon" : ""}" data-win="${w.id}" aria-label="${w.label}"${tipAttr(tip)}>${ICONS[w.id] ?? ""}</button>`;
+    // v0.5: the user's painted icons; the line icons stay as a fallback.
+    const icon = `<img class="railIcon" src="${import.meta.env.BASE_URL}icons/windows/${w.id}.png" alt="" onerror="this.replaceWith(document.createRange().createContextualFragment(this.dataset.fb))" data-fb='${ICONS[w.id] ?? ""}' />`;
+    return `<button type="button" class="railBtn${w.soon ? " soon" : ""}" data-win="${w.id}" aria-label="${w.label}"${tipAttr(tip)}>${icon}</button>`;
   }).join("");
   rail.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-win]");

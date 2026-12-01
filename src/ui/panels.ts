@@ -4,7 +4,7 @@
 // buttons and inputs stay usable.
 import { availableLevies, armiesOf, countyTerrain, fortLevel, garrison, maxArmies, siegeDaysNeeded, supplyLimit } from "../sim/game/armies";
 import { FUTURE_DISTRICTS, HOLDING_LEVEL_NAMES, HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtSlots, districtsOf, holdingTier, levelOf, levelWeight } from "../sim/game/districts";
-import { DISTRICT_ICON, EMPTY_ICON, KIND_ICON, LOCK_ICON, holdingScene } from "./holdingArt";
+import { EMPTY_ICON, LOCK_ICON, holdingScene } from "./holdingArt";
 import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, TOWN_SPACING, buildBlocker, holdingBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
 import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
@@ -460,6 +460,9 @@ function landRow(state: GameState, id: number, mine: boolean): string {
   return html + `<button class="spBtn wide" data-act="clearFields" ${why ? "disabled" : ""} title="${why ?? `Feeds ${town >= 0 ? countyName(state, town) : "the nearest town"}: more people and tax there.`}">Clear fields<small>${why ?? `${FIELD_COST} gold · ${FIELD_DAYS} days`}</small></button>`;
 }
 
+/** v0.5: one of the user's painted icons. */
+const iconImg = (group: string, id: string) => `<img src="${import.meta.env.BASE_URL}icons/${group}/${id}.png" alt="" />`;
+
 /** v0.5: the casilla's natural resource — what it is, what it is worth, and whether it is worked. */
 function resourceRow(state: GameState, id: number): string {
   const r = resourceOf(state, id);
@@ -508,7 +511,7 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
   const canFound = mine && list.length < MAX_HOLDINGS_PER_COUNTY;
   const sel = holdingTab === -1 && canFound ? undefined : list.find((h) => h.id === holdingTab) ?? list.find((h) => h.daysLeft <= 0) ?? list[0];
   let html = `<div class="hTabs">`;
-  for (const h of list) html += `<button class="hTab${h === sel ? " on" : ""}" data-act="htab" data-arg="${h.id}" title="${h.name}">${KIND_ICON[h.kind]}<span>${h.name}</span></button>`;
+  for (const h of list) html += `<button class="hTab${h === sel ? " on" : ""}" data-act="htab" data-arg="${h.id}" title="${h.name}">${iconImg("holdings", `${h.kind}_lv${h.daysLeft > 0 ? 1 : levelOf(h)}`)}<span>${h.name}</span></button>`;
   if (canFound) html += `<button class="hTab${!sel ? " on" : ""}" data-act="htab" data-arg="new" title="Found a settlement">${EMPTY_ICON}<span>Found</span></button>`;
   for (let k = list.length + (canFound ? 1 : 0); k < MAX_HOLDINGS_PER_COUNTY; k++) html += `<span class="hTab empty">${EMPTY_ICON}</span>`;
   html += `</div>`;
@@ -523,7 +526,7 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
         const what = k === "castle"
           ? `A fortress, not a town: ${CASTLE_COST} gold and ${CASTLE_UPKEEP} gold/month upkeep. Few people live there, but enemies can't take your casillas within ${CASTLE_RANGE} steps (3 from level 3) until it falls — and when it falls, they go with it. Not next to another castle; doesn't count toward the domain limit.`
           : `A town: people settle and trade here (tax ×${HOLDINGS[k].tax}, levies ×${HOLDINGS[k].levy}). Keeps ${TOWN_SPACING} casillas from other towns and temples; each one costs more and counts toward the domain limit.`;
-        html += `<button class="spBtn" data-act="place" data-arg="${k}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${HOLDINGS[k].label}</div>${what}${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${KIND_ICON[k]}${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
+        html += `<button class="spBtn" data-act="place" data-arg="${k}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${HOLDINGS[k].label}</div>${what}${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${iconImg("holdings", k)}${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
       }
       html += `</div>`;
       const whyTown = holdingBlocker(state, player, id, seat, "city");
@@ -539,7 +542,7 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
   const founding = sel.daysLeft > 0;
   const kindLabel = HOLDINGS[sel.kind].label;
   html += `<div class="hTitle"><div class="hName serif">${sel.name}</div><div class="spSub">${founding ? `Being founded · ${sel.daysLeft} days` : `${mine ? "Your " : ""}${kindLabel} holding · level ${lvl}, ${HOLDING_LEVEL_NAMES[sel.kind][lvl]}`}</div></div>`;
-  html += `<div class="hBody"><div class="hArt">${holdingScene(sel.kind, founding ? 1 : lvl, hex(owner.color), founding || !!sel.works)}</div><div class="hCol">`;
+  html += `<div class="hBody"><div class="hArt">${holdingScene(sel.kind, founding ? 1 : lvl, hex(owner.color), founding || !!sel.works, true)}<img class="hArtIcon" src="${import.meta.env.BASE_URL}icons/holdings/${founding ? "found_settlement" : `${sel.kind}_lv${lvl}`}.png" alt="" /></div><div class="hCol">`;
   if (numbers) {
     const parts = countyTaxParts(state, county);
     const tax = countyTax(state, county);
@@ -576,7 +579,7 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
     const c = districtCost(bid, next);
     const prog = buildingNow ? `<b class="slotProg" style="height:${Math.round((1 - works!.daysLeft / works!.days) * 100)}%"></b>` : "";
     const tip = `<div class="tipTitle">${st.label}${level ? ` · level ${level}` : ""}</div>${level ? DISTRICT_EFFECT[bid](levelWeight(level), level) : ""}${level < MAX_LEVEL ? `<div class="tipNote">Level ${next}: ${DISTRICT_EFFECT[bid](levelWeight(next), next)} — ${c.cost} gold, ${c.days} days</div>` : ""}${buildingNow ? `<div class="tipNote">Building level ${works!.level}: ${Math.max(0, works!.daysLeft)} days</div>` : why && mine ? `<div class="tipNote">${why}</div>` : ""}`;
-    return `<button class="hSlot${buildingNow ? " busy" : ""}" data-act="build" data-arg="${bid}:${sel.id}" ${why || buildingNow ? "disabled" : ""}${tipAttr(tip)}>${prog}${DISTRICT_ICON[bid]}<span>${st.label}</span>${pips(level, MAX_LEVEL)}</button>`;
+    return `<button class="hSlot${buildingNow ? " busy" : ""}" data-act="build" data-arg="${bid}:${sel.id}" ${why || buildingNow ? "disabled" : ""}${tipAttr(tip)}>${prog}${iconImg("buildings", bid)}<span>${st.label}</span>${pips(level, MAX_LEVEL)}</button>`;
   };
   for (const d of ds) html += tile(d.id, d.level, works?.what === d.id);
   if (newWorks) html += tile(newWorks.what as BuildingId, 0, true);
@@ -593,7 +596,7 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
       if (ds.some((d) => d.id === bid)) continue;
       const why = buildBlocker(state, player, id, bid, sel.id);
       const c = districtCost(bid, 1);
-      html += `<button class="spBtn hPick" data-act="build" data-arg="${bid}:${sel.id}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${BUILDINGS[bid].label}</div>${DISTRICT_EFFECT[bid](1, 1)}${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${DISTRICT_ICON[bid]}<span>${BUILDINGS[bid].label}<em>${DISTRICT_EFFECT[bid](1, 1)}</em></span><small>${c.cost}g · ${c.days}d</small></button>`;
+      html += `<button class="spBtn hPick" data-act="build" data-arg="${bid}:${sel.id}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${BUILDINGS[bid].label}</div>${DISTRICT_EFFECT[bid](1, 1)}${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${iconImg("buildings", bid)}<span>${BUILDINGS[bid].label}<em>${DISTRICT_EFFECT[bid](1, 1)}</em></span><small>${c.cost}g · ${c.days}d</small></button>`;
     }
     for (const f of FUTURE_DISTRICTS) html += `<button class="spBtn hPick" disabled title="${f.note}">${LOCK_ICON}<span>${f.label}<em>${f.note}</em></span><small>soon</small></button>`;
     html += `</div>`;

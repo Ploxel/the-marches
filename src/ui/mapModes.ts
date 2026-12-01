@@ -12,7 +12,8 @@ export function initMapModes(onMode: (m: MapMode) => void): { set(m: MapMode): v
     const b = document.createElement("button");
     b.type = "button";
     b.className = "modeBtn";
-    b.textContent = KEYS[m];
+    // v0.5: the user's map-mode icons next to the short key.
+    b.innerHTML = `<img src="${import.meta.env.BASE_URL}icons/mapmodes/${m === "land" ? "land_use" : m}.png" alt="" />${KEYS[m]}`;
     b.title = m === "land"
       ? "Land use map (M to cycle): red towns and temples, grey castles, gold worked fields, pale green fields being cleared, dull green unworked land of a realm, dark unclaimed"
       : m === "resources"

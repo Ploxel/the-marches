@@ -25,7 +25,7 @@ export const DISTRICT_ICON: Record<BuildingId, string> = {
 };
 
 /** Procedural picture of the settlement: grows with its level, flies the owner's banner. */
-export function holdingScene(kind: HoldingKind, level: number, banner: string, building = false): string {
+export function holdingScene(kind: HoldingKind, level: number, banner: string, building = false, backdropOnly = false): string {
   const W = 150;
   const H = 104;
   let s = `<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b4a5c"/><stop offset="1" stop-color="#a99a7a"/></linearGradient>
@@ -39,6 +39,11 @@ export function holdingScene(kind: HoldingKind, level: number, banner: string, b
   const tower = (x: number, y: number, w: number, h: number) =>
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${stone}" stroke="${dark}" stroke-width="0.8"/>` +
     Array.from({ length: Math.max(2, Math.round(w / 4)) }, (_, i) => `<rect x="${x + (i * w) / Math.max(2, Math.round(w / 4)) }" y="${y - 3}" width="${w / Math.max(2, Math.round(w / 4)) / 1.6}" height="3" fill="${stone}"/>`).join("");
+  if (backdropOnly) {
+    // v0.5: the user's painted holding icon stands in front; only sky, hills and the works' scaffold here.
+    if (building) s += `<path d="M128 82V40M120 82l8-42 8 42M122 60h12M124 50h8" stroke="#8a744c" stroke-width="1.4" fill="none"/>`;
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${s}</svg>`;
+  }
   if (kind === "castle") {
     const cx = 75;
     if (level >= 3) s += `<rect x="${cx - 52}" y="56" width="104" height="24" fill="${stone}" stroke="${dark}" stroke-width="0.8"/>` + tower(cx - 58, 48, 12, 32) + tower(cx + 46, 48, 12, 32);
