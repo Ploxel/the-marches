@@ -3,6 +3,7 @@
 // wars with a casus belli. At war their armies liberate occupied land, then
 // march on the war goal and other enemy counties. Minor polities only defend.
 import { UPKEEP_PER_MAN, maxPopulation } from "./economy";
+import { armyQuality } from "./quality";
 import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garrison, maxArmies, mergeArmies, orderMove, raiseArmy } from "./armies";
 import { SHIPS, buildShip, fleetsOf, isPort, shipBlocker, shipCount } from "./navy";
 import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentsOfRealm, startBuilding } from "./actions";
@@ -121,17 +122,26 @@ function enemiesOf(state: GameState, realm: number): Set<number> {
 }
 
 /** Minor polities: call up every levy when an enemy invades, chase it, stand down after. */
+/** v0.4: no army smaller than this takes the field on purpose. */
+const MIN_FIELD_ARMY = 120;
+/** Fighting power of an army: men weighted by quality (quality.ts), and morale. */
+function armyPower(state: GameState, a: Army): number {
+  return a.size * armyQuality(state, a) * (0.5 + a.morale * 0.5);
+}
+
 function minorDefend(state: GameState, realm: Realm): void {
   const enemies = enemiesOf(state, realm.id);
   const invader = state.armies.find((e) => enemies.has(e.owner) && e.state !== "routed" && state.countyOwner[e.county] === realm.id);
   const mine = armiesOf(state, realm.id);
-  if (invader && !mine.length && realm.capital >= 0) {
+  // v0.4: only take the field with a fighting chance; otherwise the levies stay behind the walls.
+  if (invader && !mine.length && realm.capital >= 0 && availableLevies(state, realm.id) >= Math.max(MIN_FIELD_ARMY, armyPower(state, invader) * 0.5)) {
     raiseArmy(state, realm.id, realm.capital, { levyShare: 1, regiments: [], commander: bestFreeCommander(state, realm.id), emergency: true });
     return;
   }
   for (const army of mine) {
     if (army.state !== "idle") continue;
-    if (invader) orderMove(state, army, invader.county);
+    if (invader && armyPower(state, army) >= armyPower(state, invader) * 0.7) orderMove(state, army, invader.county);
+    else if (invader) continue; // outmatched: hold where we are
     else if (!disbandArmy(state, army) && realm.capital >= 0) orderMove(state, army, realm.capital);
   }
 }
@@ -283,7 +293,7 @@ function commandArmies(state: GameState, realm: Realm): void {
     if (!free.length) break;
     free.sort((a, b) => countyDistance(state, a.county, threat.county) - countyDistance(state, b.county, threat.county));
     const army = free.shift()!;
-    if (army.size > threat.size * 0.6) orderMove(state, army, threat.county);
+    if (armyPower(state, army) > armyPower(state, threat) * 0.9) orderMove(state, army, threat.county);
   }
   const targets = warTargets(state, realm);
   for (const army of free) {
@@ -293,7 +303,12 @@ function commandArmies(state: GameState, realm: Realm): void {
         .map((t) => ({ c: t.county, d: countyDistance(state, army.county, t.county) * t.weight }))
         .sort((a, b) => a.d - b.d)
         .slice(0, 4);
-      for (const t of ranked) if (orderMove(state, army, t.c)) break;
+      for (const t of ranked) {
+        // v0.4: never walk into a stronger host; pick another target or wait.
+        const there = state.armies.filter((e) => enemies.has(e.owner) && e.county === t.c && e.state !== "routed").reduce((s, e) => s + armyPower(state, e), 0);
+        if (there > armyPower(state, army) * 0.8) continue;
+        if (orderMove(state, army, t.c)) break;
+      }
     } else if (state.countyOwner[army.county] !== realm.id && realm.capital >= 0) {
       orderMove(state, army, realm.capital);
     } else if (!enemies.size && !army.regiments.length && state.rng() < 0.15) {
@@ -312,7 +327,7 @@ function mobilise(state: GameState, realm: Realm): void {
   const commander = bestFreeCommander(state, realm.id);
   const enemies = enemiesOf(state, realm.id);
   const invader = state.armies.find((e) => enemies.has(e.owner) && e.state !== "routed" && state.countyOwner[e.county] === realm.id);
-  if (invader && count < maxArmies(realm) + 1 && levies + regiments.length * 100 > 150) {
+  if (invader && count < maxArmies(realm) + 1 && levies + regiments.length * 100 > Math.max(MIN_FIELD_ARMY * 1.5, armyPower(state, invader) * 0.5)) {
     const at = nearestCountyOf(state, realm.id, invader.county);
     raiseArmy(state, realm.id, at, { levyShare: EMERGENCY_LEVY_SHARE, regiments, commander, emergency: true });
     return;

@@ -235,6 +235,8 @@ export interface AdvantageFactor {
 
 /** A battle in one county between two realms (D-48..D-50). Side 0 attacked, side 1 defends. */
 export interface Battle {
+  /** v0.4: the phase in which the loser broke ("maneuver" = before the lines closed → wiped out). */
+  phaseBroken?: "maneuver" | "main";
   id: number;
   county: number;
   owners: [number, number];
@@ -303,6 +305,8 @@ export type Phase = "spawn" | "play" | "over";
 export interface GameState {
   seed: number;
   tick: number;
+  /** v0.4: hour of the day 0..23 (battles run hourly). Missing in old saves = 0. */
+  hour?: number;
   phase: Phase;
   world: World;
   geo: CountyMap;

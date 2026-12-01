@@ -5,7 +5,7 @@
 import "@fontsource/marcellus-sc/400.css";
 import { Application, Container, Sprite, Texture } from "pixi.js";
 import { createGame, spawnBlocker } from "./sim/game/createGame";
-import { applyCommands, step } from "./sim/game/step";
+import { applyCommands, stepHour } from "./sim/game/step";
 import { armiesOf, findPath, maxArmies } from "./sim/game/armies";
 import { canEnter } from "./sim/game/diplomacy";
 import { topLiege } from "./sim/game/territory";
@@ -13,6 +13,7 @@ import { DAYLIGHT_MAX_SPEED, SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
 import { Sunlight, darkness, moonlight } from "./render/sunlight";
 import { WeatherLayer } from "./render/weatherLayer";
 import { FleetLayer } from "./render/fleetLayer";
+import { BattleView } from "./render/battleView";
 import { boardBlocker, isPort } from "./sim/game/navy";
 import type { GameState, HoldingKind } from "./sim/game/types";
 import { HOLDING_MIN_SPACING, holdingBlocker } from "./sim/game/actions";
@@ -59,6 +60,7 @@ interface Session {
   sun: Sunlight;
   weather: WeatherLayer;
   fleets: FleetLayer;
+  battleView: BattleView;
 }
 
 async function bootstrap(): Promise<void> {
@@ -102,15 +104,16 @@ async function bootstrap(): Promise<void> {
     const sun = new Sunlight(w.width, w.height);
     const weather = new WeatherLayer(w, t);
     const fleets = new FleetLayer(state, t);
+    const battleView = new BattleView(state, (c) => armies.seatOf(c));
     const armies = new ArmyLayer(state);
     const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
-    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, armies.battles, markers.feedback);
+    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads, sun, weather, fleets };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads, sun, weather, fleets, battleView };
   }
 
   const randomSeed = () => Math.floor(Math.random() * 1e6);
@@ -614,13 +617,14 @@ async function bootstrap(): Promise<void> {
     const dt = Math.min(ticker.deltaMS, 250);
     camera.update(dt / 1000);
     if (state.commands.length) applyCommands(state);
-    acc += (dt / 1000) * SPEED_DAYS_PER_SECOND[speed]!;
-    let days = 0;
-    while (acc >= 1 && days++ < 8) {
+    // v0.4: the sim steps hour by hour (battles are fought in hours); `acc` counts game hours.
+    acc += (dt / 1000) * SPEED_DAYS_PER_SECOND[speed]! * 24;
+    let hours = 0;
+    while (acc >= 1 && hours++ < 8 * 24) {
       acc -= 1;
-      if (state.phase !== "over") step(state);
+      if (state.phase !== "over") stepHour(state);
     }
-    acc = Math.min(acc, 2);
+    acc = Math.min(acc, 48);
     if (pendingSelectRaise && state.commands.length === 0) {
       pendingSelectRaise = false;
       const mine = armiesOf(state, state.playerId);
@@ -628,7 +632,7 @@ async function bootstrap(): Promise<void> {
       if (newest) session.armies.selected = newest.id;
     }
     // v0.3: the clock runs minute by minute between daily steps; armies glide; the sun moves.
-    const dayFrac = state.phase === "play" ? acc % 1 : 0.5;
+    const dayFrac = state.phase === "play" ? ((state.hour ?? 0) + (acc % 1)) / 24 : 0.5;
     session.armies.dayFrac = state.phase === "play" ? dayFrac : 0;
     const daylight = speed === 0 ? lastLitSpeed <= DAYLIGHT_MAX_SPEED : speed <= DAYLIGHT_MAX_SPEED;
     if (speed > 0) lastLitSpeed = speed;
@@ -646,6 +650,7 @@ async function bootstrap(): Promise<void> {
     session.armies.update(camera.scale, dt / 1000);
     session.fleets.dayFrac = state.phase === "play" ? dayFrac : 0;
     session.fleets.update(camera.scale);
+    session.battleView.update(camera.scale, performance.now());
     if (overlay.update()) overlayTex.source.update();
     frame++;
     // Redraw zoom-dependent layers as soon as the zoom bucket changes.

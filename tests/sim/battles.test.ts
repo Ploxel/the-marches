@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { step } from "../../src/sim/game/step";
+import { step, stepHour } from "../../src/sim/game/step";
 import { assault, assaultBlocker, garrison, mergeArmies, raiseArmy, splitArmy, supplyLimit } from "../../src/sim/game/armies";
 import { advantageTotal } from "../../src/sim/game/battles";
 import { forceWar, started, nearestCountyOfKind } from "./helpers";
@@ -25,10 +25,11 @@ describe("phased battles", () => {
     const state = started(31, true);
     const { a, b } = twoArmies(state, 3000, 1200);
     const phases = new Set<string>();
-    for (let t = 0; t < 120; t++) {
-      step(state);
+    // v0.4: battles run hour by hour; watch them hour by hour.
+    for (let t = 0; t < 120 * 24; t++) {
+      stepHour(state);
       for (const bt of state.battles) phases.add(bt.phase);
-      if (!state.battles.length && t > 3) break;
+      if (!state.battles.length && t > 3 * 24) break;
     }
     expect([...phases]).toEqual(expect.arrayContaining(["maneuver", "main", "pursuit"]));
     expect(state.battles.length).toBe(0);

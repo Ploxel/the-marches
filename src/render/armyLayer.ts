@@ -7,6 +7,7 @@ import { dailyMarch, siegeProgress } from "../sim/game/armies";
 import { atSea, linkBetween } from "../sim/game/routes";
 import type { Army, GameState } from "../sim/game/types";
 import { formatCount } from "./labels";
+import { BATTLE_VIEW_FROM } from "./battleView";
 
 const INK = 0x1d150d;
 const PARCHMENT = 0xf3e9d2;
@@ -117,7 +118,10 @@ export class ArmyLayer {
   pickBattle(tileX: number, tileY: number, pxPerTile: number): number {
     for (const b of this.state.battles) {
       const s = this.seatOf(b.county);
-      if (Math.hypot(s.x - tileX, s.y - 36 / pxPerTile - tileY) < 22 / pxPerTile) return b.id;
+      const up = (pxPerTile >= BATTLE_VIEW_FROM ? 150 : 36) / pxPerTile;
+      if (Math.hypot(s.x - tileX, s.y - up - tileY) < 22 / pxPerTile) return b.id;
+      // Up close, clicking the formations opens the battle too.
+      if (pxPerTile >= BATTLE_VIEW_FROM && Math.abs(s.x - tileX) < 160 / pxPerTile && Math.abs(s.y - tileY) < 100 / pxPerTile) return b.id;
     }
     return 0;
   }
@@ -159,7 +163,8 @@ export class ArmyLayer {
       c.y += (p.y - c.y) * k;
       c.root.position.set(c.x, c.y);
       c.root.scale.set(inv);
-      c.root.visible = !army.fleet; // aboard a fleet: the fleet's token shows it (v0.4)
+      // Aboard a fleet the fleet's token shows it; in a battle seen up close, the formations do (v0.4).
+      c.root.visible = !army.fleet && !(army.battle && pxPerTile >= BATTLE_VIEW_FROM);
       c.root.alpha = army.state === "routed" ? 0.5 : 1;
       const text = formatCount(army.size);
       if (c.label.text !== text) c.label.text = text;
@@ -197,7 +202,7 @@ export class ArmyLayer {
     for (const b of this.state.battles) {
       const s = this.seatOf(b.county);
       const cx = s.x;
-      const cy = s.y - 36 * inv;
+      const cy = s.y - (pxPerTile >= BATTLE_VIEW_FROM ? 150 : 36) * inv; // above the formations up close
       let m0 = 0;
       let m1 = 0;
       for (const a of this.state.armies) {

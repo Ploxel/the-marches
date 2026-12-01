@@ -463,7 +463,7 @@ const PHASE_TEXT = { maneuver: "Manoeuvre", main: "Main battle", pursuit: "Pursu
 function renderBattle(state: GameState, id: number): string {
   const b = battleOf(state, id);
   if (!b) return header("Battle over", "The field is quiet.");
-  let html = header(`Battle of ${countyName(state, b.county)}`, `${PHASE_TEXT[b.phase]} · day ${b.days}`);
+  let html = header(`Battle of ${countyName(state, b.county)}`, `${PHASE_TEXT[b.phase]} · hour ${b.days}`);
   const totals: [number, number] = [advantageTotal(b.advantage[0]), advantageTotal(b.advantage[1])];
   for (const side of [0, 1] as const) {
     const realm = state.realms[b.owners[side]]!;

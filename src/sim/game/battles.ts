@@ -15,6 +15,7 @@ import type { AdvantageFactor, Army, Battle, GameState } from "./types";
 import { atSea } from "./routes";
 import { battleWeatherFactors } from "./climate";
 
+/** v0.4: battles run hour by hour — these are hours (manoeuvre, pursuit). */
 const MANEUVER_DAYS = 3;
 const PURSUIT_DAYS = 3;
 const MANEUVER_DAMAGE = 0.35;
@@ -28,6 +29,8 @@ const TERRAIN_DEFENCE: Record<number, [string, number]> = {
   [Terrain.Mountains]: ["Mountains", 8],
 };
 const RIVER_CROSSING = -4;
+/** A beaten side smaller than this share of the victors is wiped out, not routed. */
+const WIPE_RATIO = 0.15;
 
 function seatTerrain(state: GameState, county: number): number {
   return state.world.terrain[state.geo.counties[county]!.seat]!;
@@ -233,8 +236,23 @@ function pursuitPower(state: GameState, armies: Army[]): number {
   return p;
 }
 
+/** v0.4: a routed army caught by an enemy host is cut down while it flees. */
+function catchRouted(state: GameState): void {
+  for (const r of state.armies) {
+    if (r.state !== "routed" || r.size <= 0 || r.fleet) continue;
+    const hunter = state.armies.find((e) => e.owner !== r.owner && e.county === r.county && e.state !== "routed" && !e.battle && e.size >= r.size * 0.5 && atWar(state, e.owner, r.owner));
+    if (!hunter) continue;
+    const men = Math.round(r.size);
+    applyLosses(state, r, r.size);
+    if (r.owner === state.playerId || hunter.owner === state.playerId) {
+      state.events.push({ tick: state.tick, kind: r.owner === state.playerId ? "attacked" : "conquest", text: `${state.realms[r.owner]!.name}'s fleeing army (${men} men) is caught and cut down at ${countyName(state, r.county)}.`, realm: hunter.owner, about: [r.owner, hunter.owner] });
+    }
+  }
+}
+
 /** Join every hostile pair of armies sharing a county into battles. */
 function startBattles(state: GameState): void {
+  catchRouted(state);
   // Armies at sea can't be brought to battle (CK3: fights happen on land).
   const free = state.armies.filter((a) => !a.battle && a.state !== "routed" && a.size > 0 && !atSea(state, a) && !a.fleet);
   for (const a of free) {
@@ -283,11 +301,14 @@ function startBattles(state: GameState): void {
 function endBattle(state: GameState, b: Battle): void {
   const loserSide = b.loser === -1 ? null : b.loser;
   const notes: string[] = [];
+  // v0.4 stackwipe (CK3): broken before the main fight, or left a fraction of the victors — no one escapes.
+  const winnerMen = loserSide === null ? 0 : sideMen(sideArmies(state, b, (1 - loserSide) as 0 | 1));
+  const crushed = loserSide !== null && (b.phaseBroken === "maneuver" || sideMen(sideArmies(state, b, loserSide)) < winnerMen * WIPE_RATIO);
   for (const side of [0, 1] as const) {
     for (const a of sideArmies(state, b, side)) {
       a.battle = 0;
       if (loserSide === side) {
-        const destroyed = a.size < MIN_ARMY;
+        const destroyed = a.size < MIN_ARMY || crushed;
         const fate = commanderFate(state, a.commander, destroyed);
         if (fate) {
           a.commander = 0;
@@ -393,7 +414,13 @@ export function battlesTick(state: GameState): void {
     learn(f0);
     learn(f1);
 
-    if (b.phase === "maneuver" && b.phaseDay >= MANEUVER_DAYS) {
+    if (b.phase === "maneuver" && (sideMen(s0) < MIN_ARMY || sideMen(s1) < MIN_ARMY || sideMorale(s0) < ROUT_MORALE || sideMorale(s1) < ROUT_MORALE)) {
+      // Broken before the lines even closed: a rout that turns into a massacre.
+      b.loser = sideMorale(s0) < sideMorale(s1) ? 0 : 1;
+      b.phaseBroken = "maneuver";
+      b.phase = "pursuit";
+      b.phaseDay = 0;
+    } else if (b.phase === "maneuver" && b.phaseDay >= MANEUVER_DAYS) {
       b.phase = "main";
       b.phaseDay = 0;
     } else if (b.phase === "main") {
@@ -401,6 +428,7 @@ export function battlesTick(state: GameState): void {
       const broken1 = sideMen(s1) < MIN_ARMY || sideMorale(s1) < ROUT_MORALE;
       if (broken0 || broken1) {
         b.loser = broken0 && broken1 ? (sideMorale(s0) < sideMorale(s1) ? 0 : 1) : broken0 ? 0 : 1;
+        b.phaseBroken = "main";
         b.phase = "pursuit";
         b.phaseDay = 0;
       }

@@ -14,7 +14,7 @@ import { countiesOfRealm, countyDistance, sameRealm, vassalsOf } from "./territo
 import { LEVY_SHARE } from "./economy";
 import { UNITS } from "./units";
 import { atWar, canEnter, hostileHeld, setMarchHome } from "./diplomacy";
-import { battlesTick, setRouter } from "./battles";
+import { setRouter } from "./battles";
 import type { Army, County, GameState, Realm } from "./types";
 import { EMBARK_DAYS, SAIL_KM_PER_DAY, linkBetween, wadeFactor, type Link } from "./routes";
 import { ROAD_SPEED, roadLevel } from "./roads";
@@ -550,7 +550,7 @@ export function speedOf(state: GameState, army: Army): number {
 }
 
 export function armiesTick(state: GameState): void {
-  battlesTick(state);
+  // Battles are fought hour by hour (step.ts → battlesTick), not here.
 
   for (const army of state.armies) {
     if (army.size <= 0 || army.battle || army.fleet) continue; // aboard a fleet: carried by navy.ts

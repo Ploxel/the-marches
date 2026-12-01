@@ -1,6 +1,7 @@
 // One simulation tick = one day (D-36). Order: player commands → bots →
 // claims → armies → counties → military → characters → economy → win check.
 // Player input only ever reaches the state through state.commands.
+import { battlesTick } from "./battles";
 import { boardFleet, buildShip, carried, landArmy, moveFleet, navyTick } from "./navy";
 import { spawnPlayer } from "./createGame";
 import { botsTick } from "./bots";
@@ -176,9 +177,26 @@ export function applyCommands(state: GameState): void {
   for (const cmd of cmds) applyCommand(state, cmd);
 }
 
+/**
+ * v0.4: the simulation runs hour by hour. Battles are fought in hours (a field battle lasts a few hours to
+ * a day or two); everything else keeps its daily or weekly rhythm and runs when a new day begins.
+ * `step` advances a whole day (24 hours) — what tests and headless runs use; the game loop calls `stepHour`.
+ */
+export function stepHour(state: GameState): void {
+  applyCommands(state);
+  if (state.phase !== "play") return;
+  state.hour = ((state.hour ?? 0) + 1) % 24;
+  if (state.hour === 0) stepDay(state);
+  if (state.phase === "play") battlesTick(state);
+}
+
 export function step(state: GameState): void {
   applyCommands(state);
   if (state.phase !== "play") return;
+  for (let h = 0; h < 24 && state.phase === "play"; h++) stepHour(state);
+}
+
+function stepDay(state: GameState): void {
   state.tick++;
   botsTick(state);
   claimsTick(state, (realm, county) => {

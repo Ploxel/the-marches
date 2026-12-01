@@ -354,7 +354,7 @@ export function renderBattleReport(state: GameState): void {
     };
     card.innerHTML =
       `<div class="brTitle ${won ? "brWin" : "brLoss"}">${won ? "Victory" : "Defeat"} at ${countyName(state, latest.county)}</div>` +
-      `<div class="spSub">${latest.days} days of fighting</div>` + row(0) + row(1) +
+      `<div class="spSub">${latest.days} hours of fighting</div>` + row(0) + row(1) +
       latest.notes.map((n) => `<div class="spSub">${n}</div>`).join("") +
       `<button type="button" id="brClose">Close</button>`;
     card.classList.remove("hidden");
