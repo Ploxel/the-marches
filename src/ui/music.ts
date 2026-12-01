@@ -1,13 +1,13 @@
 // v0.5 music: playlists by mood — the menu theme, peace, war and defeat — with a slow
-// crossfade when the mood changes (the user's tracks, re-encoded to AAC in public/audio/).
+// crossfade when the mood changes (the user's tracks, re-encoded to AAC (audio-only .mp4) in public/audio/).
 type Mood = "menu" | "peace" | "war" | "defeat" | "silent";
 
 const BASE = `${import.meta.env.BASE_URL}audio/`;
 const PLAYLISTS: Record<Exclude<Mood, "silent">, string[]> = {
   menu: ["menu-theme.mp4"],
-  peace: ["peace-kingdom-at-rest.m4a", "peace-beyond-the-village.m4a", "peace-golden-fields.m4a", "peace-above-the-mountain.m4a"],
-  war: ["war-last-stance.m4a", "war-kings-levy.m4a", "war-last-march.m4a", "war-burning-chamber.m4a", "war-blackmoor.m4a"],
-  defeat: ["defeat-end-of-an-era.m4a"],
+  peace: ["peace-kingdom-at-rest.mp4", "peace-beyond-the-village.mp4", "peace-golden-fields.mp4", "peace-above-the-mountain.mp4"],
+  war: ["war-last-stance.mp4", "war-kings-levy.mp4", "war-last-march.mp4", "war-burning-chamber.mp4", "war-blackmoor.mp4"],
+  defeat: ["defeat-end-of-an-era.mp4"],
 };
 const VOLUME = 0.55;
 const FADE_MS = 2500;
