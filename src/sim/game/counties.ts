@@ -47,45 +47,78 @@ export function countyName(state: GameState, county: number): string {
 
 // ---------- population (v0.2: lives in each county) ----------
 
-// v0.5 casillas: one Azgaar cell each, so the land weighs more and development less than per old county.
-const POP_PER_FERTILITY = 120;
-const POP_PER_DEVELOPMENT = 6;
-const FARMS_POP = 1500;
+// v0.5 (user): people live in the settlements. A town feeds on the land around it, the casillas next to
+// a settlement are its fields (a few farmsteads), and the rest is near-empty wild land.
+const TOWN_BASE = 300;
+const TOWN_PER_FERTILITY = 110; // over the town's casilla and its neighbours
+const TOWN_PER_DEVELOPMENT = 12;
+const SITE_RIVER_POP = 250;
+const SITE_HARBOUR_POP = 250;
+const FIELDS_PER_FERTILITY = 90;
+const FIELDS_PER_DEVELOPMENT = 3;
+const WILD_PER_FERTILITY = 10;
+const FARMS_POP = 600;
 const CAPITAL_POP = 800;
 const CAPITAL_FACTOR = 1.5;
 /** Independent minor polities: tribal land nobody organises, so far fewer people. */
 const MINOR_LAND_FACTOR = 0.2;
 const GROWTH_PER_HEAD = 0.007; // per day, logistic toward the cap
-const GROWTH_SEED = 50; // a near-empty county still draws people
+/** People drawn to a near-empty place each day: a town draws settlers, fields a few, the wild none. */
+const GROWTH_SEED = { town: 50, fields: 8, wild: 0 } as const;
 const OVERCAP_DECLINE = 0.01; // share of the excess lost per day
 export const WAR_GROWTH_FACTOR = 0.7;
 const MINOR_GROWTH_FACTOR = 0.35;
 
-/** How strongly a county draws people: fertile, developed land and the capital. */
+export type LandUse = "town" | "fields" | "wild";
+const standing = (c: County) => c.holdings.some((h) => h.daysLeft <= 0);
+
+/** What a casilla is: a settlement, the fields of one next to it (same lord), or wild land. */
+export function landUse(state: GameState, county: County): LandUse {
+  if (standing(county)) return "town";
+  const owner = state.countyOwner[county.id];
+  for (const nb of state.geo.counties[county.id]!.neighbors) if (state.countyOwner[nb] === owner && standing(state.counties[nb]!)) return "fields";
+  return "wild";
+}
+
+export const LAND_USE_TEXT: Record<LandUse, string> = { town: "Settlement", fields: "Fields", wild: "Wild land" };
+
+/** How strongly a casilla draws people at setup: its room for them. */
 export function popWeight(state: GameState, county: County): number {
-  const realm = state.realms[state.countyOwner[county.id]!];
-  const capital = realm?.capital === county.id ? 1.8 : 1;
-  const built = builtHoldings(county).length;
-  const city = !built ? 0.7 : (county.kind === "city" ? 1.25 : 1) * (1 + 0.15 * (built - 1));
-  return state.geo.counties[county.id]!.fertility * (1 + county.development / 15) * capital * city;
+  return countyPopCap(state, county);
 }
 
 export function countyPopulation(_state: GameState, county: County): number {
   return county.population;
 }
 
-/** People the county can hold, as its parts (v0.3 tooltips): land, development, farms, then the capital and minor-realm factors. */
+/** People the casilla can hold, as its parts (v0.3 tooltips; v0.5 by land use). */
 export function countyPopCapParts(state: GameState, county: County): { label: string; value: number; mul?: boolean }[] {
   const realm = state.realms[state.countyOwner[county.id]!];
-  const fert = state.geo.counties[county.id]!.fertility;
-  const parts: { label: string; value: number; mul?: boolean }[] = [
-    { label: "Land", value: fert * POP_PER_FERTILITY },
-    { label: "Development", value: county.development * POP_PER_DEVELOPMENT },
-  ];
-  if (hasDistrict(county, "farms")) parts.push({ label: "Farmland", value: FARMS_POP * districtWeight(county, "farms") });
-  if (realm?.capital === county.id) {
-    const before = parts.reduce((s, p) => s + p.value, 0);
-    parts.push({ label: "Capital", value: before * (CAPITAL_FACTOR - 1) + CAPITAL_POP });
+  const geo = state.geo.counties[county.id]!;
+  const use = landUse(state, county);
+  const parts: { label: string; value: number; mul?: boolean }[] = [];
+  if (use === "town") {
+    let around = geo.fertility;
+    for (const nb of geo.neighbors) around += state.geo.counties[nb]!.fertility;
+    const f = state.sites?.[county.id] ?? 0;
+    parts.push({ label: "Town", value: TOWN_BASE });
+    parts.push({ label: "Land around it", value: around * TOWN_PER_FERTILITY });
+    parts.push({ label: "Development", value: county.development * TOWN_PER_DEVELOPMENT });
+    if (f & 2) parts.push({ label: "River", value: SITE_RIVER_POP });
+    if (f & 4) parts.push({ label: "Harbour", value: SITE_HARBOUR_POP });
+    if (hasDistrict(county, "farms")) parts.push({ label: "Farmland", value: FARMS_POP * districtWeight(county, "farms") });
+    const lvl = holdingLevelBonus(county);
+    if (lvl) parts.push({ label: "Settlement level", value: 1 + 0.15 * lvl, mul: true });
+    if (county.kind === "city") parts.push({ label: "City", value: 1.3, mul: true });
+    if (realm?.capital === county.id) {
+      const before = parts.reduce((s, p) => s + (p.mul ? 0 : p.value), 0);
+      parts.push({ label: "Capital", value: before * (CAPITAL_FACTOR - 1) + CAPITAL_POP });
+    }
+  } else if (use === "fields") {
+    parts.push({ label: "Fields", value: geo.fertility * FIELDS_PER_FERTILITY });
+    parts.push({ label: "Development", value: county.development * FIELDS_PER_DEVELOPMENT });
+  } else {
+    parts.push({ label: "Wild land", value: geo.fertility * WILD_PER_FERTILITY });
   }
   if (realm && realm.kind === "minor" && !realm.liege) parts.push({ label: "Independent minor", value: MINOR_LAND_FACTOR, mul: true });
   return parts;
@@ -138,7 +171,7 @@ export function countyPopGrowth(state: GameState, county: County, atWar: boolean
   if (!realm || county.occupier) return 0;
   const cap = countyPopCap(state, county);
   if (county.population > cap) return -(county.population - cap) * OVERCAP_DECLINE;
-  let rate = GROWTH_PER_HEAD * (county.population + GROWTH_SEED) * (1 - county.population / Math.max(1, cap));
+  let rate = GROWTH_PER_HEAD * (county.population + GROWTH_SEED[landUse(state, county)]) * (1 - county.population / Math.max(1, cap));
   if (atWar) rate *= WAR_GROWTH_FACTOR;
   rate *= growthWeather(state, county.id); // v0.3: cold winters slow growth
   return realm.kind === "minor" ? rate * MINOR_GROWTH_FACTOR : rate;

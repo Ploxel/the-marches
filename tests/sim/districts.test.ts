@@ -63,3 +63,39 @@ describe("settlements after CK3: holding levels and districts", () => {
     expect("buildings" in county).toBe(false);
   });
 });
+
+describe("v0.5 settlement sites and where people live", () => {
+  test("only a few casillas are sites, never side by side, and towns hold most of the people", async () => {
+    const { SITE } = await import("../../src/sim/game/sites");
+    const { landUse } = await import("../../src/sim/game/counties");
+    const state = started(5);
+    const sites = state.counties.filter((c) => state.sites[c.id]! & SITE).map((c) => c.id);
+    expect(sites.length).toBeGreaterThan(state.geo.count * 0.05);
+    expect(sites.length).toBeLessThan(state.geo.count * 0.2);
+    const set = new Set(sites);
+    for (const c of sites) for (const nb of state.geo.counties[c]!.neighbors) if (set.has(nb)) expect(state.counties[c]!.holdings.length + state.counties[nb]!.holdings.length).toBeGreaterThan(0); // only forced seats may touch
+    for (let d = 0; d < 360 * 2; d++) step(state);
+    let town = 0, rest = 0;
+    for (const c of state.counties) if (state.countyOwner[c.id]) (landUse(state, c) === "town" ? (town += c.population) : (rest += c.population));
+    expect(town).toBeGreaterThan(rest * 3);
+  });
+
+  test("people move to a new town along the land from a fuller connected one", async () => {
+    const { migrationTick } = await import("../../src/sim/game/migration");
+    const { setCountyOwner } = await import("../../src/sim/game/territory");
+    const state = started(5, true);
+    const p = state.realms[state.playerId]!;
+    // A new town two casillas from the capital.
+    const ring = new Set(state.geo.counties[p.capital]!.neighbors);
+    const b = [...ring].flatMap((c) => state.geo.counties[c]!.neighbors).find((c) => c !== p.capital && !ring.has(c) && state.links[c]!.some((l) => !l.sea && ring.has(l.to)))!;
+    setCountyOwner(state, b, p.id);
+    state.counties[b]!.holdings.push({ id: state.nextHoldingId++, cell: state.geo.counties[b]!.seat, kind: "city", name: "New Town", daysLeft: 0 });
+    state.counties[b]!.population = 0;
+    state.counties[p.capital]!.population = 5000;
+    while (state.tick % 7 !== 0) state.tick++;
+    const before = state.counties[p.capital]!.population;
+    migrationTick(state);
+    expect(state.counties[b]!.population).toBeGreaterThan(10);
+    expect(state.counties[p.capital]!.population).toBeLessThan(before);
+  });
+});

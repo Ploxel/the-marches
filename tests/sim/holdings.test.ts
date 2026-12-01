@@ -4,6 +4,7 @@ import { HOLDING_DAYS, bestHoldingCell, foundHolding, holdingBlocker } from "../
 import { countyTax } from "../../src/sim/game/economy";
 import { startClaim } from "../../src/sim/game/territory";
 import { started } from "./helpers";
+import { SITE, isSite } from "../../src/sim/game/sites";
 import { seedRealmPopulation } from "../../src/sim/game/counties";
 
 describe("settlements are founded, not spawned", () => {
@@ -15,7 +16,9 @@ describe("settlements are founded, not spawned", () => {
     // v0.5 casillas: settle a casilla next to our land but not next to the capital's castle.
     const owned = state.counties.filter((c) => state.countyOwner[c.id] === p.id).map((c) => c.id);
     const frontier = owned.flatMap((c) => state.geo.counties[c]!.neighbors).filter((c) => state.countyOwner[c] === 0);
-    const target = frontier.find((c) => !state.geo.counties[c]!.neighbors.includes(p.capital))!;
+    // A free site: towns are founded only where something draws people (v0.5).
+    const target = frontier.find((c) => !state.geo.counties[c]!.neighbors.includes(p.capital) && isSite(state, c) && !state.geo.counties[c]!.neighbors.some((nb) => state.counties[nb]!.holdings.length))
+      ?? (() => { const c = frontier.find((x) => !state.geo.counties[x]!.neighbors.includes(p.capital))!; state.sites[c]! |= SITE; return c; })();
     const near = frontier.find((c) => state.geo.counties[c]!.neighbors.includes(p.capital));
     startClaim(state, p, target);
     for (let t = 0; t < 60; t++) step(state);

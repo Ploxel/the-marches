@@ -14,6 +14,7 @@ import { blocArea, claimsTick, startClaim } from "./territory";
 import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./diplomacy";
 import { createTitle, duchiesTick } from "./duchies";
 import { countyTitlesTick, createCountyTitle } from "./titles";
+import { migrationTick } from "./migration";
 import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
 import { townsTick } from "./towns";
 import { buildRoad, roadsTick, ROAD_NAMES } from "./roads";
@@ -221,6 +222,7 @@ function stepDay(state: GameState): void {
   countyTitlesTick(state);
   countiesTick(state);
   townsTick(state);
+  migrationTick(state);
   roadsTick(state, (road) => {
     if (road.owner === state.playerId) {
       state.events.push({ tick: state.tick, kind: "info", text: `${ROAD_NAMES[road.level]} finished between ${countyName(state, road.a)} and ${countyName(state, road.b)}.`, realm: road.owner });

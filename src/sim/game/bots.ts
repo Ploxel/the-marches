@@ -11,6 +11,7 @@ import { countiesOf, levyCap } from "./counties";
 import { bestFreeCommander } from "./characters";
 import { blocOf, borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim, topLiege, vassalsOf } from "./territory";
 import { UNITS } from "./units";
+import { isSite } from "./sites";
 import { HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtsOf, levelOf } from "./districts";
 import { allies, casusBelli, cbGoal, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
 import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
@@ -46,7 +47,7 @@ function tryClaim(state: GameState, realm: Realm): boolean {
     for (const nb of state.geo.counties[own]!.neighbors) {
       if (claimBlocker(state, realm, nb)) continue;
       const g = state.geo.counties[nb]!;
-      const score = g.fertility + state.counties[nb]!.development * 2 + state.rng() * 5;
+      const score = g.fertility + state.counties[nb]!.development * 2 + (isSite(state, nb) ? 12 : 0) + state.rng() * 5;
       if (score > bestScore) {
         bestScore = score;
         best = nb;
@@ -59,9 +60,10 @@ function tryClaim(state: GameState, realm: Realm): boolean {
 /** Found a settlement in the most developed rural county, at its best spot. */
 function tryFoundHolding(state: GameState, realm: Realm, reserve: number): boolean {
   if (realm.gold < holdingCost(state, realm) + reserve) return false;
+  // v0.5: only sites can be settled; the richest first.
   const rural = countiesOf(state, realm.id)
-    .filter((c) => c.holdings.length === 0)
-    .sort((a, b) => b.development - a.development);
+    .filter((c) => c.holdings.length === 0 && isSite(state, c.id))
+    .sort((a, b) => state.geo.counties[b.id]!.fertility + b.development / 10 - (state.geo.counties[a.id]!.fertility + a.development / 10));
   for (const c of rural.slice(0, 30)) {
     const cell = bestHoldingCell(state, c.id);
     if (cell >= 0 && !holdingBlocker(state, realm, c.id, cell)) {

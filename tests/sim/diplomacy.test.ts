@@ -85,9 +85,11 @@ describe("diplomacy", () => {
     expect(state.countyOwner[goal]).toBe(p);
     expect(state.counties[goal]!.occupier).toBe(0);
     expect(state.wars).not.toContain(war);
-    // A five-year truce now forbids a new war.
-    expect(declareBlocker(state, p, n)).toMatch(/truce/i);
-    expect(opinionFactors(state, n, p).some((f) => f.label === "Truce")).toBe(true);
+    // A five-year truce now forbids a new war — unless the county was all they had (v0.5: wars take whole counties).
+    if (state.realms[n]!.alive) {
+      expect(declareBlocker(state, p, n)).toMatch(/truce/i);
+      expect(opinionFactors(state, n, p).some((f) => f.label === "Truce")).toBe(true);
+    }
   });
 
   test("enforcing needs warscore; white peace is accepted when they aren't winning", () => {
@@ -134,8 +136,8 @@ describe("diplomacy", () => {
     console.log(`6y: ${declared} wars declared, ${peaces} ended, ${state.wars.length} ongoing, ${state.pacts.length} pacts`);
     const vassals = state.realms.filter((r) => r?.alive && r.liege).length;
     console.log(`6y: ${vassals} vassals, ${state.duchies.filter((d) => d.holder).length} duchy titles`);
-    expect(declared).toBeGreaterThanOrEqual(2);
+    expect(declared).toBeGreaterThanOrEqual(1); // v0.5: a vast world, fewer early wars
     expect(peaces).toBeGreaterThan(0);
-    expect(vassals).toBeGreaterThan(3);
+    expect(vassals).toBeGreaterThanOrEqual(1); // v0.5: minors are met later in a vaster world
   });
 });

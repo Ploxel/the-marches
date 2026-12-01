@@ -3,6 +3,7 @@
 import { CONVERT_COST, UNITS } from "./units";
 import { HOLDING_UPGRADE, LEVEL_TIER, MAX_LEVEL, districtCost, districtSlots, districtsOf, hasDistrict, holdingTier, levelOf } from "./districts";
 import { tierName } from "./towns";
+import { isSite } from "./sites";
 import type { BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType } from "./types";
 import { titlesOf } from "./duchies";
 
@@ -207,6 +208,7 @@ export function holdingBlocker(state: GameState, realm: Realm, county: number, c
   if (state.geo.cellCounty[cell] !== county || state.world.water[cell]) return "Pick a spot on land inside this county.";
   if (state.counties[county]!.holdings.length >= MAX_HOLDINGS_PER_COUNTY) return "This casilla already has its settlement.";
   if (settlementNearby(state, county)) return "Too close to another settlement — leave a casilla between them.";
+  if (!isSite(state, county)) return "Nothing here draws settlers — found towns on a site (river, harbour, rich soil, high ground or ore).";
   if (realm.gold < holdingCost(state, realm)) return `Not enough gold — need ${holdingCost(state, realm)}.`;
   return null;
 }
@@ -247,7 +249,7 @@ export function bestHoldingCell(state: GameState, county: number): number {
   let bestScore = -Infinity;
   for (const cell of state.geo.counties[county]!.cells) {
     if (w.water[cell] || w.terrain[cell] === 7) continue;
-    if (settlementNearby(state, county)) continue;
+    if (settlementNearby(state, county) || !isSite(state, county)) continue;
     const score = w.fertility[cell]! * 3 + (w.river[cell] ? 4 : 0) + (w.coast[cell] ? 2.5 : 0) + w.pop[cell]! * 0.3;
     if (score > bestScore) {
       bestScore = score;

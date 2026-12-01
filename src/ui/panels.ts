@@ -5,9 +5,10 @@
 import { availableLevies, armiesOf, countyTerrain, fortLevel, garrison, maxArmies, siegeDaysNeeded, supplyLimit } from "../sim/game/armies";
 import { FUTURE_DISTRICTS, HOLDING_LEVEL_NAMES, HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtSlots, districtsOf, holdingTier, levelOf, levelWeight } from "../sim/game/districts";
 import { DISTRICT_ICON, EMPTY_ICON, KIND_ICON, LOCK_ICON, holdingScene } from "./holdingArt";
-import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
+import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, holdingBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
-import { countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, levyCap } from "../sim/game/counties";
+import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
+import { SITE_TAGS, isSite, siteTags } from "../sim/game/sites";
 import { PEOPLE_PER_HOUSEHOLD, TIER_POP, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
 import { MAX_ROAD, ROAD_NAMES, ROAD_SPEED, roadBetween, roadBlocker, roadCost } from "../sim/game/roads";
 
@@ -280,6 +281,7 @@ function renderCounty(state: GameState, id: number): string {
   if (!owner) {
     const claim = state.claims.find((c) => c.county === id);
     let html = header(geo.name, `Unclaimed casilla · ${terrain} · ${formatCount(km2)} km²`);
+    html += siteRow(state, id);
     html += duchySection(state, id);
     html += `<div class="spRow"><span>Development</span><b>${county.development.toFixed(1)}</b></div>`;
     html += `<div class="spRow"><span>Fertility</span><b>${geo.fertility.toFixed(1)}</b></div>`;
@@ -294,7 +296,8 @@ function renderCounty(state: GameState, id: number): string {
     return html;
   }
   const capital = owner.capital === id;
-  let html = header(geo.name, `${county.holdings.length ? holding.label : "Rural casilla"}${capital ? " · Capital" : ""} · ${owner.name} · ${terrain}`, owner.color);
+  let html = header(geo.name, `${county.holdings.length ? holding.label : LAND_USE_TEXT[landUse(state, county)]}${capital ? " · Capital" : ""} · ${owner.name} · ${terrain}`, owner.color);
+  html += siteRow(state, id);
   if (county.occupier) {
     const occ = state.realms[county.occupier]!;
     html += `<div class="spWarn" style="border-color:${hex(occ.color)}">Occupied by ${occ.name} — yields nothing to its owner until peace.</div>`;
@@ -407,6 +410,16 @@ const DISTRICT_EFFECT: Record<BuildingId, (w: number, level: number) => string> 
 
 const stat = (label: string, value: string, tip: string) => `<div class="hStat"${tipAttr(`<div class="tipTitle">${label}</div>${tip}`)}><span>${label}</span><b>${value}</b></div>`;
 
+/** v0.5: what draws (or doesn't draw) settlers to this casilla. */
+function siteRow(state: GameState, id: number): string {
+  const tags = siteTags(state, id);
+  if (!isSite(state, id)) {
+    return `<div class="spRow"${tipAttr(`<div class="tipTitle">No settlement site</div>Towns are founded only on sites: the best spot around with a river, a harbour, rich soil, high ground or ore. ${tags.length ? `This casilla has ${tags.join(", ").toLowerCase()}, but a better spot lies next to it.` : ""}`)}><span>Site</span><b class="spSub">none${tags.length ? ` · ${tags.join(" · ")}` : ""}</b></div>`;
+  }
+  const notes = SITE_TAGS.filter((t) => (state.sites[id]! & t.bit)).map((t) => `<b>${t.label}</b>: ${t.note}`).join("<br>");
+  return `<div class="spRow"${tipAttr(`<div class="tipTitle">Settlement site</div>${notes}`)}><span>Site</span><b style="color:var(--gold)">◈ ${tags.join(" · ")}</b></div>`;
+}
+
 /** CK3 holder strip: who holds the county and how it is doing. */
 function holderStrip(state: GameState, id: number): string {
   const county = state.counties[id]!;
@@ -442,9 +455,12 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
       const cost = holdingCost(state, player);
       html += `<div class="spGrid three">`;
       for (const k of ["city", "castle", "temple"] as HoldingKind[]) {
-        html += `<button class="spBtn" data-act="place" data-arg="${k}" ${player.gold < cost ? "disabled" : ""} title="Tax ×${HOLDINGS[k].tax} · Levies ×${HOLDINGS[k].levy} · Defence ×${HOLDINGS[k].defence}">${KIND_ICON[k]}${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
+        const why = holdingBlocker(state, player, id, state.geo.counties[id]!.seat);
+        html += `<button class="spBtn" data-act="place" data-arg="${k}" ${why ? "disabled" : ""} title="${why ?? `Tax ×${HOLDINGS[k].tax} · Levies ×${HOLDINGS[k].levy} · Defence ×${HOLDINGS[k].defence}`}">${KIND_ICON[k]}${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
       }
       html += `</div>`;
+      const why = holdingBlocker(state, player, id, state.geo.counties[id]!.seat);
+      if (why) html += `<div class="spSub" style="color:var(--red)">${why}</div>`;
     }
     return html;
   }

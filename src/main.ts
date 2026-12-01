@@ -27,6 +27,7 @@ import { Camera } from "./render/camera";
 import { ArmyLayer } from "./render/armyLayer";
 import { BorderLayer, extractEdges } from "./render/borders";
 import { TitleHighlight } from "./render/titleHighlight";
+import { SiteLayer } from "./render/siteLayer";
 import { MapDecor } from "./render/mapDecor";
 import { RiverLayer } from "./render/rivers";
 import { RoadLayer } from "./render/roads";
@@ -55,6 +56,7 @@ interface Session {
   armies: ArmyLayer;
   borders: BorderLayer;
   titleHighlight: TitleHighlight;
+  sites: SiteLayer;
   decor: MapDecor;
   territory: Sprite;
   rivers: RiverLayer;
@@ -111,13 +113,14 @@ async function bootstrap(): Promise<void> {
     const edges = extractEdges(overlay.tileCounty, w.width, w.height);
     const borders = new BorderLayer(state, edges);
     const titleHighlight = new TitleHighlight(state, edges);
-    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, titleHighlight.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
+    const sites = new SiteLayer(state);
+    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, titleHighlight.container, decor.over, sites.container, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, titleHighlight, decor, territory, rivers, roads, sun, weather, fleets, battleView };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, titleHighlight, sites, decor, territory, rivers, roads, sun, weather, fleets, battleView };
   }
 
   const randomSeed = () => Math.floor(Math.random() * 1e6);
@@ -662,6 +665,7 @@ async function bootstrap(): Promise<void> {
     const zoomed = zoomKey !== lastZoomKey;
     lastZoomKey = zoomKey;
     if (zoomed || frame % 5 === 0) session.borders.update(camera.scale);
+    session.sites.update(camera.scale, frame);
     session.titleHighlight.update(state.phase === "play" ? openCountyId() : -1, camera.scale);
     session.decor.update(camera.scale);
     // Realm colour steps back when zoomed in so the land and towns show (borders stay).

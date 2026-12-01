@@ -6,6 +6,9 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Changed
 
+- **Settlement sites**: towns are founded only on sites — the best spot around with a river, a harbour, rich soil, high ground or ore (3,876 in the world, about one casilla in nine, never side by side). The casilla window shows the site and its tags; zoomed in, the map marks free sites with a gold diamond. Starting seats are always sites.
+- **People live in settlements**: a town feeds on its casilla and the land around it (plus river, harbour, development, level, farmland); the casillas next to it are its fields (a few farmsteads); the rest is wild land with almost nobody (and only a sixth of the land tax). After 20 years ~85 % of the people live in towns.
+- **Migration along connections**: each week people move from fuller settlements to emptier ones within 4 casillas by land (a road step counts half), across borders with allies and neutrals, never between realms at war. A new town far from the others grows only from its own few settlers.
 - **Casillas**: the unit of land is now one Azgaar cell (~16 km, ~265 km², one biome) — 33,024 casillas instead of 1,777 counties. Ownership, settling, sieges, levies, taxes and armies all work per casilla; armies step casilla to casilla.
 - **County titles** group ~5 neighbouring casillas (6,355 of them, borders follow relief); **duchies** group ~6 county titles. A title is created by holding **most** of its casillas (60 gold, +5 % tax there); the casilla window shows a pip per casilla of the county and the map marks them — gold yours, red cross missing — with the county outlined.
 - **Wars take whole counties**: the border casus belli now claims every casilla of a county title the enemy holds, not one county. Open country (no settlement) is occupied in ~3 days; only settlements are besieged.

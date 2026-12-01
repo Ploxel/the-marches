@@ -12,6 +12,7 @@ import { setupCharacters } from "./characters";
 import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
 import type { GameState, HoldingKind, Realm, RealmKind } from "./types";
+import { SITE, generateSites } from "./sites";
 import { countyTitleOf, generateCountyTitles, generateDuchiesFromTitles, grantFullTitles } from "./titles";
 
 const START_POPULATION = 1500;
@@ -96,6 +97,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     counties: [],
     duchies: [],
     countyDuchy: new Int32Array(geo.count),
+    sites: new Uint8Array(geo.count),
     countyTitles: [],
     countyTitle: new Int32Array(geo.count),
     nextHoldingId: 1,
@@ -135,6 +137,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     state.counties.push(createCountyData(g.id, holdingFor(rng), dev));
   }
 
+  state.sites = generateSites(state);
   generateCountyTitles(state);
   generateDuchiesFromTitles(state);
 
@@ -149,7 +152,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     for (let attempt = 0; attempt < 3000; attempt++) {
       const c = Math.floor(rng() * geo.count);
       const relaxed = minDist * (1 - attempt / 3000);
-      if (state.countyOwner[c] !== 0 || world.terrain[geo.counties[c]!.seat] === Terrain.Mountains) continue;
+      if (state.countyOwner[c] !== 0 || world.terrain[geo.counties[c]!.seat] === Terrain.Mountains || !(state.sites[c]! & SITE)) continue;
       if (geo.counties[c]!.neighbors.length < 2) continue;
       if (farFrom(c, relaxed)) return c;
     }
@@ -196,7 +199,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
       const c = Math.floor(rng() * geo.count);
       const g = geo.counties[c]!;
       const d = Math.hypot(g.x - A.x, g.y - A.y);
-      if (d < 20 || d > 36 || state.countyOwner[c] !== 0 || world.terrain[g.seat] === Terrain.Mountains || g.neighbors.length < 2) continue;
+      if (d < 20 || d > 36 || state.countyOwner[c] !== 0 || world.terrain[g.seat] === Terrain.Mountains || g.neighbors.length < 2 || !(state.sites[c]! & SITE)) continue;
       if (farFrom(c, 14)) return c;
     }
     return -1;
@@ -232,6 +235,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
 /** A standing castle at a county's seat (starting capitals only — everything else is founded). */
 function seatHolding(state: GameState, county: number): void {
   const data = state.counties[county]!;
+  state.sites[county]! |= SITE; // a seat is always a site
   if (data.holdings.length) return;
   data.holdings.push({ id: state.nextHoldingId++, cell: state.geo.counties[county]!.seat, kind: "castle", name: state.geo.counties[county]!.name, daysLeft: 0 });
   data.kind = "castle";

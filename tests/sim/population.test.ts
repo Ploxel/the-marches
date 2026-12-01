@@ -82,7 +82,7 @@ describe("population per county", () => {
     const state = started(3, true);
     const p = state.realms[state.playerId]!;
     seedRealmPopulation(state, p.id, 6000);
-    for (const c of ownCounties(state, p.id)) state.counties[c]!.levies = 500;
+    for (const c of ownCounties(state, p.id)) state.counties[c]!.levies = Math.min(500, state.counties[c]!.population * 0.3);
     const total = p.population;
     const army = raiseArmy(state, p.id, p.capital, { levyShare: 1, regiments: [], commander: 0 })!;
     expect(army).toBeTruthy();

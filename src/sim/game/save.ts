@@ -84,6 +84,7 @@ export function loadGame(file: SaveFile, world: World, tiles?: WorldTiles): Game
     const v = decode(structuredClone(raw));
     const cur = (state as unknown as Record<string, unknown>)[k];
     if (cur instanceof Uint16Array) (state as unknown as Record<string, unknown>)[k] = Uint16Array.from(v as number[]);
+    else if (cur instanceof Uint8Array) (state as unknown as Record<string, unknown>)[k] = Uint8Array.from(v as number[]);
     else if (cur instanceof Int32Array) (state as unknown as Record<string, unknown>)[k] = Int32Array.from(v as number[]);
     else (state as unknown as Record<string, unknown>)[k] = v;
   }

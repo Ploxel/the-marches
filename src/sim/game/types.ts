@@ -335,6 +335,8 @@ export interface GameState {
   /** D-63: duchies and the duchy of each casilla. */
   duchies: Duchy[];
   countyDuchy: Int32Array;
+  /** v0.5: settlement sites and their tags per casilla (sites.ts; rebuilt from the world, capitals forced). */
+  sites: Uint8Array;
   /** v0.5: county titles (~5 casillas each) and the county title of each casilla. */
   countyTitles: Duchy[];
   countyTitle: Int32Array;
