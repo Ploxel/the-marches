@@ -80,8 +80,13 @@ export function migrationTick(state: GameState): void {
       if (n >= 0.5) moves.push([a, to, n]);
     }
   }
+  for (const c of state.counties) if (c.moved) c.moved = 0;
   for (const [a, b, n] of moves) {
     const moved = -addCountyPop(state, a, -n);
     addCountyPop(state, b, moved);
+    const A = state.counties[a]!;
+    const B = state.counties[b]!;
+    A.moved = (A.moved ?? 0) - moved;
+    B.moved = (B.moved ?? 0) + moved;
   }
 }

@@ -2,6 +2,19 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
+## [Unreleased] — v0.5 food, population and war damage (branch `ccr-f3e2828c-qrt4h4`)
+
+### Changed
+
+- **Population grows slowly**: births over deaths give at most ~10 % a year on empty land (a frontier boom, compressed for play), slowing to nothing as the land fills — no more towns filling in months. A new town arrives with 150 settlers from the realm's other towns; the rest come by migration. After 20 years AI realms hold 1.5–2.5× their starting people.
+- **War leaves scars**: occupied land is plundered — burned fields (80 % war damage on worked land, 50 % on a town, 30 % on wild land) feed far fewer people and pay less, healing over about a year of peace. Of the people lost, half die and half flee to the nearest free town of their lord. A besieged town loses 1 % of its people a week to hunger.
+- **Why your population changes**: the population tooltip now splits births over deaths, migration and refugees (last week) and war damage, under "People the land feeds".
+- **Land use map mode** (Land): towns, castles, worked fields, fields being cleared, unworked land, unclaimed.
+
+### Known
+
+- The economy is now much smaller than in v0.4.0 (AI income ~100–300 gold/month after 20 years instead of ~3,000): it needs playing to tune.
+
 ## [0.4.0] — 2026-12-01 — casillas, settlements and the army rework
 
 ### Territory (casillas)

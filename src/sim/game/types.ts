@@ -97,6 +97,10 @@ export interface County {
   occupier: number;
   development: number; // 0..100
   control: number; // 0..100
+  /** v0.5: war damage 0..1 — burned fields and plundered stores; heals slowly in peace. */
+  devastation?: number;
+  /** v0.5: people moved in (+) or out (−) by migration and flight last week (for the breakdown). */
+  moved?: number;
   /** v0.5: land cleared and worked by hand (fields of a nearby town). */
   worked?: boolean;
   fieldWorks?: { daysLeft: number } | null;

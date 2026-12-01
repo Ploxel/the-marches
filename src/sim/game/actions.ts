@@ -6,6 +6,7 @@ import { tierName } from "./towns";
 import { CASTLE_COST, isTownHolding } from "./castles";
 import { casillasOf } from "./ownership";
 import { foundCounty } from "./titles";
+import { addCountyPop } from "./counties";
 import type { BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType } from "./types";
 import { titlesOf } from "./duchies";
 
@@ -264,13 +265,26 @@ export function holdingsTick(state: GameState, besieged: Set<number>): void {
       if (h.daysLeft <= 0) continue;
       if (--h.daysLeft === 0) {
         if (data.holdings.filter((x) => x.daysLeft <= 0).length === 1) data.kind = h.kind;
-        if (h.kind !== "castle") foundCounty(state, c); // v0.5: a town founds its county
+        if (h.kind !== "castle") {
+          foundCounty(state, c); // v0.5: a town founds its county
+          settleTown(state, c, owner); // and its first settlers come from the realm's other towns
+        }
         if (owner === state.playerId) {
           state.events.push({ tick: state.tick, kind: "settled", text: `${h.name} is founded.`, realm: owner });
         }
       }
     }
   }
+}
+
+/** v0.5: a new town's first families: up to 150 people from the realm's other towns, by size. */
+const TOWN_SETTLERS = 150;
+function settleTown(state: GameState, casilla: number, owner: number): void {
+  const others = casillasOf(state, owner).filter((c) => c !== casilla && state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle") && !state.counties[c]!.occupier);
+  const pool = others.reduce((s, c) => s + state.counties[c]!.population, 0);
+  if (pool <= TOWN_SETTLERS * 4) return;
+  for (const c of others) addCountyPop(state, c, (-TOWN_SETTLERS * state.counties[c]!.population) / pool);
+  addCountyPop(state, casilla, TOWN_SETTLERS);
 }
 
 /** Best spot for a new settlement in a county (AI): fertile, by a river or the coast, well spaced. */

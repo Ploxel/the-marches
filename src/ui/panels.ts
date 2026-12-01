@@ -327,9 +327,18 @@ function renderCounty(state: GameState, id: number): string {
   if (ownerId) {
     const cap = countyPopCap(state, county);
     const growth = countyPopGrowth(state, county, owner.kind !== "minor" && realmAtWar(state, owner)) * DAYS_PER_MONTH;
-    const tip = partsTip("Room for people", countyPopCapParts(state, county), cap, "people",
-      `Now ${formatCount(county.population)}, ${growth >= 0 ? "+" : ""}${formatCount(growth)}/month. People move with the county when it changes hands.`, 0);
-    html += `<div class="spRow"${tipAttr(tip)}><span>Population <span class="rate">${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
+    const moved = (county.moved ?? 0) * (DAYS_PER_MONTH / 7);
+    const total = growth + moved;
+    const sign = (x: number) => `${x >= 0 ? "+" : ""}${formatCount(x)}`;
+    const why = [
+      `<b>Births over deaths</b> ${sign(growth)}/month${county.population > cap ? " (hunger: more people than the land feeds)" : ""}`,
+      `<b>Migration and refugees</b> ${sign(moved)}/month (last week)`,
+      county.devastation ? `<b>War damage</b> ${Math.round((county.devastation ?? 0) * 100)} % — burned fields and stores; heals in about a year of peace` : "",
+    ].filter(Boolean).join("<br>");
+    const tip = partsTip("People the land feeds", countyPopCapParts(state, county), cap, "people",
+      `Now ${formatCount(county.population)}.<br>${why}<br>Growth is slow (a few % a year at most); new towns fill mostly by migration from towns connected to them.`, 0);
+    html += `<div class="spRow"${tipAttr(tip)}><span>Population <span class="rate">${sign(total)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
+    if (county.devastation && county.devastation > 0.02) html += `<div class="spRow"><span>War damage</span>${bar(county.devastation * 100, "#d0573f")}<b>${Math.round(county.devastation * 100)}%</b></div>`;
   } else if (county.population > 0) html += `<div class="spRow"><span>Population</span><b>${formatCount(county.population)}</b></div>`;
   html += `<div class="spRow"><span>Area</span><b>${formatCount(km2)} km²</b></div>`;
   html += holdingView(state, id, mine || owner.kind !== "minor");

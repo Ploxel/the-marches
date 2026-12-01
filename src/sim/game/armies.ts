@@ -516,6 +516,30 @@ function resetSiege(army: Army): void {
   army.siegeNext = 0;
 }
 
+/** Half of `lost` people die, the rest reach the nearest unoccupied town of the same lord within 6 steps (or are lost too). */
+function flee(state: GameState, from: number, lost: number): void {
+  if (lost <= 0) return;
+  addCountyPop(state, from, -lost);
+  const owner = state.countyOwner[from]!;
+  let frontier = [from];
+  const seen = new Set(frontier);
+  for (let d = 0; d < 6; d++) {
+    const next: number[] = [];
+    for (const c of frontier) for (const l of state.links[c]!) {
+      if (l.sea || seen.has(l.to)) continue;
+      seen.add(l.to);
+      next.push(l.to);
+      const k = state.counties[l.to]!;
+      if (state.countyOwner[l.to] === owner && !k.occupier && k.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle")) {
+        addCountyPop(state, l.to, lost / 2);
+        k.moved = (k.moved ?? 0) + lost / 2;
+        return;
+      }
+    }
+    frontier = next;
+  }
+}
+
 /** D-57: a finished siege occupies the county (or liberates our own); land changes hands only at peace. */
 function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   const county = army.county;
@@ -538,7 +562,9 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   const defender = state.realms[defenderId]!;
   data.occupier = army.owner;
   data.levies = 0;
-  addCountyPop(state, county, -data.population * OCCUPATION_LOSS); // flight and plunder (v0.2)
+  // v0.5: plunder burns the stores (devastation); of the people lost, half die and half flee to a free town of theirs.
+  flee(state, county, data.population * OCCUPATION_LOSS);
+  data.devastation = Math.max(data.devastation ?? 0, data.worked ? 0.8 : 0.5);
   // v0.5 (user): the land a town or castle holds falls with it — unless another castle still shields it.
   let around = 0;
   for (const c of holdingZone(state, county)) {
@@ -546,7 +572,8 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
     if (z.occupier || castleCover(state, c) >= 0) continue;
     z.occupier = army.owner;
     z.levies = 0;
-    addCountyPop(state, c, -z.population * OCCUPATION_LOSS);
+    flee(state, c, z.population * OCCUPATION_LOSS);
+    z.devastation = Math.max(z.devastation ?? 0, z.worked ? 0.8 : 0.3); // burned fields
     around++;
   }
   defender.grudges[army.owner] = (defender.grudges[army.owner] ?? 0) + 80;

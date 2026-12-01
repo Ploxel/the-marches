@@ -64,14 +64,20 @@ const CAPITAL_POP = 800;
 const CAPITAL_FACTOR = 1.5;
 /** Independent minor polities: tribal land nobody organises, so far fewer people. */
 const MINOR_LAND_FACTOR = 0.2;
-const GROWTH_PER_HEAD = 0.007; // per day, logistic toward the cap
+// v0.5 (user: realism): natural growth of up to ~10 % a year on empty land (a frontier boom, compressed for
+// play: a game year passes in seconds), slowing to nothing as the land fills; new towns fill mostly by migration.
+const GROWTH_PER_HEAD = 0.1 / 365; // per day, logistic toward the cap
 /** People drawn to a near-empty place each day: a town draws settlers, fields a few, the wild none. */
-const GROWTH_SEED = { town: 50, fields: 8, wild: 0 } as const;
+const GROWTH_SEED = { town: 20, fields: 2, wild: 0 } as const;
+/** Devastation heals by this much a week in peace (a burned harvest takes about a year to come back). */
+const DEVASTATION_HEAL = 1 / 52;
 const OVERCAP_DECLINE = 0.01; // share of the excess lost per day
 export const WAR_GROWTH_FACTOR = 0.7;
 const MINOR_GROWTH_FACTOR = 0.35;
 
 export type LandUse = "town" | "fields" | "wild";
+/** Share of the land's yield left after war damage. */
+export const unspoiled = (c: County) => 1 - (c.devastation ?? 0) * 0.8;
 const standing = (c: County) => c.holdings.some((h) => h.daysLeft <= 0);
 
 /** What a casilla is: a settlement, the fields of one next to it (same lord), or wild land. */
@@ -103,8 +109,12 @@ export function countyPopCapParts(state: GameState, county: County): { label: st
     const worked = fields.reduce((s, c) => s + state.geo.counties[c]!.fertility, 0);
     const f = state.sites?.[county.id] ?? 0;
     parts.push({ label: "Town", value: TOWN_BASE });
-    parts.push({ label: "Its own land", value: geo.fertility * TOWN_PER_FERTILITY });
-    if (fields.length) parts.push({ label: `Worked fields (${fields.length})`, value: worked * TOWN_PER_FIELD });
+    parts.push({ label: "Its own land", value: geo.fertility * TOWN_PER_FERTILITY * unspoiled(county) });
+    if (fields.length) {
+      const yieldOf = fields.reduce((s, c) => s + state.geo.counties[c]!.fertility * unspoiled(state.counties[c]!), 0);
+      parts.push({ label: `Worked fields (${fields.length})`, value: yieldOf * TOWN_PER_FIELD });
+      void worked;
+    }
     parts.push({ label: "Development", value: county.development * TOWN_PER_DEVELOPMENT });
     if (f & 2) parts.push({ label: "River", value: SITE_RIVER_POP });
     if (f & 4) parts.push({ label: "Harbour", value: SITE_HARBOUR_POP });
@@ -120,7 +130,7 @@ export function countyPopCapParts(state: GameState, county: County): { label: st
       parts.push({ label: "Capital", value: before * (CAPITAL_FACTOR - 1) + CAPITAL_POP });
     }
   } else if (use === "fields") {
-    parts.push({ label: "Fields", value: geo.fertility * FIELDS_PER_FERTILITY });
+    parts.push({ label: "Fields", value: geo.fertility * FIELDS_PER_FERTILITY * unspoiled(county) });
     parts.push({ label: "Development", value: county.development * FIELDS_PER_DEVELOPMENT });
   } else {
     parts.push({ label: "Wild land", value: geo.fertility * WILD_PER_FERTILITY });
@@ -223,6 +233,9 @@ export function countiesTick(state: GameState): void {
     const county = state.counties[i]!;
     const holding = holdingStats(county);
     const besieged = enemyIn.has(i);
+    // v0.5: war damage heals in peace; a besieged town goes hungry (1 % of its people a week).
+    if (county.devastation && !county.occupier) county.devastation = Math.max(0, county.devastation - DEVASTATION_HEAL);
+    if (besieged && standing(county)) addCountyPop(state, i, -county.population * 0.01);
     if (!besieged) county.control = Math.min(100, county.control + W * CONTROL_PER_DAY * holding.control * (ownIn.has(i) ? 2 : 1));
     if (!besieged && county.control > 50) {
       const farms = 1 + 0.3 * districtWeight(county, "farms");

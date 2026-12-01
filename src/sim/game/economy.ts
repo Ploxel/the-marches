@@ -11,7 +11,7 @@ import { districtWeight, hasDistrict } from "./districts";
 import type { Army, County, GameState, Realm, Regiment } from "./types";
 import { atSea } from "./routes";
 import { roadTrade, roadUpkeep } from "./roads";
-import { addCountyPop, countiesOf, countyPopCap, countyPopGrowth, holdingStats, landUse, realmPopCap } from "./counties";
+import { addCountyPop, countiesOf, countyPopCap, countyPopGrowth, holdingStats, landUse, realmPopCap, unspoiled } from "./counties";
 import { countyDistance, vassalsOf } from "./territory";
 import { TITLE_TAX, duchyOf, titlesOf } from "./duchies";
 import { atWar as atWarWith } from "./diplomacy";
@@ -77,7 +77,7 @@ export function countyTaxParts(state: GameState, county: County): Part[] | null 
   // v0.3: the land's yield follows the farming year and the day's weather (climate.ts).
   // v0.5: only worked land pays — a town and its fields; wild land yields a little game and timber.
   const worked = landUse(state, county) === "wild" ? WILD_YIELD : 1;
-  const land = state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill) * worked;
+  const land = state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill) * worked * unspoiled(county);
   const h = harvestFactors(state, county.id);
   return [
     { label: "People", value: pop * TAX_PER_PERSON },
