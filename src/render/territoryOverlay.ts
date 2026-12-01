@@ -16,11 +16,12 @@ const BAND_ALPHA = 90;
 const HOVER_BOOST = 45;
 
 /** Map modes (v0.3): what the overlay colours counties by. */
-export const MAP_MODES = ["political", "terrain", "population", "wealth", "development", "control"] as const;
+export const MAP_MODES = ["political", "terrain", "land", "population", "wealth", "development", "control"] as const;
 export type MapMode = (typeof MAP_MODES)[number];
 export const MAP_MODE_LABEL: Record<MapMode, string> = {
   political: "Political",
   terrain: "Terrain",
+  land: "Land use",
   population: "Population",
   wealth: "Wealth",
   development: "Development",
@@ -171,7 +172,7 @@ export class TerritoryOverlay {
     }
     if (this.mode !== "political") {
       // Data modes: repaint everything once a week of game time (cheap, ~1 pass over the tiles).
-      if (this.state.tick - this.paintedTick >= REPAINT_DAYS || (changed.length && this.mode === "terrain")) this.repaintAll();
+      if (this.state.tick - this.paintedTick >= REPAINT_DAYS || (changed.length && (this.mode === "terrain" || this.mode === "land"))) this.repaintAll();
     } else if (changed.length) {
       const todo = new Set<number>();
       for (const c of changed) {
@@ -272,7 +273,17 @@ export class TerritoryOverlay {
   private paintData(county: number): void {
     const data = this.img.data;
     let r = 0, g = 0, b = 0, a = 0;
-    if (this.mode !== "terrain") {
+    if (this.mode === "land") {
+      // v0.5 land use: towns, castles, worked fields, fields being cleared, unworked land (owned), unclaimed.
+      const c = this.state.counties[county]!;
+      const standing = c.holdings.filter((h) => h.daysLeft <= 0);
+      if (standing.some((h) => h.kind !== "castle")) [r, g, b, a] = [176, 52, 40, 220];
+      else if (standing.length) [r, g, b, a] = [90, 90, 110, 220];
+      else if (c.worked) [r, g, b, a] = [214, 178, 60, 200];
+      else if (c.fieldWorks || c.holdings.length) [r, g, b, a] = [150, 190, 120, 180];
+      else if (this.state.countyOwner[county]) [r, g, b, a] = [92, 110, 70, 120];
+      else [r, g, b, a] = [40, 34, 28, 90];
+    } else if (this.mode !== "terrain") {
       const v = this.values[county] ?? 0;
       if (v > 0) {
         [r, g, b] = rampColor(v / this.scaleMax);

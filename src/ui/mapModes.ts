@@ -3,7 +3,7 @@
 // Hotkey M cycles forward, Shift+M back.
 import { MAP_MODES, MAP_MODE_LABEL, type MapMode } from "../render/territoryOverlay";
 
-const KEYS: Record<MapMode, string> = { political: "P", terrain: "T", population: "Pop", wealth: "$", development: "Dev", control: "Ctl" };
+const KEYS: Record<MapMode, string> = { political: "P", terrain: "T", land: "Land", population: "Pop", wealth: "$", development: "Dev", control: "Ctl" };
 
 export function initMapModes(onMode: (m: MapMode) => void): { set(m: MapMode): void; cycle(dir: number): void; current(): MapMode; legend(l: { unit: string; max: number } | null): void } {
   const bar = document.getElementById("modeBtns")!;
@@ -13,7 +13,9 @@ export function initMapModes(onMode: (m: MapMode) => void): { set(m: MapMode): v
     b.type = "button";
     b.className = "modeBtn";
     b.textContent = KEYS[m];
-    b.title = `${MAP_MODE_LABEL[m]} map (M to cycle)`;
+    b.title = m === "land"
+      ? "Land use map (M to cycle): red towns and temples, grey castles, gold worked fields, pale green fields being cleared, dull green unworked land of a realm, dark unclaimed"
+      : `${MAP_MODE_LABEL[m]} map (M to cycle)`;
     b.addEventListener("click", () => set(m));
     bar.appendChild(b);
     return b;

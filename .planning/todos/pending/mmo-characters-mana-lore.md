@@ -24,3 +24,14 @@ suggested_phase: later (multiplayer / races)
 - **The world must feel huge; expansion very slow even late game.** Map today: 7,600 × 4,250 km
   (4 km per tile); foot armies cross it east to west in about a year. If the world is to be a whole
   planet, the scale (km per tile) is an open decision for the user.
+
+## Direction: a planet of fixed kingdoms, roleplay over .io expansion (user, 2026-12-01)
+- **More maps / a bigger one**: this continent is one part of the whole planet; the world will be expandable
+  (more continents, or the current one at a larger scale).
+- **Many more kingdoms fixed in advance** (hand-placed, with their own lore), instead of a few crowns racing to
+  fill empty land. The focus moves from .io-style expansion to **roleplay between kingdoms** (diplomacy,
+  dynasties, intrigue, trade, wars with weight).
+- **Each race plays differently**, and that carries into multiplayer (race-specific mechanics, not only units).
+- Consequences for design: settling empty land stays slow and secondary; the sim should reward running a realm
+  well (towns, worked land, food, trade) and dealing with neighbours. Map tooling must support importing more
+  Azgaar maps (or tiles of one planet) and placing realms by hand.
