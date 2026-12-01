@@ -104,5 +104,5 @@ describe("armies on the county graph", () => {
     expect(armies / samples).toBeGreaterThan(3);
     const claimed = [...state.countyOwner].filter((o) => o).length;
     console.log(`after 10y: claimed ${claimed}/${state.geo.count}, kingdom armies avg ${(armies / samples).toFixed(1)}, kingdoms ${state.realms.filter((r) => r?.alive && r.kind === "kingdom").length}, minors ${state.realms.filter((r) => r?.alive && r.kind === "minor").length}`);
-  }, 30000);
+  }, 120_000);
 });

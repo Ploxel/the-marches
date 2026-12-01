@@ -5,10 +5,11 @@
 import { availableLevies, armiesOf, countyTerrain, fortLevel, garrison, maxArmies, siegeDaysNeeded, supplyLimit } from "../sim/game/armies";
 import { FUTURE_DISTRICTS, HOLDING_LEVEL_NAMES, HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtSlots, districtsOf, holdingTier, levelOf, levelWeight } from "../sim/game/districts";
 import { DISTRICT_ICON, EMPTY_ICON, KIND_ICON, LOCK_ICON, holdingScene } from "./holdingArt";
-import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, buildBlocker, holdingBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
+import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, TOWN_SPACING, buildBlocker, holdingBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
 import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
 import { SITE_TAGS, isSite, siteTags } from "../sim/game/sites";
+import { CASTLE_COST, CASTLE_RANGE, CASTLE_UPKEEP, castleCover } from "../sim/game/castles";
 import { PEOPLE_PER_HOUSEHOLD, TIER_POP, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
 import { MAX_ROAD, ROAD_NAMES, ROAD_SPEED, roadBetween, roadBlocker, roadCost } from "../sim/game/roads";
 
@@ -414,10 +415,10 @@ const stat = (label: string, value: string, tip: string) => `<div class="hStat"$
 function siteRow(state: GameState, id: number): string {
   const tags = siteTags(state, id);
   if (!isSite(state, id)) {
-    return `<div class="spRow"${tipAttr(`<div class="tipTitle">No settlement site</div>Towns are founded only on sites: the best spot around with a river, a harbour, rich soil, high ground or ore. ${tags.length ? `This casilla has ${tags.join(", ").toLowerCase()}, but a better spot lies next to it.` : ""}`)}><span>Site</span><b class="spSub">none${tags.length ? ` · ${tags.join(" · ")}` : ""}</b></div>`;
+    return `<div class="spRow"${tipAttr(`<div class="tipTitle">Ordinary land</div>A town can still be founded here, but towns on a site (the best spot around with a river, a harbour, rich soil or ore) grow bigger.`)}><span>Site</span><b class="spSub">ordinary${tags.length ? ` · ${tags.join(" · ")}` : ""}</b></div>`;
   }
   const notes = SITE_TAGS.filter((t) => (state.sites[id]! & t.bit)).map((t) => `<b>${t.label}</b>: ${t.note}`).join("<br>");
-  return `<div class="spRow"${tipAttr(`<div class="tipTitle">Settlement site</div>${notes}`)}><span>Site</span><b style="color:var(--gold)">◈ ${tags.join(" · ")}</b></div>`;
+  return `<div class="spRow"${tipAttr(`<div class="tipTitle">Good site</div>A town here grows bigger.<br>${notes}`)}><span>Site</span><b style="color:var(--gold)">◈ ${tags.join(" · ")}</b></div>`;
 }
 
 /** CK3 holder strip: who holds the county and how it is doing. */
@@ -450,17 +451,25 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
   for (let k = list.length + (canFound ? 1 : 0); k < MAX_HOLDINGS_PER_COUNTY; k++) html += `<span class="hTab empty">${EMPTY_ICON}</span>`;
   html += `</div>`;
   if (!sel) {
-    html += `<div class="spSub">${list.length ? "" : "Rural land — no town, castle or temple yet. It yields little until you found one. "}One settlement per casilla, never next to another.</div>`;
+    html += `<div class="spSub">${list.length ? "" : "Rural land — no town, castle or temple yet. It yields little until you found one. "}Towns and temples keep two casillas apart; a castle can stand anywhere but next to another castle.</div>`;
     if (canFound) {
-      const cost = holdingCost(state, player);
       html += `<div class="spGrid three">`;
-      for (const k of ["city", "castle", "temple"] as HoldingKind[]) {
-        const why = holdingBlocker(state, player, id, state.geo.counties[id]!.seat);
-        html += `<button class="spBtn" data-act="place" data-arg="${k}" ${why ? "disabled" : ""} title="${why ?? `Tax ×${HOLDINGS[k].tax} · Levies ×${HOLDINGS[k].levy} · Defence ×${HOLDINGS[k].defence}`}">${KIND_ICON[k]}${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
+      const seat = state.geo.counties[id]!.seat;
+      for (const k of ["city", "temple", "castle"] as HoldingKind[]) {
+        const cost = holdingCost(state, player, k);
+        const why = holdingBlocker(state, player, id, seat, k);
+        const what = k === "castle"
+          ? `A fortress, not a town: ${CASTLE_COST} gold and ${CASTLE_UPKEEP} gold/month upkeep. Few people live there, but enemies can't take your casillas within ${CASTLE_RANGE} steps until it falls. Not next to another castle; doesn't count toward the domain limit.`
+          : `A town: people settle and trade here (tax ×${HOLDINGS[k].tax}, levies ×${HOLDINGS[k].levy}). Keeps ${TOWN_SPACING} casillas from other towns and temples; each one costs more and counts toward the domain limit.`;
+        html += `<button class="spBtn" data-act="place" data-arg="${k}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${HOLDINGS[k].label}</div>${what}${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${KIND_ICON[k]}${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
       }
       html += `</div>`;
-      const why = holdingBlocker(state, player, id, state.geo.counties[id]!.seat);
-      if (why) html += `<div class="spSub" style="color:var(--red)">${why}</div>`;
+      const whyTown = holdingBlocker(state, player, id, seat, "city");
+      const whyCastle = holdingBlocker(state, player, id, seat, "castle");
+      if (whyTown) html += `<div class="spSub" style="color:var(--red)">Town: ${whyTown}</div>`;
+      if (whyCastle && whyCastle !== whyTown) html += `<div class="spSub" style="color:var(--red)">Castle: ${whyCastle}</div>`;
+      const cover = castleCover(state, id);
+      if (cover >= 0) html += `<div class="spSub">Shielded by the castle at ${countyName(state, cover)}.</div>`;
     }
     return html;
   }

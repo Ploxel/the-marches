@@ -49,10 +49,17 @@ describe("settlements are founded, not spawned", () => {
       return o && state.realms[o]!.kind === "kingdom" && c.holdings.length > 0;
     }).length;
     expect(kingdomsHoldings).toBeGreaterThan(15);
-    // One settlement per casilla, never in neighbouring casillas.
+    // One settlement per casilla; towns keep two casillas apart; castles never side by side (v0.5).
+    const town = (c: number) => state.counties[c]!.holdings.some((h) => h.kind !== "castle");
     for (const c of state.counties) {
       expect(c.holdings.length).toBeLessThanOrEqual(1);
-      if (c.holdings.length) for (const nb of state.geo.counties[c.id]!.neighbors) expect(state.counties[nb]!.holdings.length).toBe(0);
+      if (!c.holdings.length) continue;
+      const ring1 = state.geo.counties[c.id]!.neighbors;
+      if (town(c.id)) {
+        for (const x of [...ring1, ...ring1.flatMap((n) => state.geo.counties[n]!.neighbors)]) if (x !== c.id) expect(town(x)).toBe(false);
+      } else {
+        for (const nb of ring1) expect(state.counties[nb]!.holdings.some((h) => h.kind === "castle")).toBe(false);
+      }
     }
   });
 });

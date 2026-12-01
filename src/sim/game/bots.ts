@@ -12,6 +12,7 @@ import { bestFreeCommander } from "./characters";
 import { blocOf, borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim, topLiege, vassalsOf } from "./territory";
 import { UNITS } from "./units";
 import { isSite } from "./sites";
+import { CASTLE_COST, castlesOf, shieldedCasillas, standingCastle } from "./castles";
 import { HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtsOf, levelOf } from "./districts";
 import { allies, casusBelli, cbGoal, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
 import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
@@ -60,17 +61,38 @@ function tryClaim(state: GameState, realm: Realm): boolean {
 /** Found a settlement in the most developed rural county, at its best spot. */
 function tryFoundHolding(state: GameState, realm: Realm, reserve: number): boolean {
   if (realm.gold < holdingCost(state, realm) + reserve) return false;
-  // v0.5: only sites can be settled; the richest first.
+  // v0.5: towns go anywhere they keep their distance; good sites first, then the richest land.
+  const worth = (c: { id: number; development: number }) => (isSite(state, c.id) ? 3 : 0) + state.geo.counties[c.id]!.fertility + c.development / 10;
   const rural = countiesOf(state, realm.id)
-    .filter((c) => c.holdings.length === 0 && isSite(state, c.id))
-    .sort((a, b) => state.geo.counties[b.id]!.fertility + b.development / 10 - (state.geo.counties[a.id]!.fertility + a.development / 10));
+    .filter((c) => c.holdings.length === 0)
+    .sort((a, b) => worth(b) - worth(a));
   for (const c of rural.slice(0, 30)) {
     const cell = bestHoldingCell(state, c.id);
     if (cell >= 0 && !holdingBlocker(state, realm, c.id, cell)) {
-      return foundHolding(state, realm, c.id, cell, state.rng() < 0.55 ? "castle" : state.rng() < 0.7 ? "city" : "temple");
+      return foundHolding(state, realm, c.id, cell, state.rng() < 0.7 ? "city" : "temple");
     }
   }
   return false;
+}
+
+/** v0.5: a castle on an exposed border casilla not yet shielded by another; about one per 30 casillas. */
+function tryCastle(state: GameState, realm: Realm, reserve: number): boolean {
+  if (realm.counties < 15 || realm.gold < CASTLE_COST + reserve * 2) return false;
+  if (castlesOf(state, realm.id).length >= Math.floor(realm.counties / 30)) return false;
+  let best = -1;
+  let bestScore = -Infinity;
+  const shielded = shieldedCasillas(state);
+  for (const c of countiesOfRealm(state, realm.id)) {
+    const g = state.geo.counties[c]!;
+    const foreign = g.neighbors.filter((nb) => state.countyOwner[nb] && state.countyOwner[nb] !== realm.id).length;
+    if (!foreign || shielded.has(c)) continue;
+    const score = foreign + (state.world.terrain[g.seat] === 6 ? 2 : 0) + state.rng();
+    if (score > bestScore && !holdingBlocker(state, realm, c, g.seat, "castle")) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best >= 0 && foundHolding(state, realm, best, state.geo.counties[best]!.seat, "castle");
 }
 
 /** D-47: spend gold — new counties first, then men-at-arms, then buildings. */
@@ -96,6 +118,7 @@ function invest(state: GameState, realm: Realm): void {
   }
   if (saving === Infinity) saving = 0;
   if (realm.gold > claimCost(realm) + reserve + saving && tryClaim(state, realm)) return;
+  if (tryCastle(state, realm, reserve)) return;
   if (tryFoundHolding(state, realm, reserve)) return;
   // v0.4 navy: a coastal crown keeps a small fleet at its capital — warships to guard, transports to carry.
   if (realm.capital >= 0 && isPort(state, realm.capital) && realm.counties >= 25) {
@@ -272,7 +295,7 @@ function manageRealm(state: GameState, realm: Realm): void {
     }
   }
   // Over the domain limit: grant the farthest settled county to a free knight.
-  const held = countiesOf(state, realm.id).reduce((s, c) => s + c.holdings.length, 0);
+  const held = holdingsOfRealm(state, realm.id); // v0.5: towns and temples only
   if (held < domainLimit(state, realm) + 2 || realm.capital < 0) return;
   const knight = charactersOf(state, realm.id).find((c) => c.role === "knight" && !c.army);
   if (!knight || charactersOf(state, realm.id).filter((c) => c.role === "knight").length < 2) return;
@@ -305,12 +328,18 @@ function warTargets(state: GameState, realm: Realm): { county: number; weight: n
   const enemies = enemiesOf(state, realm.id);
   if (!enemies.size) return out;
   const goals = new Set<number>();
+  const shielded = shieldedCasillas(state);
   for (const w of warsOf(state, realm.id)) if (sideOf(w, realm.id) === 0) for (const c of w.goal) goals.add(c);
   for (let c = 0; c < state.countyOwner.length; c++) {
     const owner = state.countyOwner[c]!;
     const occ = state.counties[c]!.occupier;
     if (owner === realm.id && occ && enemies.has(occ)) out.push({ county: c, weight: 0.4 });
-    else if (enemies.has(owner) && !(occ && !enemies.has(occ))) out.push({ county: c, weight: goals.has(c) ? 0.5 : 1 });
+    else if (enemies.has(owner) && !(occ && !enemies.has(occ))) {
+      // v0.5: land shielded by a castle can't be taken — go for the castle itself first.
+      if (shielded.has(c)) continue;
+      const castle = standingCastle(state.counties[c]!) ? 0.3 : 1;
+      out.push({ county: c, weight: (goals.has(c) ? 0.5 : 1) * castle });
+    }
   }
   return out;
 }

@@ -114,19 +114,39 @@ export function roadsTick(state: GameState, onDone: (road: Road) => void): void 
 }
 
 /** Gold per month a realm pays to keep its roads. */
+const upkeepCache = new WeakMap<GameState, { key: string; by: Map<number, number> }>();
+
+/** Gold/month for a realm's roads (all realms summed in one pass, cached per day and road set). */
 export function roadUpkeep(state: GameState, realmId: number): number {
-  let sum = 0;
-  for (const road of Object.values(state.roads)) {
-    if (road.owner !== realmId || !road.level) continue;
-    const km = linkBetween(state.links, road.a, road.b)?.km ?? 0;
-    sum += road.level * UPKEEP_PER_LEVEL_100KM * (km / 100);
+  // Levels change only when works finish (roadsTick, once a day): one pass per day is enough.
+  const key = `${state.tick}`;
+  let hit = upkeepCache.get(state);
+  if (!hit || hit.key !== key) {
+    const roads = Object.values(state.roads);
+    const by = new Map<number, number>();
+    for (const road of roads) {
+      if (!road.level) continue;
+      const km = linkBetween(state.links, road.a, road.b)?.km ?? 0;
+      by.set(road.owner, (by.get(road.owner) ?? 0) + road.level * UPKEEP_PER_LEVEL_100KM * (km / 100));
+    }
+    hit = { key, by };
+    upkeepCache.set(state, hit);
   }
-  return sum;
+  return hit.by.get(realmId) ?? 0;
 }
 
 /** Tax multiplier a county gets from the roads that reach it. */
+const tradeCache = new WeakMap<GameState, { tick: number; vals: Float32Array }>();
 export function roadTrade(state: GameState, county: number): number {
+  // Cached per day: taxes ask for it for every casilla every day, and levels change only in roadsTick.
+  let hit = tradeCache.get(state);
+  if (!hit || hit.tick !== state.tick) {
+    hit = { tick: state.tick, vals: new Float32Array(state.counties.length).fill(-1) };
+    tradeCache.set(state, hit);
+  }
+  const v = hit.vals[county]!;
+  if (v >= 0) return v;
   let levels = 0;
   for (const l of state.links[county] ?? []) if (!l.sea) levels += roadLevel(state, county, l.to);
-  return 1 + Math.min(TRADE_MAX, levels * TRADE_PER_LEVEL);
+  return (hit.vals[county] = 1 + Math.min(TRADE_MAX, levels * TRADE_PER_LEVEL));
 }

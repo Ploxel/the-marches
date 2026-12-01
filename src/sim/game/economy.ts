@@ -5,6 +5,7 @@
 // brake on hoarding. Armies cost upkeep that grows with distance from home;
 // debt breaks morale and makes men desert. Ideas drawn from Fantasy Map
 // Simulator's province economy and CK3; constants our own.
+import { castleUpkeep, isTownHolding } from "./castles";
 import { COUNTY_TITLE_TAX, countyTitleOf } from "./titles";
 import { districtWeight, hasDistrict } from "./districts";
 import type { Army, County, GameState, Realm, Regiment } from "./types";
@@ -138,7 +139,7 @@ export function incomeParts(state: GameState, realm: Realm): Part[] {
   let tax = 0;
   for (const c of counties) tax += countyTax(state, c);
   // D-41: the domain limit counts settlements held, as in CK3.
-  const held = counties.reduce((s, c) => s + c.holdings.length, 0);
+  const held = counties.reduce((s, c) => s + c.holdings.filter(isTownHolding).length, 0); // v0.5: castles aren't domain
   const over = Math.max(0, held - domainLimit(state, realm));
   const domain = Math.max(0.5, 1 - over * 0.04);
   const base = BASE_INCOME + tax;
@@ -208,6 +209,8 @@ export function upkeepParts(state: GameState, realm: Realm): Part[] {
   if (ships) parts.push({ label: "Fleets", value: ships });
   const roads = roadUpkeep(state, realm.id);
   if (roads) parts.push({ label: "Roads", value: roads });
+  const castles = castleUpkeep(state, realm.id);
+  if (castles) parts.push({ label: "Castles", value: castles });
   return parts;
 }
 

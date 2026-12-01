@@ -206,30 +206,39 @@ export function step(state: GameState): void {
   for (let h = 0; h < 24 && state.phase === "play"; h++) stepHour(state);
 }
 
+/** Dev profiling: per-system milliseconds when globalThis.__prof is an object. */
+const prof = (name: string, f: () => void) => {
+  const P = (globalThis as { __prof?: Record<string, number> }).__prof;
+  if (!P) return f();
+  const t = performance.now();
+  f();
+  P[name] = (P[name] ?? 0) + performance.now() - t;
+};
+
 function stepDay(state: GameState): void {
   state.tick++;
-  botsTick(state);
+  prof("botsTick", () => botsTick(state));
   claimsTick(state, (realm, county) => {
     if (realm.id === state.playerId) {
       state.events.push({ tick: state.tick, kind: "settled", text: `Settlers have founded ${countyName(state, county)}.`, realm: realm.id });
     }
   });
-  armiesTick(state);
-  navyTick(state);
-  diplomacyTick(state);
-  vassalsTick(state);
-  duchiesTick(state);
-  countyTitlesTick(state);
-  countiesTick(state);
-  townsTick(state);
-  migrationTick(state);
+  prof("armiesTick", () => armiesTick(state));
+  prof("navyTick", () => navyTick(state));
+  prof("diplomacyTick", () => diplomacyTick(state));
+  prof("vassalsTick", () => vassalsTick(state));
+  prof("duchiesTick", () => duchiesTick(state));
+  prof("countyTitlesTick", () => countyTitlesTick(state));
+  prof("countiesTick", () => countiesTick(state));
+  prof("townsTick", () => townsTick(state));
+  prof("migrationTick", () => migrationTick(state));
   roadsTick(state, (road) => {
     if (road.owner === state.playerId) {
       state.events.push({ tick: state.tick, kind: "info", text: `${ROAD_NAMES[road.level]} finished between ${countyName(state, road.a)} and ${countyName(state, road.b)}.`, realm: road.owner });
     }
   });
-  militaryTick(state);
-  charactersTick(state);
-  economyTick(state);
+  prof("militaryTick", () => militaryTick(state));
+  prof("charactersTick", () => charactersTick(state));
+  prof("economyTick", () => economyTick(state));
   checkEnd(state);
 }

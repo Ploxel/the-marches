@@ -44,6 +44,7 @@ describe("settlements after CK3: holding levels and districts", () => {
     const county = state.counties[p.capital]!;
     const seat = county.holdings.find((h) => h.daysLeft <= 0)!;
     county.kind = seat.kind = "castle";
+    seat.districts = []; // v0.5 seats start with walls
     const base = fortLevel(state, p.capital);
     seat.level = 3;
     expect(fortLevel(state, p.capital)).toBe(base + 2);

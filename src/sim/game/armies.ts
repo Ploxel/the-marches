@@ -4,6 +4,7 @@
 // fight phased battles (battles.ts) when hostile armies share a county,
 // suffer attrition above a county's supply limit, and besiege counties —
 // slowly, or by costly assault. Armies in one county can merge or split.
+import { castleCover } from "./castles";
 import { MAX_LEVEL, districtLevel, districtWeight, levelOf } from "./districts";
 import { Terrain } from "../world/terrain";
 import { MinHeap } from "./heap";
@@ -420,6 +421,9 @@ function engineCrews(state: GameState, county: number, owner: number): number {
 /** Daily siege progress (before dividing by the days needed), CK3's formula on our scale. */
 export function dailySiege(state: GameState, army: Army): { rate: number; parts: { label: string; value: number }[] } {
   const county = army.county;
+  // v0.5: a standing castle within two casillas shields the land — it must fall first.
+  const cover = castleCover(state, county);
+  if (cover >= 0) return { rate: 0, parts: [{ label: `Shielded by the castle at ${countyName(state, cover)} — take it first`, value: 0 }] };
   const besiegers = menIn(state, county, army.owner);
   const over = Math.max(0, besiegers - garrison(state, county));
   const crews = engineCrews(state, county, army.owner);
@@ -596,7 +600,7 @@ export function armiesTick(state: GameState): void {
       }
       army.state = "siege";
       army.siege += dailySiege(state, army).rate / siegeDaysNeeded(state, army.county);
-      if (state.tick >= (army.siegeNext ?? 0) && !isRural(state, army.county)) {
+      if (state.tick >= (army.siegeNext ?? 0) && !isRural(state, army.county) && castleCover(state, army.county) < 0) {
         army.siegeNext = state.tick + SIEGE_EVENT_DAYS;
         siegeEvent(state, army);
       }

@@ -7,6 +7,7 @@ import { districtWeight, districtsOf, hasDistrict, holdingLevelBonus } from "./d
 import type { County, GameState, HoldingKind } from "./types";
 import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
 import { growthWeather } from "./climate";
+import { casillasOf } from "./ownership";
 
 const CONTROL_PER_DAY = 0.2;
 const DEVELOPMENT_PER_DAY = 0.006; // ~2 points a year in peace, CK3 pace
@@ -35,10 +36,7 @@ export function createCountyData(id: number, kind: HoldingKind, development: num
 }
 
 export function countiesOf(state: GameState, realmId: number): County[] {
-  const out: County[] = [];
-  const o = state.countyOwner;
-  for (let i = 0; i < o.length; i++) if (o[i] === realmId) out.push(state.counties[i]!);
-  return out;
+  return casillasOf(state, realmId).map((i) => state.counties[i]!);
 }
 
 export function countyName(state: GameState, county: number): string {
@@ -49,11 +47,13 @@ export function countyName(state: GameState, county: number): string {
 
 // v0.5 (user): people live in the settlements. A town feeds on the land around it, the casillas next to
 // a settlement are its fields (a few farmsteads), and the rest is near-empty wild land.
-const TOWN_BASE = 300;
-const TOWN_PER_FERTILITY = 110; // over the town's casilla and its neighbours
-const TOWN_PER_DEVELOPMENT = 12;
+const TOWN_BASE = 150;
+const TOWN_PER_FERTILITY = 70; // over the town's casilla and its neighbours
+const TOWN_PER_DEVELOPMENT = 8;
 const SITE_RIVER_POP = 250;
 const SITE_HARBOUR_POP = 250;
+const SITE_GOOD_POP = 150;
+const CASTLE_POP_SHARE = 0.35;
 const FIELDS_PER_FERTILITY = 90;
 const FIELDS_PER_DEVELOPMENT = 3;
 const WILD_PER_FERTILITY = 10;
@@ -106,10 +106,13 @@ export function countyPopCapParts(state: GameState, county: County): { label: st
     parts.push({ label: "Development", value: county.development * TOWN_PER_DEVELOPMENT });
     if (f & 2) parts.push({ label: "River", value: SITE_RIVER_POP });
     if (f & 4) parts.push({ label: "Harbour", value: SITE_HARBOUR_POP });
+    if (f & 1) parts.push({ label: "Good site", value: SITE_GOOD_POP });
+    if (f & 32) parts.push({ label: "Ore", value: SITE_GOOD_POP });
     if (hasDistrict(county, "farms")) parts.push({ label: "Farmland", value: FARMS_POP * districtWeight(county, "farms") });
     const lvl = holdingLevelBonus(county);
     if (lvl) parts.push({ label: "Settlement level", value: 1 + 0.15 * lvl, mul: true });
     if (county.kind === "city") parts.push({ label: "City", value: 1.3, mul: true });
+    if (county.kind === "castle") parts.push({ label: "Castle (a garrison, not a town)", value: CASTLE_POP_SHARE, mul: true });
     if (realm?.capital === county.id) {
       const before = parts.reduce((s, p) => s + (p.mul ? 0 : p.value), 0);
       parts.push({ label: "Capital", value: before * (CAPITAL_FACTOR - 1) + CAPITAL_POP });

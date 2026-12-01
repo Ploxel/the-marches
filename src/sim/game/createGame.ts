@@ -183,7 +183,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     }
     taken.push(spot);
     grant(realm, spot, KINGDOM_START_CASILLAS - 1);
-    state.counties[spot]!.kind = "castle";
+    state.counties[spot]!.kind = "city";
     state.counties[spot]!.development += 5;
     seedRealmPopulation(state, realm.id, KINGDOM_START_POPULATION);
     realm.nextThinkTick = 10 + k * 2;
@@ -237,8 +237,9 @@ function seatHolding(state: GameState, county: number): void {
   const data = state.counties[county]!;
   state.sites[county]! |= SITE; // a seat is always a site
   if (data.holdings.length) return;
-  data.holdings.push({ id: state.nextHoldingId++, cell: state.geo.counties[county]!.seat, kind: "castle", name: state.geo.counties[county]!.name, daysLeft: 0 });
-  data.kind = "castle";
+  // v0.5: a seat is a walled town (castles are separate fortresses, built later).
+  data.holdings.push({ id: state.nextHoldingId++, cell: state.geo.counties[county]!.seat, kind: "city", name: state.geo.counties[county]!.name, daysLeft: 0, districts: [{ id: "walls", level: 1 }] });
+  data.kind = "city";
 }
 
 function fillLevies(state: GameState): void {
@@ -271,7 +272,7 @@ export function spawnPlayer(state: GameState, county: number): boolean {
   // v0.5: the player starts with the county title around the chosen casilla (~5 casillas).
   for (const c of countyTitleOf(state, county).counties) if (state.countyOwner[c] === 0) setCountyOwner(state, c, player.id);
   grantFullTitles(state, player.id);
-  state.counties[county]!.kind = "castle";
+  state.counties[county]!.kind = "city";
   state.counties[county]!.development += 5;
   seedRealmPopulation(state, player.id, START_POPULATION);
   setupCharacters(state, player.id, 2);

@@ -3,7 +3,8 @@
 import { CONVERT_COST, UNITS } from "./units";
 import { HOLDING_UPGRADE, LEVEL_TIER, MAX_LEVEL, districtCost, districtSlots, districtsOf, hasDistrict, holdingTier, levelOf } from "./districts";
 import { tierName } from "./towns";
-import { isSite } from "./sites";
+import { CASTLE_COST, isTownHolding } from "./castles";
+import { casillasOf } from "./ownership";
 import type { BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType } from "./types";
 import { titlesOf } from "./duchies";
 
@@ -166,6 +167,8 @@ export function militaryTick(state: GameState): void {
 /** v0.5 casillas: one settlement per casilla, none in a neighbouring casilla; this radius only draws the ghost. */
 export const HOLDING_MIN_SPACING = 6; // tiles (~24 km)
 export const MAX_HOLDINGS_PER_COUNTY = 1;
+/** v0.5: towns and temples keep this many casillas between them (castles are exempt). */
+export const TOWN_SPACING = 2;
 
 /** A settlement stands (or is being founded) in this casilla or one next to it. */
 export function settlementNearby(state: GameState, county: number): boolean {
@@ -179,14 +182,34 @@ const HOLDING_COST_GROWTH = 1.12;
 const H_PRE = ["Ash", "Brook", "Cold", "Deep", "East", "Fair", "Green", "High", "Iron", "Kings", "Long", "Mill", "North", "Oak", "Red", "Salt", "Stone", "West", "White", "Wolf"];
 const H_SUF = ["ton", "bridge", "ford", "wick", "stead", "burgh", "field", "minster", "cross", "haven", "moor", "dale", "holm", "port", "gate"];
 
+/** Towns and temples the realm holds (v0.5: castles don't count — they are a cost, not a domain). */
 export function holdingsOfRealm(state: GameState, realmId: number): number {
   let n = 0;
-  for (let c = 0; c < state.countyOwner.length; c++) if (state.countyOwner[c] === realmId) n += state.counties[c]!.holdings.length;
+  for (const c of casillasOf(state, realmId)) for (const h of state.counties[c]!.holdings) if (isTownHolding(h)) n++;
   return n;
 }
 
-export function holdingCost(state: GameState, realm: Realm): number {
+export function holdingCost(state: GameState, realm: Realm, kind: HoldingKind = "city"): number {
+  if (kind === "castle") return CASTLE_COST;
   return Math.round(HOLDING_BASE_COST * Math.pow(HOLDING_COST_GROWTH, holdingsOfRealm(state, realm.id)));
+}
+
+/** Steps by land to the nearest town or temple (up to `max`), or Infinity. */
+function townWithin(state: GameState, county: number, max: number): boolean {
+  let frontier = [county];
+  const seen = new Set(frontier);
+  for (let d = 0; d <= max; d++) {
+    const next: number[] = [];
+    for (const c of frontier) {
+      if (state.counties[c]!.holdings.some(isTownHolding)) return true;
+      for (const nb of state.geo.counties[c]!.neighbors) if (!seen.has(nb)) {
+        seen.add(nb);
+        next.push(nb);
+      }
+    }
+    frontier = next;
+  }
+  return false;
 }
 
 /** Distance in tiles from `cell` to the nearest settlement of any realm. */
@@ -203,19 +226,24 @@ export function nearestHoldingDistance(state: GameState, cell: number): number {
   return best;
 }
 
-export function holdingBlocker(state: GameState, realm: Realm, county: number, cell: number): string | null {
-  if (state.countyOwner[county] !== realm.id) return "You can only found settlements in your own counties.";
-  if (state.geo.cellCounty[cell] !== county || state.world.water[cell]) return "Pick a spot on land inside this county.";
+export function holdingBlocker(state: GameState, realm: Realm, county: number, cell: number, kind: HoldingKind = "city"): string | null {
+  if (state.countyOwner[county] !== realm.id) return "You can only found settlements in your own casillas.";
+  if (state.geo.cellCounty[cell] !== county || state.world.water[cell]) return "Pick a spot on land inside this casilla.";
   if (state.counties[county]!.holdings.length >= MAX_HOLDINGS_PER_COUNTY) return "This casilla already has its settlement.";
-  if (settlementNearby(state, county)) return "Too close to another settlement — leave a casilla between them.";
-  if (!isSite(state, county)) return "Nothing here draws settlers — found towns on a site (river, harbour, rich soil, high ground or ore).";
-  if (realm.gold < holdingCost(state, realm)) return `Not enough gold — need ${holdingCost(state, realm)}.`;
+  if (kind === "castle") {
+    // v0.5: castles go anywhere, even beside a town — just not next to another castle.
+    if (state.geo.counties[county]!.neighbors.some((nb) => state.counties[nb]!.holdings.some((h) => h.kind === "castle"))) return "Another castle stands next to it.";
+  } else if (townWithin(state, county, TOWN_SPACING)) {
+    return `Too close to another town or temple — keep ${TOWN_SPACING} casillas between them.`;
+  }
+  const cost = holdingCost(state, realm, kind);
+  if (realm.gold < cost) return `Not enough gold — need ${cost}.`;
   return null;
 }
 
 export function foundHolding(state: GameState, realm: Realm, county: number, cell: number, kind: HoldingKind): boolean {
-  if (holdingBlocker(state, realm, county, cell)) return false;
-  realm.gold -= holdingCost(state, realm);
+  if (holdingBlocker(state, realm, county, cell, kind)) return false;
+  realm.gold -= holdingCost(state, realm, kind);
   const data = state.counties[county]!;
   const name = data.holdings.length === 0
     ? state.geo.counties[county]!.name
@@ -249,7 +277,7 @@ export function bestHoldingCell(state: GameState, county: number): number {
   let bestScore = -Infinity;
   for (const cell of state.geo.counties[county]!.cells) {
     if (w.water[cell] || w.terrain[cell] === 7) continue;
-    if (settlementNearby(state, county) || !isSite(state, county)) continue;
+    if (townWithin(state, county, TOWN_SPACING)) continue;
     const score = w.fertility[cell]! * 3 + (w.river[cell] ? 4 : 0) + (w.coast[cell] ? 2.5 : 0) + w.pop[cell]! * 0.3;
     if (score > bestScore) {
       bestScore = score;

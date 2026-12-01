@@ -3,6 +3,7 @@
 // the county, as in Paradox games.
 import type { GameState, Realm } from "./types";
 import { addCountyPop, takeRealmPop } from "./counties";
+import { bumpOwnership, casillasOf } from "./ownership";
 
 export const CLAIM_DAYS = 45;
 /** v0.5 casillas: settling one casilla (~265 km²) costs less, but the price climbs with every three you hold. */
@@ -34,6 +35,7 @@ export function setCountyOwner(state: GameState, county: number, owner: number):
     if (r.capital < 0) r.capital = county;
   }
   state.countyOwner[county] = owner;
+  bumpOwnership(state);
   state.changed.push(county);
   state.claims = state.claims.filter((c) => c.county !== county);
 }
@@ -73,10 +75,7 @@ export function blocArea(state: GameState, id: number): number {
 }
 
 export function countiesOfRealm(state: GameState, realmId: number): number[] {
-  const out: number[] = [];
-  const o = state.countyOwner;
-  for (let i = 0; i < o.length; i++) if (o[i] === realmId) out.push(i);
-  return out;
+  return casillasOf(state, realmId).slice();
 }
 
 /** Owners (0 = unclaimed) bordering `realmId`, with shared-border counts. */

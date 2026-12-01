@@ -1,7 +1,7 @@
-// v0.5 settlement sites (user, 2026-12-01): towns only make sense where something
-// draws people — a river, a harbour, rich soil, high ground, ore. A casilla is a
-// site when it is the best spot around it and has at least one of those; only
-// sites can be settled, so the world holds a few thousand towns, not 33,000.
+// v0.5 settlement sites (user, 2026-12-01): good spots for a town — a river, a
+// harbour, rich soil, ore. A casilla is a site when it is the best spot around it
+// and has at least one of those. Towns can be founded anywhere (keeping their
+// distance from each other), but on a site they grow bigger.
 // Fixed geography, rebuilt from the world on every match and load.
 import { Terrain } from "../world/terrain";
 import type { GameState } from "./types";
@@ -17,7 +17,6 @@ export const SITE_TAGS: { bit: number; label: string; note: string }[] = [
   { bit: RIVER, label: "River", note: "fresh water, mills and a road for boats" },
   { bit: HARBOUR, label: "Harbour", note: "a sheltered shore for ships and trade" },
   { bit: FERTILE, label: "Rich soil", note: "the best farmland around" },
-  { bit: HIGH, label: "High ground", note: "a defensible hill for a castle" },
   { bit: ORE, label: "Ore", note: "stone and metal in the hills" },
 ];
 
@@ -37,14 +36,13 @@ export function generateSites(state: GameState): Uint8Array {
     if (world.river[cell]) f |= RIVER;
     if (g.coastal) f |= HARBOUR;
     if (g.fertility >= rich) f |= FERTILE;
-    if (t === Terrain.Hills) f |= HIGH;
     if ((t === Terrain.Hills || t === Terrain.Mountains) && g.neighbors.some((nb) => world.terrain[geo.counties[nb]!.seat] === Terrain.Mountains)) f |= ORE;
     flags[c] = f;
     if (t === Terrain.Mountains || !f) {
       score[c] = -1;
       continue;
     }
-    score[c] = g.fertility * 3 + (f & RIVER ? 4 : 0) + (f & HARBOUR ? 3 : 0) + (f & HIGH ? 1.5 : 0) + (f & ORE ? 1 : 0) + world.pop[cell]! * 0.3;
+    score[c] = g.fertility * 3 + (f & RIVER ? 4 : 0) + (f & HARBOUR ? 3 : 0) + (f & ORE ? 1.5 : 0) + world.pop[cell]! * 0.3;
   }
   // A site is the best spot among its neighbours (ties to the lower id): never two side by side.
   for (let c = 0; c < n; c++) {
