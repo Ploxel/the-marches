@@ -17,3 +17,4 @@ Thumbs.db
 # Local env
 .env
 dist-tablet
+vite.log
