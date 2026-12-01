@@ -1,0 +1,8 @@
+
+  VITE v8.4.0  ready in 127 ms
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+1:33:15 PM [vite] (client) page reload src/sim/game/duchies.ts
+1:33:15 PM [vite] (client) page reload src/ui/panels.ts
+1:33:19 PM [vite] (client) page reload src/sim/game/duchies.ts

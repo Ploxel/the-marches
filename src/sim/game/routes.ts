@@ -30,7 +30,7 @@ export const EMBARK_DAYS = 5;
 export const SAIL_KM_PER_DAY = 60;
 /** Sea links reach this far (tiles) between coastal counties, nearest first, at most SEA_LINKS each. */
 const SEA_RANGE = 60;
-const SEA_LINKS = 6;
+const SEA_LINKS = 4;
 /** Time multiplier for wading: shallow water or a small river, a middling river. */
 export const FORD_SLOW = 1.5;
 export const RIVER_SLOW = 2.5;
@@ -82,13 +82,35 @@ export function buildLinks(world: World, tiles: WorldTiles, geo: CountyMap): Lin
     }, W);
     return w / Math.max(1, n) >= 0.5;
   };
+  // Spatial buckets: with ~10k coastal casillas (v0.5) the pairwise search would be far too slow.
+  const B = SEA_RANGE;
+  const bw = Math.ceil(world.width / B) + 1;
+  const bucket = new Map<number, number[]>();
+  const keyOf = (x: number, y: number) => Math.floor(y / B) * bw + Math.floor(x / B);
+  for (const c of coastal) {
+    const g = geo.counties[c]!;
+    const k = keyOf(g.x, g.y);
+    const l = bucket.get(k);
+    if (l) l.push(c);
+    else bucket.set(k, [c]);
+  }
+  const around = (x: number, y: number, r: number, visit: (b: number) => void) => {
+    const gx = Math.floor(x / B);
+    const gy = Math.floor(y / B);
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (r > 0 && Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue; // ring only
+      for (const b of bucket.get((gy + dy) * bw + gx + dx) ?? []) visit(b);
+    }
+  };
   for (const a of coastal) {
     const A = geo.counties[a]!;
-    const near = coastal
-      .filter((b) => b !== a)
-      .map((b) => ({ b, d: Math.hypot(geo.counties[b]!.x - A.x, geo.counties[b]!.y - A.y) }))
-      .filter((o) => o.d <= SEA_RANGE)
-      .sort((p, q) => p.d - q.d);
+    const near: { b: number; d: number }[] = [];
+    for (let r = 0; r <= 1; r++) around(A.x, A.y, r, (b) => {
+      if (b === a) return;
+      const d = Math.hypot(geo.counties[b]!.x - A.x, geo.counties[b]!.y - A.y);
+      if (d <= SEA_RANGE) near.push({ b, d });
+    });
+    near.sort((p, q) => p.d - q.d);
     let made = 0;
     for (const o of near) {
       if (made >= SEA_LINKS) break;
@@ -98,7 +120,7 @@ export function buildLinks(world: World, tiles: WorldTiles, geo: CountyMap): Lin
     }
   }
   // No land left behind: join every coastal piece still cut off to the nearest coast outside it.
-  for (let guard = 0; guard < 500; guard++) {
+  for (let guard = 0; guard < 2000; guard++) {
     const comp = components(links, geo.count);
     const size = new Map<number, number>();
     for (const c of comp) size.set(c, (size.get(c) ?? 0) + 1);
@@ -106,16 +128,20 @@ export function buildLinks(world: World, tiles: WorldTiles, geo: CountyMap): Lin
     const lonely = coastal.find((c) => comp[c] !== main);
     if (lonely === undefined) break;
     const mine = comp[lonely]!;
-    let best: { a: number; b: number; d: number } | null = null;
+    const best = { a: -1, b: -1, d: Infinity };
     for (const a of coastal) {
       if (comp[a] !== mine) continue;
-      for (const b of coastal) {
-        if (comp[b] === mine) continue;
-        const d = Math.hypot(geo.counties[b]!.x - geo.counties[a]!.x, geo.counties[b]!.y - geo.counties[a]!.y);
-        if (!best || d < best.d) best = { a, b, d };
+      const A = geo.counties[a]!;
+      // Widen the ring search until something outside the piece turns up.
+      for (let r = 0; r < bw && (r - 1) * B < best.d; r++) {
+        around(A.x, A.y, r, (b) => {
+          if (comp[b] === mine) return;
+          const d = Math.hypot(geo.counties[b]!.x - A.x, geo.counties[b]!.y - A.y);
+          if (d < best.d) Object.assign(best, { a, b, d });
+        });
       }
     }
-    if (!best) break;
+    if (best.a < 0) break;
     seaLink(best.a, best.b, best.d);
   }
   return links;

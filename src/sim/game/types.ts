@@ -46,11 +46,19 @@ export interface Realm {
 }
 
 /** D-63: a group of counties (CK3 duchy), generated per match. */
+/**
+ * A de jure title over casillas (v0.5). County titles group ~5 casillas; duchies group county titles.
+ * NB: in the sim code a "county" (state.counties, countyOwner…) is one casilla — the unit of ownership.
+ */
 export interface Duchy {
   id: number;
   name: string;
+  /** Casilla of the title's seat. */
   seat: number;
+  /** Every casilla under the title. */
   counties: number[];
+  /** Duchies: their county titles (v0.5). */
+  titles?: number[];
   /** Realm holding the title (D-64), 0 = untitled. */
   holder: number;
 }
@@ -192,7 +200,8 @@ export interface BattleReport {
 
 /** D-56: why a war is fought. */
 export type CasusBelli =
-  | { kind: "border"; county: number }
+  /** v0.5: a border war takes a whole county title (every casilla of it the enemy holds). */
+  | { kind: "county"; title: number }
   | { kind: "subjugate" }
   | { kind: "duchy"; duchy: number }
   | { kind: "independence" };
@@ -282,6 +291,7 @@ export type Command =
   | { kind: "proposePact"; target: number; pact: PactKind }
   | { kind: "breakPact"; target: number }
   | { kind: "createTitle"; duchy: number }
+  | { kind: "createCountyTitle"; title: number }
   | { kind: "grantCounty"; county: number; knight: number }
   | { kind: "revokeCounty"; county: number }
   | { kind: "offerVassalage"; target: number }
@@ -322,9 +332,12 @@ export interface GameState {
   /** Owner realm per county (0 = unclaimed). Written only by territory.ts. */
   countyOwner: Uint16Array;
   counties: County[];
-  /** D-63: duchies and the duchy of each county. */
+  /** D-63: duchies and the duchy of each casilla. */
   duchies: Duchy[];
   countyDuchy: Int32Array;
+  /** v0.5: county titles (~5 casillas each) and the county title of each casilla. */
+  countyTitles: Duchy[];
+  countyTitle: Int32Array;
   nextHoldingId: number;
   claims: Claim[];
   realms: Realm[]; // index = id, realms[0] is a placeholder

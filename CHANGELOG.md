@@ -2,6 +2,24 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
+## [Unreleased] — v0.5 casillas (branch `ccr-f3e2828c-qrt4h4`)
+
+### Changed
+
+- **Casillas**: the unit of land is now one Azgaar cell (~16 km, ~265 km², one biome) — 33,024 casillas instead of 1,777 counties. Ownership, settling, sieges, levies, taxes and armies all work per casilla; armies step casilla to casilla.
+- **County titles** group ~5 neighbouring casillas (6,355 of them, borders follow relief); **duchies** group ~6 county titles. A title is created by holding **most** of its casillas (60 gold, +5 % tax there); the casilla window shows a pip per casilla of the county and the map marks them — gold yours, red cross missing — with the county outlined.
+- **Wars take whole counties**: the border casus belli now claims every casilla of a county title the enemy holds, not one county. Open country (no settlement) is occupied in ~3 days; only settlements are besieged.
+- **One settlement per casilla**, never in a neighbouring casilla; founding goes straight onto the casilla.
+- **Starts**: you begin with your county title (~5 casillas); AI kingdoms with ~30; 140 minor lords, three of them close to each kingdom so the first wars come within a few years. Expansion is far slower in area (kingdoms reach ~150–230 casillas in 20 years).
+- Borders by level: casilla lines (zoomed in), county-title lines, duchy lines, realm lines. Sea routes and duchy generation rebuilt for 33k units (match setup ~1 s).
+- Rescaled for casillas: population per casilla, settling cost (grows every 3 casillas), regiment cap (one per 12 casillas), armies (one per 40), AI spending (saves for settlements and a standing force instead of only settling).
+- Saves from v0.4 or older can't be opened (different map).
+
+### Known
+
+- On open grassland an equal number of knights now beats spearmen (they still lose a quarter of their men); on the old mixed-terrain counties the spears used to hold.
+- Kingdom-against-kingdom wars are rare in the first decades: kingdoms start far apart in a much bigger world.
+
 ## [Unreleased] — v0.4 army rework (branch `ccr-f3e2828c-qrt4h4`)
 
 ### Added

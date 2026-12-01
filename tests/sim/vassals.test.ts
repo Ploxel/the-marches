@@ -44,9 +44,17 @@ describe("duchies", () => {
     const seen = new Int32Array(state.geo.count);
     for (const d of state.duchies) for (const c of d.counties) seen[c]!++;
     expect([...seen].every((n) => n === 1)).toBe(true);
-    const sizes = state.duchies.map((d) => d.counties.length).sort((a, b) => a - b);
+    // v0.5: duchies group ~6 county titles of ~5 casillas each.
+    const sizes = state.duchies.map((d) => d.titles!.length).sort((a, b) => a - b);
     expect(sizes[Math.floor(sizes.length / 2)]!).toBeGreaterThanOrEqual(4);
-    expect(sizes[Math.floor(sizes.length / 2)]!).toBeLessThanOrEqual(14);
+    expect(sizes[Math.floor(sizes.length / 2)]!).toBeLessThanOrEqual(9);
+    const tseen = new Int32Array(state.geo.count);
+    for (const t of state.countyTitles) for (const c of t.counties) tseen[c]!++;
+    expect([...tseen].every((n) => n === 1)).toBe(true);
+    const tsizes = state.countyTitles.map((t) => t.counties.length).sort((a, b) => a - b);
+    expect(tsizes[Math.floor(tsizes.length / 2)]!).toBeGreaterThanOrEqual(3);
+    expect(tsizes[Math.floor(tsizes.length / 2)]!).toBeLessThanOrEqual(7);
+    expect(tsizes[tsizes.length - 1]!).toBeLessThanOrEqual(13);
     expect(state.duchies[0]!.name).toMatch(/^Duchy of /);
   });
 

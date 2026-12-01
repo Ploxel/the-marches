@@ -37,3 +37,10 @@
 - B. Read today's map at 1 km/pixel: the world shrinks to 1,900 × 1,060 km (smaller, not bigger).
 - C. A new, much bigger raster at 1 km/pixel (7,616 × 4,256 px = 32 M pixels, 16× today's memory): needs
   chunked streaming of the map; heavy for a browser and a tablet. Possible later with the production engine.
+
+## Status (2026-12-01)
+- **Phase 1 done**: casillas = cells, county titles ~5 casillas by majority, duchies over titles, CB per county title,
+  rural occupation, one settlement per casilla, starts (5 / 30 casillas), rescaled economy and AI, borders by level.
+- **Next — phase 2**: one building per casilla within reach of a settlement (radius grows with its level), workers from
+  the casilla, flat yields instead of stacking percentages, biome requirements; cities spreading over casillas.
+- **Then**: de jure kingdoms over duchies; custom provinces (Stellaris-like, user still deciding); colonist ship.

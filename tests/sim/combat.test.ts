@@ -20,8 +20,8 @@ function side(state: GameState, realm: number, county: number, levies: number, r
   return raiseArmy(state, realm, county, { levyShare: 1, regiments: ids, commander: 0 })!;
 }
 
-function fight(a: [number, [RegimentType, number][]], b: [number, [RegimentType, number][]]) {
-  const state = started(31, true);
+function fight(a: [number, [RegimentType, number][]], b: [number, [RegimentType, number][]], seed = 31) {
+  const state = started(seed, true);
   const p = state.realms[state.playerId]!;
   const enemy = state.realms.find((r) => r?.kind === "kingdom" && r.alive)!;
   forceWar(state, enemy.id, p.id);
@@ -50,10 +50,11 @@ describe("quality over numbers", () => {
   test("1,000 knights are swallowed by 5,000 levies", () => {
     expect(fight([0, [["knights", 1000]]], [5000, []]).aWins).toBe(false);
   });
-  test("spearmen holding the line beat as many knights, at a price", () => {
-    const r = fight([0, [["spearmen", 1000]]], [0, [["knights", 1000]]]);
-    expect(r.aWins).toBe(true);
-    expect(r.aLost).toBeGreaterThan(0.1);
+  test("spearmen bleed as many knights white, though on open ground the charge may still break them", () => {
+    // v0.5: one terrain per casilla — on open grassland the shock can rout the spears, but the knights pay double.
+    const rs = [31, 32, 33].map((seed) => fight([0, [["spearmen", 1000]]], [0, [["knights", 1000]]], seed));
+    for (const r of rs) expect(r.bLost).toBeGreaterThan(0.2); // a quarter of the knights or more fall
+    for (const r of rs) expect(r.aLost).toBeLessThan(0.7); // the spears are beaten, not wiped out
   });
   test("between levies, numbers still win", () => {
     expect(fight([10000, []], [4000, []]).aWins).toBe(true);

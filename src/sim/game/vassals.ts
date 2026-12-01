@@ -9,7 +9,7 @@ import { blocOf, countiesOfRealm, eliminate, setCountyOwner, vassalsOf } from ".
 import type { GameState, Realm } from "./types";
 
 export const ABSORB_AFTER_DAYS = 365 * 10;
-export const ABSORB_GOLD_PER_COUNTY = 60;
+export const ABSORB_GOLD_PER_COUNTY = 15; // per casilla (v0.5)
 const TYRANNY = 40;
 const TYRANNY_DECAY = TYRANNY / (12 * 10); // per month: gone after 10 years
 const REVOLT_BELOW = -25;

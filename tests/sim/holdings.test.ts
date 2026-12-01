@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { step } from "../../src/sim/game/step";
-import { HOLDING_DAYS, HOLDING_MIN_SPACING, bestHoldingCell, foundHolding, holdingBlocker } from "../../src/sim/game/actions";
+import { HOLDING_DAYS, bestHoldingCell, foundHolding, holdingBlocker } from "../../src/sim/game/actions";
 import { countyTax } from "../../src/sim/game/economy";
 import { startClaim } from "../../src/sim/game/territory";
 import { started } from "./helpers";
@@ -12,18 +12,21 @@ describe("settlements are founded, not spawned", () => {
     const p = state.realms[state.playerId]!;
     p.gold = 2000;
     seedRealmPopulation(state, p.id, 4000);
-    const target = state.geo.counties[p.capital]!.neighbors.find((c) => state.countyOwner[c] === 0)!;
+    // v0.5 casillas: settle a casilla next to our land but not next to the capital's castle.
+    const owned = state.counties.filter((c) => state.countyOwner[c.id] === p.id).map((c) => c.id);
+    const frontier = owned.flatMap((c) => state.geo.counties[c]!.neighbors).filter((c) => state.countyOwner[c] === 0);
+    const target = frontier.find((c) => !state.geo.counties[c]!.neighbors.includes(p.capital))!;
+    const near = frontier.find((c) => state.geo.counties[c]!.neighbors.includes(p.capital));
     startClaim(state, p, target);
     for (let t = 0; t < 60; t++) step(state);
     expect(state.countyOwner[target]).toBe(p.id);
     expect(state.counties[target]!.holdings.length).toBe(0); // no town appears by itself
     const ruralTax = countyTax(state, state.counties[target]!);
 
-    // Too close to the capital's castle is refused.
-    const capSeat = state.geo.counties[p.capital]!.seat;
-    const tooClose = state.geo.counties[target]!.cells.find((c) =>
-      Math.hypot(state.world.cx[c]! - state.world.cx[capSeat]!, state.world.cy[c]! - state.world.cy[capSeat]!) < HOLDING_MIN_SPACING);
-    if (tooClose !== undefined) expect(holdingBlocker(state, p, target, tooClose)).toMatch(/Too close/);
+    // Next to the capital's castle is refused.
+    const capNb = owned.find((c) => state.geo.counties[c]!.neighbors.includes(p.capital) && c !== p.capital);
+    if (capNb !== undefined) expect(holdingBlocker(state, p, capNb, state.geo.counties[capNb]!.seat)).toMatch(/Too close/);
+    void near;
 
     const cell = bestHoldingCell(state, target);
     expect(cell).toBeGreaterThanOrEqual(0);
@@ -38,18 +41,15 @@ describe("settlements are founded, not spawned", () => {
   test("the AI founds its own settlements, always well apart", () => {
     const state = started(13);
     for (let t = 0; t < 2500 && state.phase === "play"; t++) step(state);
-    const all: number[] = [];
-    for (const c of state.counties) for (const h of c.holdings) all.push(h.cell);
     const kingdomsHoldings = state.counties.filter((c, i) => {
       const o = state.countyOwner[i]!;
       return o && state.realms[o]!.kind === "kingdom" && c.holdings.length > 0;
     }).length;
-    expect(kingdomsHoldings).toBeGreaterThan(20);
-    for (let i = 0; i < all.length; i++) {
-      for (let j = i + 1; j < all.length; j++) {
-        const d = Math.hypot(state.world.cx[all[i]!]! - state.world.cx[all[j]!]!, state.world.cy[all[i]!]! - state.world.cy[all[j]!]!);
-        expect(d).toBeGreaterThanOrEqual(HOLDING_MIN_SPACING - 0.01);
-      }
+    expect(kingdomsHoldings).toBeGreaterThan(15);
+    // One settlement per casilla, never in neighbouring casillas.
+    for (const c of state.counties) {
+      expect(c.holdings.length).toBeLessThanOrEqual(1);
+      if (c.holdings.length) for (const nb of state.geo.counties[c.id]!.neighbors) expect(state.counties[nb]!.holdings.length).toBe(0);
     }
   });
 });

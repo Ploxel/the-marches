@@ -43,7 +43,7 @@ describe("phased battles", () => {
     const { p } = twoArmies(state, 2000, 2000);
     const knight = state.characters.find((c) => c.realm === p.id)!;
     state.armies.find((x) => x.owner === p.id)!.commander = knight.id;
-    step(state);
+    for (let h = 0; h < 6; h++) stepHour(state); // a few hours in: the battle is on
     const bt = state.battles[0]!;
     const defending = bt.advantage[1];
     expect(defending.some((f) => f.label.startsWith("Commander"))).toBe(true);

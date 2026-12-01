@@ -47,8 +47,9 @@ export function countyName(state: GameState, county: number): string {
 
 // ---------- population (v0.2: lives in each county) ----------
 
-const POP_PER_FERTILITY = 34;
-const POP_PER_DEVELOPMENT = 25;
+// v0.5 casillas: one Azgaar cell each, so the land weighs more and development less than per old county.
+const POP_PER_FERTILITY = 120;
+const POP_PER_DEVELOPMENT = 6;
 const FARMS_POP = 1500;
 const CAPITAL_POP = 800;
 const CAPITAL_FACTOR = 1.5;

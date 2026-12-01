@@ -3,7 +3,6 @@
 // peace. Warscore comes from battles, occupation and the war goal. Truces
 // and non-aggression pacts forbid wars; allies join them. Opinion between
 // realms is a sum of named factors so the UI can explain it.
-import { countyName } from "./counties";
 import { blocArea, blocOf, countiesOfRealm, eliminate, sameRealm, setCountyOwner, topLiege } from "./territory";
 import { duchyOf } from "./duchies";
 import type { AdvantageFactor, CasusBelli, GameState, PactKind, PeaceKind, Realm, War } from "./types";
@@ -144,12 +143,17 @@ export function casusBelli(state: GameState, attacker: number, target: number): 
   const theirs = new Set(blocOf(state, target));
   const seen = new Set<number>();
   const border: CasusBelli[] = [];
+  const titles = new Set<number>();
   for (let c = 0; c < state.countyOwner.length; c++) {
     if (!mine.has(state.countyOwner[c]!)) continue;
     for (const nb of state.geo.counties[c]!.neighbors) {
       if (theirs.has(state.countyOwner[nb]!) && !seen.has(nb)) {
         seen.add(nb);
-        border.push({ kind: "border", county: nb });
+        const t = state.countyTitle[nb]!;
+        if (!titles.has(t)) {
+          titles.add(t);
+          border.push({ kind: "county", title: t });
+        }
       }
     }
   }
@@ -178,10 +182,10 @@ export function declareBlocker(state: GameState, attacker: number, target: numbe
   return null;
 }
 
-function cbGoal(state: GameState, target: number, cb: CasusBelli): number[] {
-  if (cb.kind === "border") return [cb.county];
+export function cbGoal(state: GameState, target: number, cb: CasusBelli): number[] {
+  const theirs = new Set(blocOf(state, target));
+  if (cb.kind === "county") return state.countyTitles[cb.title]!.counties.filter((c) => theirs.has(state.countyOwner[c]!));
   if (cb.kind === "duchy") {
-    const theirs = new Set(blocOf(state, target));
     return state.duchies[cb.duchy]!.counties.filter((c) => theirs.has(state.countyOwner[c]!));
   }
   if (cb.kind === "subjugate") return countiesOfRealm(state, target);
@@ -189,7 +193,7 @@ function cbGoal(state: GameState, target: number, cb: CasusBelli): number[] {
 }
 
 export function cbLabel(state: GameState, cb: CasusBelli): string {
-  if (cb.kind === "border") return `Border war for ${countyName(state, cb.county)}`;
+  if (cb.kind === "county") return `War for the ${state.countyTitles[cb.title]!.name}`;
   if (cb.kind === "duchy") return `Claim on the ${state.duchies[cb.duchy]!.name}`;
   if (cb.kind === "independence") return "War of independence";
   return "Subjugation";
@@ -198,7 +202,7 @@ export function cbLabel(state: GameState, cb: CasusBelli): string {
 export function declareWar(state: GameState, attacker: number, target: number, cb: CasusBelli): War | null {
   if (declareBlocker(state, attacker, target)) return null;
   const valid = casusBelli(state, attacker, target).some(
-    (c) => c.kind === cb.kind && (c.kind !== "border" || (cb.kind === "border" && c.county === cb.county)) && (c.kind !== "duchy" || (cb.kind === "duchy" && c.duchy === cb.duchy)),
+    (c) => c.kind === cb.kind && (c.kind !== "county" || (cb.kind === "county" && c.title === cb.title)) && (c.kind !== "duchy" || (cb.kind === "duchy" && c.duchy === cb.duchy)),
   );
   if (!valid) return null;
   return startWar(state, attacker, target, cb);
@@ -302,7 +306,7 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
         if (loser.alive && loser.counties === 0) eliminate(state, loser, war.attacker);
       }
     }
-    text = `${a.name} wins the war against ${d.name}${war.cb.kind === "border" ? ` and takes ${countyName(state, war.goal[0]!)}` : ` and takes ${taken} counties of the ${duchyOf(state, war.goal[0] ?? 0).name}`}.`;
+    text = `${a.name} wins the war against ${d.name}${war.cb.kind === "county" ? ` and takes ${taken} casillas of the ${state.countyTitles[war.cb.title]!.name}` : ` and takes ${taken} casillas of the ${duchyOf(state, war.goal[0] ?? 0).name}`}.`;
     if (d.alive && d.counties === 0) eliminate(state, d, war.attacker);
   } else if (winner === 1) {
     const pay = Math.max(0, Math.min(a.gold, a.income * REPARATIONS_MONTHS));

@@ -26,11 +26,12 @@ import { Markers } from "./render/markers";
 import { Camera } from "./render/camera";
 import { ArmyLayer } from "./render/armyLayer";
 import { BorderLayer, extractEdges } from "./render/borders";
+import { TitleHighlight } from "./render/titleHighlight";
 import { MapDecor } from "./render/mapDecor";
 import { RiverLayer } from "./render/rivers";
 import { RoadLayer } from "./render/roads";
 import { SubGrid } from "./sim/world/subcells";
-import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
+import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openCountyId, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
 import { closeTopModal, gameMenuOpen, initMenus, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
 import { loadGame, saveBlocker, type SaveFile } from "./sim/game/save";
@@ -53,6 +54,7 @@ interface Session {
   camera: Camera;
   armies: ArmyLayer;
   borders: BorderLayer;
+  titleHighlight: TitleHighlight;
   decor: MapDecor;
   territory: Sprite;
   rivers: RiverLayer;
@@ -106,14 +108,16 @@ async function bootstrap(): Promise<void> {
     const fleets = new FleetLayer(state, t);
     const battleView = new BattleView(state, (c) => armies.seatOf(c));
     const armies = new ArmyLayer(state);
-    const borders = new BorderLayer(state, extractEdges(overlay.tileCounty, w.width, w.height));
-    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
+    const edges = extractEdges(overlay.tileCounty, w.width, w.height);
+    const borders = new BorderLayer(state, edges);
+    const titleHighlight = new TitleHighlight(state, edges);
+    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, titleHighlight.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, decor, territory, rivers, roads, sun, weather, fleets, battleView };
+    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, titleHighlight, decor, territory, rivers, roads, sun, weather, fleets, battleView };
   }
 
   const randomSeed = () => Math.floor(Math.random() * 1e6);
@@ -658,6 +662,7 @@ async function bootstrap(): Promise<void> {
     const zoomed = zoomKey !== lastZoomKey;
     lastZoomKey = zoomKey;
     if (zoomed || frame % 5 === 0) session.borders.update(camera.scale);
+    session.titleHighlight.update(state.phase === "play" ? openCountyId() : -1, camera.scale);
     session.decor.update(camera.scale);
     // Realm colour steps back when zoomed in so the land and towns show (borders stay).
     const fade = camera.scale <= 2.5 ? 1 : 1 - (camera.scale - 2.5) / 9;

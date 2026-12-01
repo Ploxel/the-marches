@@ -6,12 +6,14 @@ import { loadTestWorld } from "../worldFixture";
 export function started(seed: number, freezeAi = false): GameState {
   const { world, tiles } = loadTestWorld();
   const state = createGame(world, { seed, tiles });
-  for (let c = 0; c < state.geo.count; c++) {
-    if (!spawnBlocker(state, c)) {
-      spawnPlayer(state, c);
-      break;
-    }
+  // v0.5 casillas have one terrain each: start on open farmland (plains or grassland) like a typical crown.
+  let spot = -1;
+  for (let c = 0; c < state.geo.count && spot < 0; c++) {
+    const t = world.terrain[state.geo.counties[c]!.seat]!;
+    if ((t === 3 || t === 4) && !spawnBlocker(state, c)) spot = c;
   }
+  for (let c = 0; c < state.geo.count && spot < 0; c++) if (!spawnBlocker(state, c)) spot = c;
+  spawnPlayer(state, spot);
   if (freezeAi) for (const r of state.realms) if (r && r.id !== state.playerId) r.nextThinkTick = Infinity;
   return state;
 }
@@ -42,7 +44,7 @@ export function forceWar(state: GameState, attacker: number, defender: number, g
     defender,
     attackers: [attacker],
     defenders: [defender],
-    cb: goal.length ? { kind: "border", county: goal[0]! } : { kind: "subjugate" },
+    cb: goal.length ? { kind: "county", title: state.countyTitle[goal[0]!]! } : { kind: "subjugate" },
     goal,
     startTick: state.tick,
     battleScore: 0,

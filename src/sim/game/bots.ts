@@ -6,14 +6,15 @@ import { UPKEEP_PER_MAN, maxPopulation } from "./economy";
 import { armyQuality } from "./quality";
 import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garrison, maxArmies, mergeArmies, orderMove, raiseArmy } from "./armies";
 import { SHIPS, buildShip, fleetsOf, isPort, shipBlocker, shipCount } from "./navy";
-import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentsOfRealm, startBuilding, upgradeBlocker, upgradeHolding } from "./actions";
+import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentCap, regimentsOfRealm, holdingsOfRealm, startBuilding, upgradeBlocker, upgradeHolding } from "./actions";
 import { countiesOf, levyCap } from "./counties";
 import { bestFreeCommander } from "./characters";
 import { blocOf, borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim, topLiege, vassalsOf } from "./territory";
 import { UNITS } from "./units";
 import { HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtsOf, levelOf } from "./districts";
-import { allies, casusBelli, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
+import { allies, casusBelli, cbGoal, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
 import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
+import { COUNTY_TITLE_COST, countyTitleBlocker, createCountyTitle } from "./titles";
 import { ABSORB_GOLD_PER_COUNTY, absorbBlocker, absorbVassal, grantBlocker, grantCounty, offerVassalage, offerVassalageBlocker } from "./vassals";
 import { domainLimit } from "./economy";
 import { charactersOf } from "./characters";
@@ -61,7 +62,7 @@ function tryFoundHolding(state: GameState, realm: Realm, reserve: number): boole
   const rural = countiesOf(state, realm.id)
     .filter((c) => c.holdings.length === 0)
     .sort((a, b) => b.development - a.development);
-  for (const c of rural.slice(0, 4)) {
+  for (const c of rural.slice(0, 30)) {
     const cell = bestHoldingCell(state, c.id);
     if (cell >= 0 && !holdingBlocker(state, realm, c.id, cell)) {
       return foundHolding(state, realm, c.id, cell, state.rng() < 0.55 ? "castle" : state.rng() < 0.7 ? "city" : "temple");
@@ -73,12 +74,31 @@ function tryFoundHolding(state: GameState, realm: Realm, reserve: number): boole
 /** D-47: spend gold — new counties first, then men-at-arms, then buildings. */
 function invest(state: GameState, realm: Realm): void {
   const reserve = 120;
-  if (tryClaim(state, realm)) return;
+  // v0.5 casillas: settling land never ends, so it must not starve settlements and a standing force.
+  if (holdingsOfRealm(state, realm.id) < domainLimit(state, realm) && tryFoundHolding(state, realm, reserve)) return;
+  const want = Math.max(2, Math.floor(regimentCap(state, realm) * 0.6));
+  const have = regimentsOfRealm(state, realm.id).length;
+  // Gold being saved up for a settlement or a regiment: settlers only get what is left over.
+  // Only the cheapest of the two is set aside, so a poor young crown still sends settlers now and then.
+  let saving = Infinity;
+  if (holdingsOfRealm(state, realm.id) < Math.ceil(domainLimit(state, realm) / 2)) saving = holdingCost(state, realm);
+  if (have < want) {
+    const t = AI_BUY_ORDER[have % AI_BUY_ORDER.length]!;
+    if (realm.upkeep + UNITS[t].upkeep <= realm.income * MAX_UPKEEP_SHARE) {
+      if (realm.gold > UNITS[t].cost + reserve && !buyBlocker(state, realm, t)) {
+        buyRegiment(state, realm, t);
+        return;
+      }
+      saving = Math.min(saving, UNITS[t].cost);
+    }
+  }
+  if (saving === Infinity) saving = 0;
+  if (realm.gold > claimCost(realm) + reserve + saving && tryClaim(state, realm)) return;
   if (tryFoundHolding(state, realm, reserve)) return;
   // v0.4 navy: a coastal crown keeps a small fleet at its capital — warships to guard, transports to carry.
-  if (realm.capital >= 0 && isPort(state, realm.capital) && realm.counties >= 6) {
+  if (realm.capital >= 0 && isPort(state, realm.capital) && realm.counties >= 25) {
     const ships = fleetsOf(state, realm.id).reduce((s, f) => s + shipCount(f), 0);
-    const want = Math.min(8, 2 + Math.floor(realm.counties / 12));
+    const want = Math.min(8, 2 + Math.floor(realm.counties / 50));
     const type: ShipType = ships % 3 === 2 ? "transport" : "warship";
     if (ships < want && realm.gold > SHIPS[type].cost + reserve * 2 + claimCost(realm) && !shipBlocker(state, realm, realm.capital, type)) {
       buildShip(state, realm, realm.capital, type);
@@ -193,9 +213,12 @@ function considerWar(state: GameState, realm: Realm): void {
     if (!cb) {
       let bestF = -Infinity;
       for (const c of cbs) {
-        if (c.kind !== "border") continue;
-        const k = state.counties[c.county]!;
-        const f = state.geo.counties[c.county]!.fertility + k.development * 2 + k.holdings.length * 30;
+        if (c.kind !== "county") continue;
+        let f = 0;
+        for (const cas of cbGoal(state, id, c)) {
+          const k = state.counties[cas]!;
+          f += state.geo.counties[cas]!.fertility * 10 + k.development * 0.5 + k.holdings.length * 30;
+        }
         if (f > bestF) {
           bestF = f;
           cb = c;
@@ -225,6 +248,14 @@ function neighbourRealms(state: GameState, id: number): Set<number> {
 /** D-69: titles, grants and absorption — the feudal housekeeping of an AI kingdom. */
 function manageRealm(state: GameState, realm: Realm): void {
   if (state.rng() > 0.25) return;
+  // v0.5: county titles over casillas held — cheap, and they open wars for the rest of the county.
+  for (const t of state.countyTitles) {
+    if (t.holder || state.countyOwner[t.seat] !== realm.id && !t.counties.some((c) => state.countyOwner[c] === realm.id)) continue;
+    if (realm.gold > COUNTY_TITLE_COST + 100 && !countyTitleBlocker(state, realm, t)) {
+      createCountyTitle(state, realm, t);
+      return;
+    }
+  }
   for (const d of state.duchies) {
     if (realm.gold > TITLE_COST + 150 && !titleBlocker(state, realm, d)) {
       createTitle(state, realm, d);

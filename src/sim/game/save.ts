@@ -11,7 +11,8 @@ import { createGame } from "./createGame";
 import type { GameState } from "./types";
 
 export const SAVE_FORMAT = "the-marches-save";
-export const SAVE_VERSION = 1;
+/** v2 (v0.5): casillas replaced the old counties — older saves describe a different map. */
+export const SAVE_VERSION = 2;
 
 /** JSON has no Infinity or NaN: they travel as {"$num": "Infinity"}. */
 const encode = (_k: string, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? { $num: String(v) } : v);
@@ -67,6 +68,7 @@ export function saveBlocker(file: unknown, world: World): string | null {
   const f = file as Partial<SaveFile> | null;
   if (!f || f.format !== SAVE_FORMAT) return "This is not a The Marches save file.";
   if ((f.version ?? 0) > SAVE_VERSION) return "This save comes from a newer version of the game.";
+  if ((f.version ?? 0) < 2) return "This save is from before casillas (v0.4 or older) and can't be opened on the new map.";
   if (f.worldHash !== world.hash) return `This save belongs to another world (${f.world ?? "unknown"}).`;
   if (!f.state || typeof f.rng !== "number") return "The save file is damaged.";
   return null;

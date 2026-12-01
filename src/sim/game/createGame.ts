@@ -3,7 +3,7 @@
 // the land starts unclaimed for colonisation, and the player picks a
 // starting county during the "spawn" phase (D-16).
 import { createRng } from "../rng";
-import { generateCounties } from "../world/countyGen";
+import { generateCasillas } from "../world/countyGen";
 import { Terrain } from "../world/terrain";
 import type { World, WorldTiles } from "../world/world";
 import { buildLinks } from "./routes";
@@ -12,9 +12,13 @@ import { setupCharacters } from "./characters";
 import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
 import type { GameState, HoldingKind, Realm, RealmKind } from "./types";
-import { generateDuchies } from "./duchies";
+import { countyTitleOf, generateCountyTitles, generateDuchiesFromTitles, grantFullTitles } from "./titles";
 
 const START_POPULATION = 1500;
+/** v0.5 casillas: AI kingdoms start with about a duchy (~30 casillas), minors with a county or two. */
+const KINGDOM_START_POPULATION = 3000;
+const KINGDOM_START_CASILLAS = 30;
+const MINORS_PER_KINGDOM = 3;
 const START_GOLD = 250;
 
 export const PLAYER_COLOR = 0x2346d8;
@@ -73,8 +77,8 @@ function holdingFor(rng: () => number): HoldingKind {
 }
 
 export function createGame(world: World, options: Partial<GameOptions> = {}): GameState {
-  const opts: GameOptions = { seed: 7, kingdoms: 8, minors: 45, playerName: "Your Realm", playerColor: PLAYER_COLOR, ...options };
-  const geo = generateCounties(world, opts.seed);
+  const opts: GameOptions = { seed: 7, kingdoms: 8, minors: 140, playerName: "Your Realm", playerColor: PLAYER_COLOR, ...options };
+  const geo = generateCasillas(world, opts.seed);
   // Without tiles (bare tests) armies move over the county borders with no water rules.
   const links = opts.tiles
     ? buildLinks(world, opts.tiles, geo)
@@ -92,6 +96,8 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     counties: [],
     duchies: [],
     countyDuchy: new Int32Array(geo.count),
+    countyTitles: [],
+    countyTitle: new Int32Array(geo.count),
     nextHoldingId: 1,
     claims: [],
     realms: [makeRealm(0, "", 0, "minor")],
@@ -129,7 +135,8 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     state.counties.push(createCountyData(g.id, holdingFor(rng), dev));
   }
 
-  generateDuchies(state);
+  generateCountyTitles(state);
+  generateDuchiesFromTitles(state);
 
   const player = makeRealm(1, opts.playerName, opts.playerColor, "player");
   player.alive = false; // until spawned
@@ -166,21 +173,34 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     const def = KINGDOMS[k]!;
     const realm = makeRealm(state.realms.length, def.name, def.color, "kingdom");
     state.realms.push(realm);
-    const spot = pick(260);
+    const spot = pick(130);
     if (spot < 0) {
       realm.alive = false;
       continue;
     }
     taken.push(spot);
-    grant(realm, spot, 6);
+    grant(realm, spot, KINGDOM_START_CASILLAS - 1);
     state.counties[spot]!.kind = "castle";
     state.counties[spot]!.development += 5;
-    seedRealmPopulation(state, realm.id, START_POPULATION);
+    seedRealmPopulation(state, realm.id, KINGDOM_START_POPULATION);
     realm.nextThinkTick = 10 + k * 2;
     setupCharacters(state, realm.id, 2);
     state.regiments.push({ id: state.nextRegimentId++, owner: realm.id, type: "spearmen", size: REGIMENT_SIZE, army: 0 });
   }
 
+  // v0.5: the world is vast, so each kingdom starts ringed by a few minor lords it will meet early.
+  const kingdomSpots = [...taken];
+  const near = (around: number): number => {
+    const A = geo.counties[around]!;
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const c = Math.floor(rng() * geo.count);
+      const g = geo.counties[c]!;
+      const d = Math.hypot(g.x - A.x, g.y - A.y);
+      if (d < 20 || d > 36 || state.countyOwner[c] !== 0 || world.terrain[g.seat] === Terrain.Mountains || g.neighbors.length < 2) continue;
+      if (farFrom(c, 14)) return c;
+    }
+    return -1;
+  };
   const usedNames = new Set<string>();
   for (let k = 0; k < opts.minors; k++) {
     let name = "";
@@ -190,18 +210,20 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     usedNames.add(name);
     const realm = makeRealm(state.realms.length, name, MINOR_COLOR, "minor");
     state.realms.push(realm);
-    const spot = pick(110);
+    const ring = k < kingdomSpots.length * MINORS_PER_KINGDOM ? kingdomSpots[k % kingdomSpots.length]! : -1;
+    const spot = ring >= 0 ? near(ring) : pick(45);
     if (spot < 0) {
       realm.alive = false;
       continue;
     }
     taken.push(spot);
-    grant(realm, spot, Math.floor(rng() * 5));
-    seedRealmPopulation(state, realm.id, 400 + realm.fertility * 8);
+    grant(realm, spot, 2 + Math.floor(rng() * 9));
+    seedRealmPopulation(state, realm.id, 200 + realm.fertility * 40);
     realm.gold = 0;
     setupCharacters(state, realm.id, 0);
   }
 
+  for (const r of state.realms) if (r?.alive) grantFullTitles(state, r.id);
   fillLevies(state);
   state.changed.length = 0;
   return state;
@@ -228,7 +250,8 @@ export function spawnBlocker(state: GameState, county: number): string | null {
   if (county < 0) return "Choose a county on land.";
   if (state.countyOwner[county] !== 0) return "That county already has a lord — pick unclaimed land.";
   if (state.world.terrain[state.geo.counties[county]!.seat] === Terrain.Mountains) return "Too rugged to rule from — pick lower ground.";
-  if (state.geo.counties[county]!.neighbors.some((nb) => state.countyOwner[nb] !== 0)) {
+  const title = countyTitleOf(state, county);
+  if (title.counties.some((c) => state.countyOwner[c] !== 0) || state.geo.counties[county]!.neighbors.some((nb) => state.countyOwner[nb] !== 0)) {
     return "Too close to another realm — leave some room.";
   }
   return null;
@@ -241,8 +264,9 @@ export function spawnPlayer(state: GameState, county: number): boolean {
   setCountyOwner(state, county, player.id);
   player.capital = county;
   seatHolding(state, county);
-  const nb = state.geo.counties[county]!.neighbors.find((c) => state.countyOwner[c] === 0);
-  if (nb !== undefined) setCountyOwner(state, nb, player.id);
+  // v0.5: the player starts with the county title around the chosen casilla (~5 casillas).
+  for (const c of countyTitleOf(state, county).counties) if (state.countyOwner[c] === 0) setCountyOwner(state, c, player.id);
+  grantFullTitles(state, player.id);
   state.counties[county]!.kind = "castle";
   state.counties[county]!.development += 5;
   seedRealmPopulation(state, player.id, START_POPULATION);

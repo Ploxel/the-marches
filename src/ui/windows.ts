@@ -2,6 +2,7 @@
 // Built in CK3's look inside the side panel: Realm, Character, Economy (a
 // Victoria-like budget in gold), Military, Vassals, Ledger, and placeholder
 // windows for systems still to come, each saying what it will hold.
+import { countyTitlesOf } from "../sim/game/titles";
 import type { GameState } from "../sim/game/types";
 import { armiesOf, availableLevies, maxArmies } from "../sim/game/armies";
 import { manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
@@ -65,14 +66,16 @@ export function renderWindow(state: GameState, id: string): string {
       const ruler = rulerOf(state, p.id);
       const titles = titlesOf(state, p.id);
       const held = countiesOf(state, p.id).reduce((s, c) => s + c.holdings.length, 0);
-      let h = head(p.name, `Kingdom · ${p.counties} counties`, p.color);
+      let h = head(p.name, `Kingdom · ${p.counties} casillas`, p.color);
       h += row("Ruler", ruler ? ruler.name : "—");
       h += row("Capital", p.capital >= 0 ? countyName(state, p.capital) : "—");
       h += row("Land", `${((blocArea(state, p.id) / state.world.landArea) * 100).toFixed(1)}% of Avantrere`);
       h += row("People", formatCount(p.population));
       h += row("Domain", `${held} / ${domainLimit(state, p)} settlements`, partsTip("Domain limit", [], domainLimit(state, p), "settlements", "Settlements you hold yourself. Above the limit, income falls 4 % per settlement. Stewardship and titles raise it."));
       h += section(`Titles (${titles.length})`);
-      h += titles.length ? titles.map((d) => row(d.name, "Duchy")).join("") : `<div class="spSub">No duchy titles yet: hold most of a duchy's counties to create one (county window).</div>`;
+      const ct = countyTitlesOf(state, p.id);
+      if (ct.length) h += `<div class="spSub">${ct.length} county titles: ${ct.slice(0, 6).map((t) => t.name.replace("County of ", "")).join(", ")}${ct.length > 6 ? "…" : ""}</div>`;
+      h += titles.length ? titles.map((d) => row(d.name, "Duchy")).join("") : `<div class="spSub">No duchy titles yet: hold most of a duchy's casillas to create one (casilla window).</div>`;
       h += section("Laws and succession");
       h += soonBox("Crown authority, succession (partition, primogeniture, elective) and realm laws.");
       h += section("Dynasty");

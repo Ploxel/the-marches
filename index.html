@@ -202,6 +202,13 @@
       .hPick em { font-style: normal; color: var(--muted); font-size: 10px; }
       .spBtn svg { width: 20px; height: 20px; }
 
+      .titleBox { border: 1px solid var(--panel-edge); border-radius: 4px; padding: 5px 7px; background: rgba(0,0,0,0.18); display: flex; flex-direction: column; gap: 4px; }
+      .casPips { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+      .casPips i { width: 12px; height: 12px; border-radius: 50%; background: rgba(58,20,16,0.6); border: 1.5px solid var(--red); box-sizing: border-box; }
+      .casPips i.mine { background: var(--gold); border-color: #2a1f14; }
+      .casPips i.theirs { background: #6b6b6b; border-color: #333; }
+      .casPips i.here { outline: 2px solid #fff4d6; outline-offset: 1px; }
+      .casPips .spSub { margin-left: 6px; }
       /* ---------- Menus (v0.3) ---------- */
       body.inMenu #realmCard, body.inMenu #clockPanel, body.inMenu #feed, body.inMenu #mapModes,
       body.inMenu #spawnToast, body.inMenu #hoverCard, body.inMenu #topBar, body.inMenu #leftRail, body.inMenu #outliner { display: none !important; }

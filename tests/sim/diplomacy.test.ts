@@ -38,11 +38,14 @@ describe("diplomacy", () => {
     const n = neighbour(state);
     expect(n).toBeGreaterThan(0);
     const cbs = casusBelli(state, p, n);
-    const border = cbs.find((c) => c.kind === "border")!;
+    const border = cbs.find((c) => c.kind === "county")!;
     expect(border).toBeDefined();
     expect(declareBlocker(state, p, n)).toBeNull();
     const war = declareWar(state, p, n, border)!;
-    expect(war.goal).toEqual([border.kind === "border" ? border.county : -1]);
+    // v0.5: the goal is every casilla of the county title that they hold.
+    const title = border.kind === "county" ? state.countyTitles[border.title]! : null;
+    expect(war.goal.length).toBeGreaterThan(0);
+    expect(war.goal.every((c) => title!.counties.includes(c) && state.countyOwner[c] === n)).toBe(true);
     expect(atWar(state, p, n)).toBe(true);
     expect(declareBlocker(state, p, n)).toMatch(/Already/);
     // A realm far away has no casus belli.
@@ -66,13 +69,13 @@ describe("diplomacy", () => {
     const state = started(41, true);
     const p = state.playerId;
     const n = neighbour(state);
-    const cb = casusBelli(state, p, n).find((c) => c.kind === "border")!;
+    const cb = casusBelli(state, p, n).find((c) => c.kind === "county")!;
     const war = declareWar(state, p, n, cb)!;
     const goal = war.goal[0]!;
     expect(warscore(state, war)).toBe(0);
     const taxBefore = countyTax(state, state.counties[goal]!);
     expect(taxBefore).toBeGreaterThan(0);
-    state.counties[goal]!.occupier = p;
+    for (const c of war.goal) state.counties[c]!.occupier = p; // the whole county is held
     expect(countyTax(state, state.counties[goal]!)).toBe(0);
     const parts = warscoreParts(state, war);
     expect(parts.some((x) => x.label === "War goal held" && x.value === 25)).toBe(true);

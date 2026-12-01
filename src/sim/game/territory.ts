@@ -5,9 +5,11 @@ import type { GameState, Realm } from "./types";
 import { addCountyPop, takeRealmPop } from "./counties";
 
 export const CLAIM_DAYS = 45;
-const CLAIM_BASE_GOLD = 90;
+/** v0.5 casillas: settling one casilla (~265 km²) costs less, but the price climbs with every three you hold. */
+const CLAIM_BASE_GOLD = 40;
 const CLAIM_GOLD_GROWTH = 1.035;
-const CLAIM_SETTLERS = 150;
+const CLAIM_GROWTH_PER = 3;
+const CLAIM_SETTLERS = 40;
 const MAX_CLAIMS = 2;
 
 export function setCountyOwner(state: GameState, county: number, owner: number): void {
@@ -108,6 +110,7 @@ export function eliminate(state: GameState, realm: Realm, by: number): void {
   for (const v of vassalsOf(state, realm.id)) state.realms[v]!.liege = 0;
   realm.liege = 0;
   for (const d of state.duchies) if (d.holder === realm.id) d.holder = 0;
+  for (const t of state.countyTitles) if (t.holder === realm.id) t.holder = 0;
   // Remnant counties go to the conqueror (or fall back to unclaimed land).
   for (const c of countiesOfRealm(state, realm.id)) setCountyOwner(state, c, by);
   state.claims = state.claims.filter((c) => c.realm !== realm.id);
@@ -122,15 +125,15 @@ export function eliminate(state: GameState, realm: Realm, by: number): void {
 }
 
 export function claimCost(realm: Realm): number {
-  return Math.round(CLAIM_BASE_GOLD * Math.pow(CLAIM_GOLD_GROWTH, realm.counties));
+  return Math.round(CLAIM_BASE_GOLD * Math.pow(CLAIM_GOLD_GROWTH, realm.counties / CLAIM_GROWTH_PER));
 }
 
 export function claimBlocker(state: GameState, realm: Realm, county: number): string | null {
-  if (state.countyOwner[county] !== 0) return "This county already has a lord.";
-  if (state.claims.some((c) => c.county === county)) return "Someone is already settling this county.";
+  if (state.countyOwner[county] !== 0) return "This casilla already has a lord.";
+  if (state.claims.some((c) => c.county === county)) return "Someone is already settling this casilla.";
   if (state.claims.filter((c) => c.realm === realm.id).length >= MAX_CLAIMS) return `At most ${MAX_CLAIMS} settlements at a time.`;
   if (!state.geo.counties[county]!.neighbors.some((nb) => state.countyOwner[nb] === realm.id)) {
-    return "You can only settle counties next to your own.";
+    return "You can only settle casillas next to your own.";
   }
   if (realm.gold < claimCost(realm)) return `Not enough gold — need ${claimCost(realm)}.`;
   if (realm.population < CLAIM_SETTLERS * 2) return "Not enough people to send settlers.";

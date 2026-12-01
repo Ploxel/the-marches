@@ -13,6 +13,7 @@ import { charactersTick } from "./characters";
 import { blocArea, claimsTick, startClaim } from "./territory";
 import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./diplomacy";
 import { createTitle, duchiesTick } from "./duchies";
+import { countyTitlesTick, createCountyTitle } from "./titles";
 import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
 import { townsTick } from "./towns";
 import { buildRoad, roadsTick, ROAD_NAMES } from "./roads";
@@ -116,6 +117,11 @@ function applyCommand(state: GameState, cmd: Command): void {
     case "breakPact":
       if (playing) breakPact(state, player.id, cmd.target);
       return;
+    case "createCountyTitle": {
+      const t = state.countyTitles[cmd.title];
+      if (playing && t) createCountyTitle(state, player, t);
+      return;
+    }
     case "createTitle": {
       const d = state.duchies[cmd.duchy];
       if (playing && d) createTitle(state, player, d);
@@ -212,6 +218,7 @@ function stepDay(state: GameState): void {
   diplomacyTick(state);
   vassalsTick(state);
   duchiesTick(state);
+  countyTitlesTick(state);
   countiesTick(state);
   townsTick(state);
   roadsTick(state, (road) => {

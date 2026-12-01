@@ -26,6 +26,7 @@ import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
 import { BUILDINGS, BUILDING_IDS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
 import { TITLE_COST, duchyHeld, duchyOf, titleBlocker, titlesOf } from "../sim/game/duchies";
+import { COUNTY_TITLE_COST, COUNTY_TITLE_SHARE, countyTitleBlocker, countyTitleOf, titleHeld } from "../sim/game/titles";
 import { LEVY_SHARE, TAX_SHARE, vassalTribute } from "../sim/game/economy";
 import { OBLIGATION_TEXT, absorbBlocker, grantBlocker, offerVassalageBlocker, revokeBlocker, vassalageScore, VASSAL_ACCEPT, ABSORB_GOLD_PER_COUNTY } from "../sim/game/vassals";
 import { blocArea, topLiege, vassalsOf } from "../sim/game/territory";
@@ -33,6 +34,7 @@ import type { BuildingId, CasusBelli, Command, GameState, HoldingKind, PactKind,
 import {
   allies,
   casusBelli,
+  cbGoal,
   cbLabel,
   declareBlocker,
   opinionFactors,
@@ -123,6 +125,11 @@ export function openWindow(id: string): void {
   mode = mode?.kind === "window" && mode.id === id ? null : { kind: "window", id };
 }
 /** Which rail window is open ("diplomacy" included), if any. */
+/** The casilla whose window is open, or −1 (the map outlines its county title). */
+export function openCountyId(): number {
+  return mode?.kind === "county" ? mode.county : -1;
+}
+
 export function activeWindow(): string | null {
   return mode?.kind === "window" ? mode.id : mode?.kind === "diplomacy" ? "diplomacy" : null;
 }
@@ -174,8 +181,13 @@ function onAction(act: string, arg: string): void {
       if (mode?.kind === "county") issue({ kind: "convert", county: mode.county, holding: arg as HoldingKind });
       break;
     case "place":
-      if (mode?.kind === "county") onPlace(mode.county, arg as HoldingKind);
+      // v0.5 casillas: a casilla is one cell, so the settlement goes straight onto it.
+      if (mode?.kind === "county") issue({ kind: "foundHolding", county: mode.county, cell: stateRef.geo.counties[mode.county]!.seat, holding: arg as HoldingKind });
+      void onPlace;
       return;
+    case "countyTitle":
+      issue({ kind: "createCountyTitle", title: Number(arg) });
+      break;
     case "raiseHere":
       if (mode?.kind === "county") openRaise(mode.county);
       return;
@@ -198,7 +210,7 @@ function onAction(act: string, arg: string): void {
       return;
     case "declare":
       if (mode?.kind === "realm") {
-        const cb: CasusBelli = arg === "subjugate" ? { kind: "subjugate" } : arg.startsWith("duchy:") ? { kind: "duchy", duchy: Number(arg.slice(6)) } : { kind: "border", county: Number(arg) };
+        const cb: CasusBelli = arg === "subjugate" ? { kind: "subjugate" } : arg.startsWith("duchy:") ? { kind: "duchy", duchy: Number(arg.slice(6)) } : { kind: "county", title: Number(arg) };
         issue({ kind: "declareWar", target: mode.realm, cb });
       }
       break;
@@ -267,7 +279,8 @@ function renderCounty(state: GameState, id: number): string {
   const km2 = Math.round(geo.area * state.world.kmPerTile ** 2);
   if (!owner) {
     const claim = state.claims.find((c) => c.county === id);
-    let html = header(geo.name, `Unclaimed · ${terrain} · ${formatCount(km2)} km²`);
+    let html = header(geo.name, `Unclaimed casilla · ${terrain} · ${formatCount(km2)} km²`);
+    html += duchySection(state, id);
     html += `<div class="spRow"><span>Development</span><b>${county.development.toFixed(1)}</b></div>`;
     html += `<div class="spRow"><span>Fertility</span><b>${geo.fertility.toFixed(1)}</b></div>`;
     if (claim) {
@@ -281,7 +294,7 @@ function renderCounty(state: GameState, id: number): string {
     return html;
   }
   const capital = owner.capital === id;
-  let html = header(geo.name, `${holding.label}${capital ? " · Capital" : ""} · ${owner.name} · ${terrain}`, owner.color);
+  let html = header(geo.name, `${county.holdings.length ? holding.label : "Rural casilla"}${capital ? " · Capital" : ""} · ${owner.name} · ${terrain}`, owner.color);
   if (county.occupier) {
     const occ = state.realms[county.occupier]!;
     html += `<div class="spWarn" style="border-color:${hex(occ.color)}">Occupied by ${occ.name} — yields nothing to its owner until peace.</div>`;
@@ -336,7 +349,7 @@ function renderCounty(state: GameState, id: number): string {
     }
     const land = state.links[id]!.filter((l) => !l.sea);
     if (land.length) {
-      html += `<div class="spSection">Roads <span class="spSub">— to the neighbouring counties</span></div>`;
+      html += `<div class="spSection">Roads <span class="spSub">— to the neighbouring casillas</span></div>`;
       for (const l of land) {
         const road = roadBetween(state, id, l.to);
         const level = road?.level ?? 0;
@@ -424,7 +437,7 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
   for (let k = list.length + (canFound ? 1 : 0); k < MAX_HOLDINGS_PER_COUNTY; k++) html += `<span class="hTab empty">${EMPTY_ICON}</span>`;
   html += `</div>`;
   if (!sel) {
-    html += `<div class="spSub">${list.length ? "" : "Rural land — no town, castle or temple yet. It yields little until you found one. "}Choose the kind, then the spot on the map.</div>`;
+    html += `<div class="spSub">${list.length ? "" : "Rural land — no town, castle or temple yet. It yields little until you found one. "}One settlement per casilla, never next to another.</div>`;
     if (canFound) {
       const cost = holdingCost(state, player);
       html += `<div class="spGrid three">`;
@@ -501,16 +514,27 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
   return html;
 }
 
-/** D-63/D-64: the county's duchy, its title and the player's share. */
+/** D-63/D-64 + v0.5: the casilla's county title and duchy, their holders and the player's share. */
 function duchySection(state: GameState, county: number): string {
   const d = duchyOf(state, county);
   const p = state.realms[state.playerId]!;
+  const t = countyTitleOf(state, county);
+  const tHolder = t.holder ? state.realms[t.holder]! : null;
+  const tHeld = p.alive ? titleHeld(state, t, p.id) : 0;
+  const need = Math.floor(t.counties.length * COUNTY_TITLE_SHARE) + 1;
+  let out = `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>${t.counties.length} casillas. Hold ${need} to create the title: +5 % tax there and a war claim on the rest. On the map, gold marks are yours, red crosses are missing.`)}><span>${t.name}</span><b>${tHolder ? `<span style="color:${readable(tHolder.color)}">${tHolder.name}</span>` : "untitled"}</b></div>`;
+  out += `<div class="casPips">${t.counties.map((c) => `<i class="${state.countyOwner[c] === p.id ? "mine" : state.countyOwner[c] ? "theirs" : ""}${c === county ? " here" : ""}" title="${countyName(state, c)}"></i>`).join("")}<span class="spSub">you hold ${tHeld}/${t.counties.length}</span></div>`;
+  if (tHeld > 0 && t.holder !== p.id) {
+    const why = countyTitleBlocker(state, p, t);
+    out += `<button class="spBtn wide" data-act="countyTitle" data-arg="${t.id}" ${why ? "disabled" : ""} title="${why ?? ""}">Create title: ${t.name}<small>${why ?? `${COUNTY_TITLE_COST} gold`}</small></button>`;
+  }
+  out += `</div>`;
   const holder = d.holder ? state.realms[d.holder]! : null;
   const held = p.alive ? duchyHeld(state, d, p.id) : 0;
-  let html = `<div class="spRow"><span>${d.name}</span><b>${holder ? `<span style="color:${readable(holder.color)}">${holder.name}</span>` : "untitled"}</b></div>`;
+  let html = out + `<div class="spRow"><span>${d.name}</span><b>${holder ? `<span style="color:${readable(holder.color)}">${holder.name}</span>` : "untitled"}</b></div>`;
   if (held > 0 && d.holder !== p.id) {
     const why = titleBlocker(state, p, d);
-    html += `<button class="spBtn wide" data-act="title" data-arg="${d.id}" ${why ? "disabled" : ""} title="${why ?? "+10 % tax in its counties, +1 domain limit, and a claim on the rest of the duchy."}">Create title: ${d.name}<small>${why ?? `${TITLE_COST} gold · you hold ${held}/${d.counties.length}`}</small></button>`;
+    html += `<button class="spBtn wide" data-act="title" data-arg="${d.id}" ${why ? "disabled" : ""} title="${why ?? "+10 % tax in its counties, +1 domain limit, and a claim on the rest of the duchy."}">Create title: ${d.name}<small>${why ?? `${TITLE_COST} gold · you hold ${held}/${d.counties.length} casillas`}</small></button>`;
   }
   return html;
 }
@@ -632,7 +656,7 @@ function renderRealm(state: GameState, id: number): string {
   const realm = state.realms[id];
   if (!realm?.alive) return header("Fallen realm", "This realm is no more.");
   const p = state.playerId;
-  let html = header(realm.name, `${KIND_TEXT[realm.kind]} · ${realm.counties} counties · ${relationText(state, id)}`, realm.color);
+  let html = header(realm.name, `${KIND_TEXT[realm.kind]} · ${realm.counties} casillas · ${relationText(state, id)}`, realm.color);
   html += `<div class="spRow"><span>Strength</span><b>${formatCount(realmStrength(state, id))}</b><span class="spSub">you ${formatCount(realmStrength(state, p))}</span></div>`;
   const al = allies(state, id);
   if (al.length) html += `<div class="spRow"><span>Allies</span><b>${sideNames(state, al)}</b></div>`;
@@ -675,12 +699,12 @@ function renderRealm(state: GameState, id: number): string {
   html += cbs
     .slice(0, 6)
     .map((cb) => {
-      const arg = cb.kind === "border" ? String(cb.county) : cb.kind === "duchy" ? `duchy:${cb.duchy}` : cb.kind;
-      const goal = cb.kind === "subjugate" ? "they become your vassal" : cb.kind === "duchy" ? "their counties in the duchy" : "one county";
+      const arg = cb.kind === "county" ? String(cb.title) : cb.kind === "duchy" ? `duchy:${cb.duchy}` : cb.kind;
+      const goal = cb.kind === "subjugate" ? "they become your vassal" : cb.kind === "duchy" ? "their casillas in the duchy" : `${cbGoal(state, id, cb).length} casillas`;
       return `<button class="spBtn wide danger" data-act="declare" data-arg="${arg}" title="Aggression costs opinion with everyone.">${cbLabel(state, cb)}<small>goal: ${goal}</small></button>`;
     })
     .join("");
-  if (cbs.length > 6) html += `<div class="spSub">+${cbs.length - 6} more border counties — open one of them to claim it.</div>`;
+  if (cbs.length > 6) html += `<div class="spSub">+${cbs.length - 6} more border counties to claim.</div>`;
   const ally = al.filter((a) => a !== p);
   if (ally.length) html += `<div class="spSub">Their allies ${sideNames(state, ally)} will join the war.</div>`;
   return html;
@@ -755,7 +779,7 @@ function renderDiplomacy(state: GameState): string {
         .map((v) => {
           const r = state.realms[v]!;
           const op = opinionFactors(state, v, p).reduce((s, f) => s + f.value, 0);
-          return `<button class="spBtn wide realmRow" data-act="realm" data-arg="${v}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${OBLIGATION_TEXT[r.obligation]} obligations · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} counties</small></button>`;
+          return `<button class="spBtn wide realmRow" data-act="realm" data-arg="${v}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${OBLIGATION_TEXT[r.obligation]} obligations · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} casillas</small></button>`;
         })
         .join("")
     : `<div class="spSub">None yet — grant counties to your knights, offer vassalage to minors, or win a subjugation war.</div>`;
@@ -777,7 +801,7 @@ function renderDiplomacy(state: GameState): string {
   html += rows
     .map(
       ({ r, op }) =>
-        `<button class="spBtn wide realmRow" data-act="realm" data-arg="${r.id}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${relationText(state, r.id)} · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} counties</small></button>`,
+        `<button class="spBtn wide realmRow" data-act="realm" data-arg="${r.id}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${relationText(state, r.id)} · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} casillas</small></button>`,
     )
     .join("");
   return html;

@@ -16,7 +16,7 @@ export function regimentCapParts(state: GameState, realm: Realm): { label: strin
   for (let c = 0; c < state.countyOwner.length; c++) if (state.countyOwner[c] === realm.id && hasDistrict(state.counties[c]!, "barracks")) barracks++;
   return [
     { label: "Crown", value: 2 },
-    { label: `Counties (${realm.counties}, one per 4)`, value: Math.ceil(realm.counties / 4) },
+    { label: `Casillas (${realm.counties}, one per 12)`, value: Math.ceil(realm.counties / 12) },
     { label: `Barracks (${barracks})`, value: barracks },
     { label: "Duchy titles", value: titlesOf(state, realm.id).length },
   ];
@@ -162,8 +162,15 @@ export function militaryTick(state: GameState): void {
 
 // ---------- holdings: settlements founded at a chosen spot ----------
 
-export const HOLDING_MIN_SPACING = 11; // tiles (~45 km) to any other settlement
-export const MAX_HOLDINGS_PER_COUNTY = 3;
+/** v0.5 casillas: one settlement per casilla, none in a neighbouring casilla; this radius only draws the ghost. */
+export const HOLDING_MIN_SPACING = 6; // tiles (~24 km)
+export const MAX_HOLDINGS_PER_COUNTY = 1;
+
+/** A settlement stands (or is being founded) in this casilla or one next to it. */
+export function settlementNearby(state: GameState, county: number): boolean {
+  if (state.counties[county]!.holdings.length) return true;
+  return state.geo.counties[county]!.neighbors.some((nb) => state.counties[nb]!.holdings.length > 0);
+}
 export const HOLDING_DAYS = 150;
 const HOLDING_BASE_COST = 180;
 const HOLDING_COST_GROWTH = 1.12;
@@ -198,8 +205,8 @@ export function nearestHoldingDistance(state: GameState, cell: number): number {
 export function holdingBlocker(state: GameState, realm: Realm, county: number, cell: number): string | null {
   if (state.countyOwner[county] !== realm.id) return "You can only found settlements in your own counties.";
   if (state.geo.cellCounty[cell] !== county || state.world.water[cell]) return "Pick a spot on land inside this county.";
-  if (state.counties[county]!.holdings.length >= MAX_HOLDINGS_PER_COUNTY) return `At most ${MAX_HOLDINGS_PER_COUNTY} settlements per county.`;
-  if (nearestHoldingDistance(state, cell) < HOLDING_MIN_SPACING) return "Too close to another settlement.";
+  if (state.counties[county]!.holdings.length >= MAX_HOLDINGS_PER_COUNTY) return "This casilla already has its settlement.";
+  if (settlementNearby(state, county)) return "Too close to another settlement — leave a casilla between them.";
   if (realm.gold < holdingCost(state, realm)) return `Not enough gold — need ${holdingCost(state, realm)}.`;
   return null;
 }
@@ -240,7 +247,7 @@ export function bestHoldingCell(state: GameState, county: number): number {
   let bestScore = -Infinity;
   for (const cell of state.geo.counties[county]!.cells) {
     if (w.water[cell] || w.terrain[cell] === 7) continue;
-    if (nearestHoldingDistance(state, cell) < HOLDING_MIN_SPACING) continue;
+    if (settlementNearby(state, county)) continue;
     const score = w.fertility[cell]! * 3 + (w.river[cell] ? 4 : 0) + (w.coast[cell] ? 2.5 : 0) + w.pop[cell]! * 0.3;
     if (score > bestScore) {
       bestScore = score;

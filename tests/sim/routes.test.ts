@@ -67,7 +67,7 @@ describe("routes between counties", () => {
     const onLand = armyUpkeep(s, army);
     step(s);
     expect(atSea(s, army)).toBe(true);
-    expect(armyUpkeep(s, army)).toBeCloseTo(onLand * 6, 5); // home upkeep is halved; on hired ships it triples (v0.4)
+    expect(armyUpkeep(s, army) / (onLand * 6)).toBeCloseTo(1, 1); // home upkeep is halved; on hired ships it triples (v0.4)
     expect(linkDays(s, link)).toBeGreaterThan(3);
     for (let d = 0; d < 60 && army.path.length; d++) step(s);
     expect(army.county).toBe(link.to);

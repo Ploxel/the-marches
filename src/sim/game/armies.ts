@@ -42,7 +42,7 @@ const SIEGE_MAX_DAYS = 240;
 const ATTRITION_PER_DAY = 0.004; // of men above the supply limit
 
 export function maxArmies(realm: Realm): number {
-  return Math.min(8, 1 + Math.floor(realm.counties / 14));
+  return Math.min(8, 1 + Math.floor(realm.counties / 40));
 }
 
 export function countyTerrain(state: GameState, county: number): number {
@@ -397,8 +397,13 @@ export function fortLevel(state: GameState, county: number): number {
 }
 
 /** Siege progress needed (in days at the base rate of 1/day): 30 + 25 per fort level, more with development. */
+/** v0.5 casillas: open country without a settlement is taken in a few days, not besieged. */
+export const RURAL_OCCUPY_DAYS = 3;
+export const isRural = (state: GameState, county: number) => !state.counties[county]!.holdings.some((h) => h.daysLeft <= 0);
+
 export function siegeDaysNeeded(state: GameState, county: number): number {
   const data = state.counties[county]!;
+  if (isRural(state, county)) return RURAL_OCCUPY_DAYS;
   return Math.min(SIEGE_MAX_DAYS, (SIEGE_BASE_DAYS + 25 * fortLevel(state, county)) * (1 + data.development / 120));
 }
 
@@ -591,7 +596,7 @@ export function armiesTick(state: GameState): void {
       }
       army.state = "siege";
       army.siege += dailySiege(state, army).rate / siegeDaysNeeded(state, army.county);
-      if (state.tick >= (army.siegeNext ?? 0)) {
+      if (state.tick >= (army.siegeNext ?? 0) && !isRural(state, army.county)) {
         army.siegeNext = state.tick + SIEGE_EVENT_DAYS;
         siegeEvent(state, army);
       }

@@ -9,8 +9,9 @@ import type { GameState } from "../sim/game/types";
 import { topLiege } from "../sim/game/territory";
 
 const INK = 0x1d1610;
-const COUNTY_LINES_FROM = 1.3; // px per tile
-const DUCHY_LINES_FROM = 0.75;
+const CASILLA_LINES_FROM = 2.2; // px per tile
+const COUNTY_LINES_FROM = 1.1;
+const DUCHY_LINES_FROM = 0.6;
 
 interface Edge {
   a: number;
@@ -41,7 +42,7 @@ export function extractEdges(tileCounty: Int32Array, W: number, H: number): Edge
     if (a < 0 || b < 0) return; // coastlines are left to the fill
     const lo = Math.min(a, b);
     const hi = Math.max(a, b);
-    const key = lo * 65536 + hi;
+    const key = lo * 65536 + hi; // casillas < 65,536 (33k land cells)
     let g = groups.get(key);
     if (!g) groups.set(key, (g = []));
     g.push(x0, y0, x1, y1);
@@ -118,37 +119,67 @@ export class BorderLayer {
   readonly container = new Container();
   private shadow = new Graphics();
   private realm = new Graphics();
+  /** v0.5: fixed geography — casilla, county-title and duchy lines — drawn once as crisp 1-px lines. */
+  private casilla = new Graphics();
   private county = new Graphics();
   private duchy = new Graphics();
   private vassal = new Graphics();
   private signature = "";
+  private zoomKey = NaN;
+  private ownHash = -1;
 
   constructor(private state: GameState, private edges: Edge[]) {
     this.container.eventMode = "none";
-    this.container.addChild(this.county, this.duchy, this.vassal, this.shadow, this.realm);
+    this.container.addChild(this.casilla, this.county, this.duchy, this.vassal, this.shadow, this.realm);
+    this.buildStatic();
   }
 
-  /** Rebuild when ownership or the zoom bucket changes. */
+  private buildStatic(): void {
+    const { countyDuchy: duchyOf, countyTitle: titleOf } = this.state;
+    const used = { casilla: 0, county: 0, duchy: 0 };
+    for (const e of this.edges) {
+      const kind = duchyOf[e.a] !== duchyOf[e.b] ? "duchy" : titleOf[e.a] !== titleOf[e.b] ? "county" : "casilla";
+      const g = this[kind];
+      for (const line of e.lines) {
+        if (line.length < 4) continue;
+        g.moveTo(line[0]!, line[1]!);
+        for (let k = 2; k < line.length; k += 2) g.lineTo(line[k]!, line[k + 1]!);
+        used[kind]++;
+      }
+    }
+    if (used.casilla) this.casilla.stroke({ width: 1, pixelLine: true, color: INK, alpha: 0.13 });
+    if (used.county) this.county.stroke({ width: 1, pixelLine: true, color: INK, alpha: 0.32 });
+    if (used.duchy) this.duchy.stroke({ width: 1, pixelLine: true, color: 0x6b4a22, alpha: 0.55 });
+  }
+
+  /** Rebuild realm lines when ownership or the zoom bucket changes; the fixed lines only toggle. */
   update(pxPerTile: number): void {
+    this.casilla.visible = pxPerTile >= CASILLA_LINES_FROM;
+    this.county.visible = pxPerTile >= COUNTY_LINES_FROM;
+    this.duchy.visible = pxPerTile >= DUCHY_LINES_FROM;
     const zoomKey = Math.round(Math.log2(pxPerTile) * 3);
     const o = this.state.countyOwner;
-    const top = Array.from(o, (x) => (x ? topLiege(this.state, x) : 0));
-    const sig = `${zoomKey}|${o.join(",")}|${top.join(",")}`;
-    if (sig === this.signature) return;
-    this.signature = sig;
+    // Cheap rolling hash over owners and their top lieges (33k casillas: no string building per frame).
+    let h = 0;
+    const top = new Int32Array(o.length);
+    for (let i = 0; i < o.length; i++) {
+      const t = o[i] ? topLiege(this.state, o[i]!) : 0;
+      top[i] = t;
+      h = (Math.imul(h, 31) + o[i]! * 977 + t) | 0;
+    }
+    if (zoomKey === this.zoomKey && h === this.ownHash) return;
+    this.zoomKey = zoomKey;
+    this.ownHash = h;
     const inv = 1 / pxPerTile;
-    const duchyOf = this.state.countyDuchy;
-    const showCounties = pxPerTile >= COUNTY_LINES_FROM;
-    const showDuchies = pxPerTile >= DUCHY_LINES_FROM;
-    for (const g of [this.shadow, this.realm, this.county, this.duchy, this.vassal]) g.clear();
-    const used = { realm: 0, county: 0, duchy: 0, vassal: 0 };
+    for (const g of [this.shadow, this.realm, this.vassal]) g.clear();
+    const used = { realm: 0, vassal: 0 };
     for (const e of this.edges) {
       const oa = o[e.a]!;
       const ob = o[e.b]!;
-      // D-68: realm (top liege) > vassal > duchy > county lines.
-      const kind = top[e.a] !== top[e.b] ? "realm" : oa !== ob ? "vassal" : duchyOf[e.a] !== duchyOf[e.b] ? "duchy" : "county";
-      if ((kind === "county" && !showCounties) || (kind === "duchy" && !showDuchies)) continue;
-      const targets = kind === "realm" ? [this.shadow, this.realm] : [this[kind]];
+      if (oa === ob) continue;
+      // D-68: realm (top liege) > vassal lines.
+      const kind = top[e.a] !== top[e.b] ? "realm" : "vassal";
+      const targets = kind === "realm" ? [this.shadow, this.realm] : [this.vassal];
       for (const line of e.lines) {
         if (line.length < 4) continue;
         for (const g of targets) {
@@ -163,7 +194,6 @@ export class BorderLayer {
       this.realm.stroke({ width: 1.8 * inv, color: INK, alpha: 0.78, join: "round", cap: "round" });
     }
     if (used.vassal) this.vassal.stroke({ width: 1.2 * inv, color: INK, alpha: 0.45, join: "round", cap: "round" });
-    if (used.duchy) this.duchy.stroke({ width: 1 * inv, color: 0x6b4a22, alpha: 0.3, join: "round" });
-    if (used.county) this.county.stroke({ width: 0.8 * inv, color: INK, alpha: 0.22, join: "round" });
+    void this.signature;
   }
 }

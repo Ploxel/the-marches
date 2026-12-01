@@ -192,7 +192,7 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
   const ranked = state.realms.filter((r) => r && r.id !== 0 && r.alive && r.kind !== "minor" && !r.liege).sort((a, b) => size(b.id) - size(a.id));
   const rank = ranked.findIndex((r) => r.id === player.id) + 1;
   $("realmRank").textContent = player.alive
-    ? `Kingdom · Rank #${rank} of ${ranked.length} · ${player.counties} counties${vassalsOf(state, player.id).length ? ` · ${vassalsOf(state, player.id).length} vassals` : ""}`
+    ? `Kingdom · Rank #${rank} of ${ranked.length} · ${player.counties} casillas${vassalsOf(state, player.id).length ? ` · ${vassalsOf(state, player.id).length} vassals` : ""}`
     : state.phase === "spawn" ? "Unfounded" : "Fallen";
 
   // Control bar and the top bar's resources (v0.3)
@@ -225,9 +225,9 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
     const mine = countiesOf(state, player.id);
     const full = mine.filter((c) => c.population >= countyPopCap(state, c) * 0.98).length;
     $("popStat").dataset.tip = partsTip("Population", [
-      { label: `People in ${mine.length} counties`, value: player.population },
+      { label: `People in ${mine.length} casillas`, value: player.population },
       { label: "Room left (land can feed)", value: Math.max(0, cap - player.population) },
-    ], cap, "cap", `Growth ${growth >= 0 ? "+" : ""}${formatCount(growth)}/month${war ? " (×0.7 at war)" : ""}. ${full} of ${mine.length} counties are full: develop them, build farms or take more land.`, 0);
+    ], cap, "cap", `Growth ${growth >= 0 ? "+" : ""}${formatCount(growth)}/month${war ? " (×0.7 at war)" : ""}. ${full} of ${mine.length} casillas are full: develop them, build farms or take more land.`, 0);
   }
 
   // Selected army

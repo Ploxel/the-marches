@@ -219,3 +219,43 @@ export function generateCounties(world: World, seed: number, target = 2000): Cou
 
   return { count: countyCount, cellCounty: owner, counties };
 }
+
+// ---------- v0.5 casillas: one territorial unit per Azgaar land cell ----------
+
+/** Casillas (user, 2026-12-01): every land cell is its own unit of ownership, conquest and building. */
+export function generateCasillas(world: World, seed: number): CountyMap {
+  const rng = createRng(seed * 131 + 17);
+  const n = world.cellCount;
+  const cellCounty = new Int32Array(n).fill(-1);
+  const counties: CountyGeo[] = [];
+  for (let c = 0; c < n; c++) {
+    if (world.water[c]) continue;
+    const id = counties.length;
+    cellCounty[c] = id;
+    const a = world.area[c]!;
+    const x = world.cx[c]!;
+    const y = world.cy[c]!;
+    counties.push({
+      id,
+      name: PRE[Math.floor(rng() * PRE.length)]! + SUF[Math.floor(rng() * SUF.length)]!,
+      seat: c,
+      cells: Int32Array.of(c),
+      area: a,
+      fertility: world.fertility[c]!,
+      x,
+      y,
+      neighbors: [],
+      coastal: !!world.coast[c],
+      m: { sx: x * a, sy: y * a, sxx: x * x * a, syy: y * y * a, sxy: x * y * a, w: a },
+    });
+  }
+  for (const g of counties) {
+    const set = new Set<number>();
+    for (const nb of neighborsOf(world, g.seat)) {
+      const b = cellCounty[nb]!;
+      if (b >= 0) set.add(b);
+    }
+    g.neighbors = [...set].sort((p, q) => p - q);
+  }
+  return { count: counties.length, cellCounty, counties };
+}
