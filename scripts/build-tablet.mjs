@@ -43,8 +43,10 @@ for (const f of readdirSync(join(root, "public/brand"))) copyFileSync(join(root,
 // Main menu theme (audio-only MP4).
 mkdirSync(join(out, "audio"), { recursive: true });
 for (const f of readdirSync(join(root, "public/audio"))) copyFileSync(join(root, "public/audio", f), join(out, "audio", f));
-// v0.5 resource icons.
-mkdirSync(join(out, "icons/resources"), { recursive: true });
-for (const f of readdirSync(join(root, "public/icons/resources"))) copyFileSync(join(root, "public/icons/resources", f), join(out, "icons/resources", f));
+// v0.5 icons (all groups).
+for (const g of readdirSync(join(root, "public/icons"))) {
+  mkdirSync(join(out, "icons", g), { recursive: true });
+  for (const f of readdirSync(join(root, "public/icons", g))) copyFileSync(join(root, "public/icons", g, f), join(out, "icons", g, f));
+}
 rmSync(tmp, { recursive: true, force: true });
 console.log(`dist-tablet/the-marches.html ${(html.length / 1024).toFixed(0)} KB`);
