@@ -2,7 +2,9 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
-## [Unreleased] — v0.5 casillas (branch `ccr-f3e2828c-qrt4h4`)
+## [0.4.0] — 2026-12-01 — casillas, settlements and the army rework
+
+### Territory (casillas)
 
 ### Changed
 
@@ -30,7 +32,7 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 - On open grassland an equal number of knights now beats spearmen (they still lose a quarter of their men); on the old mixed-terrain counties the spears used to hold.
 - Kingdom-against-kingdom wars are rare in the first decades: kingdoms start far apart in a much bigger world.
 
-## [Unreleased] — v0.4 army rework (branch `ccr-f3e2828c-qrt4h4`)
+### Army, navy and war
 
 ### Added
 
