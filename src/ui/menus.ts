@@ -3,6 +3,7 @@
 // match (Esc or ☰: save, load, leaderboard, settings, main menu). Saves are
 // files the player keeps and can open in any browser.
 import { changelogHtml } from "./changelog";
+import { musicEnabled, setMood, setMusicEnabled, unlockMusic } from "./music";
 import { roadmapHtml } from "./roadmap";
 import type { GameState } from "../sim/game/types";
 import { formatDate } from "../sim/game/calendar";
@@ -46,20 +47,13 @@ export interface MenuHandlers {
 let handlers: MenuHandlers;
 let chosen = TINCTURES[0]!.color;
 
-/** Music: plays from the first click (browsers forbid autoplay with sound); the file may not exist yet. */
-const music = new Audio();
-let musicOn = true;
+/** Music (v0.5 music.ts): the menu theme here; the game plays peace or war playlists. Sound starts on the first click. */
 function playMusic(): void {
-  if (!musicOn) return;
-  if (!music.src) {
-    music.src = `${import.meta.env.BASE_URL}audio/menu-theme.mp4`;
-    music.loop = true;
-    music.volume = 0.6;
-  }
-  music.play().catch(() => undefined); // no file yet, or the browser refused: stay silent
+  setMood("menu");
+  unlockMusic();
 }
 function stopMusic(): void {
-  music.pause();
+  setMood("peace"); // leaving the menu means the match begins
 }
 
 export function initMenus(h: MenuHandlers): void {
@@ -90,10 +84,8 @@ export function initMenus(h: MenuHandlers): void {
   $("gmRoadmap").addEventListener("click", roadmap);
   $("mainMenu").addEventListener("pointerdown", () => playMusic(), { once: true });
   $("musicToggle").addEventListener("click", () => {
-    musicOn = !musicOn;
-    $("musicToggle").textContent = musicOn ? "Music: on" : "Music: off";
-    if (musicOn && !$("mainMenu").classList.contains("hidden")) playMusic();
-    else stopMusic();
+    setMusicEnabled(!musicEnabled());
+    $("musicToggle").textContent = musicEnabled() ? "Music: on" : "Music: off";
   });
   // Kingdom setup
   const sw = $("tinctures");

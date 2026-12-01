@@ -9,6 +9,7 @@ import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
 import { growthWeather } from "./climate";
 import { casillasOf } from "./ownership";
 import { fieldsOf } from "./fields";
+import { FOOD_RESOURCE_BONUS, isFoodResource } from "./resources";
 
 const CONTROL_PER_DAY = 0.2;
 const DEVELOPMENT_PER_DAY = 0.006; // ~2 points a year in peace, CK3 pace
@@ -109,9 +110,10 @@ export function countyPopCapParts(state: GameState, county: County): { label: st
     const worked = fields.reduce((s, c) => s + state.geo.counties[c]!.fertility, 0);
     const f = state.sites?.[county.id] ?? 0;
     parts.push({ label: "Town", value: TOWN_BASE });
-    parts.push({ label: "Its own land", value: geo.fertility * TOWN_PER_FERTILITY * unspoiled(county) });
+    parts.push({ label: "Its own land", value: geo.fertility * TOWN_PER_FERTILITY * unspoiled(county) * (isFoodResource(state, county.id) ? FOOD_RESOURCE_BONUS : 1) });
     if (fields.length) {
-      const yieldOf = fields.reduce((s, c) => s + state.geo.counties[c]!.fertility * unspoiled(state.counties[c]!), 0);
+      // v0.5: fields on a food resource (grain, fish, livestock…) feed more.
+      const yieldOf = fields.reduce((s, c) => s + state.geo.counties[c]!.fertility * unspoiled(state.counties[c]!) * (isFoodResource(state, c) ? FOOD_RESOURCE_BONUS : 1), 0);
       parts.push({ label: `Worked fields (${fields.length})`, value: yieldOf * TOWN_PER_FIELD });
       void worked;
     }

@@ -2,7 +2,8 @@
 // discrete days make the sim a pure function of (state, commands for day N),
 // which is what lockstep multiplayer will need later.
 export const DAYS_PER_MONTH = 30; // economy convention: monthly flows accrue 1/30 per day
-export const START_YEAR = 1100;
+/** v0.5 (user): the story starts in the year 100 After the Starfall. */
+export const START_YEAR = 100;
 /**
  * Weekly cycle (v0.3, after Victoria 3): slow systems — population, control,
  * development, levies, building works, the treasury — settle once a week,
@@ -21,7 +22,7 @@ export const isWeekTick = (tick: number): boolean => tick % DAYS_PER_WEEK === 0;
 export interface Calendar {
   months: readonly (readonly [name: string, days: number])[];
   weekdays: readonly string[];
-  /** Short era after the year, e.g. "1100 AC". */
+  /** Short era after the year, e.g. "100 AS". */
   era: string;
   /** What the era means, for tooltips. */
   eraName: string;
@@ -36,8 +37,8 @@ export const AVANTRERE_CALENDAR: Calendar = {
     ["Haymonth", 31], ["Reaping", 31], ["Harvestmoon", 30], ["Leaffall", 31], ["Mistmonth", 30], ["Longnight", 31],
   ],
   weekdays: ["Hearthday", "Ploughday", "Marketday", "Ironday", "Feastday", "Prayerday", "Restday"],
-  era: "AC",
-  eraName: "After the Crowning",
+  era: "AS",
+  eraName: "After the Starfall",
   firstWeekday: 0,
 };
 
@@ -68,13 +69,13 @@ export function dateOf(tick: number): GameDate {
   return { year, month, day: rest + 1, weekday: (tick + calendar.firstWeekday) % calendar.weekdays.length };
 }
 
-/** "14 Haymonth 1100 AC" */
+/** "14 Haymonth 100 AS" */
 export function formatDate(tick: number): string {
   const d = dateOf(tick);
   return `${d.day} ${calendar.months[d.month]![0]} ${d.year} ${calendar.era}`;
 }
 
-/** "Ironday, 14 Haymonth 1100 AC" */
+/** "Ironday, 14 Haymonth 100 AS" */
 export function formatLongDate(tick: number): string {
   return `${calendar.weekdays[dateOf(tick).weekday]}, ${formatDate(tick)}`;
 }

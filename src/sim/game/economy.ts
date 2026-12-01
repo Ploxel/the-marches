@@ -6,6 +6,7 @@
 // debt breaks morale and makes men desert. Ideas drawn from Fantasy Map
 // Simulator's province economy and CK3; constants our own.
 import { castleUpkeep, isTownHolding } from "./castles";
+import { goodsIncome } from "./resources";
 import { COUNTY_TITLE_TAX, countyTitleOf } from "./titles";
 import { districtWeight, hasDistrict } from "./districts";
 import type { Army, County, GameState, Realm, Regiment } from "./types";
@@ -150,7 +151,10 @@ export function incomeParts(state: GameState, realm: Realm): Part[] {
   ];
   if (domain < 1) parts.push({ label: `Over domain limit (${held}/${domainLimit(state, realm)})`, value: -base * (1 - domain) });
   if (tribute) parts.push({ label: "Vassal tribute", value: tribute });
-  const income = base * domain + tribute;
+  // v0.5: goods from worked land, sold to traders until markets exist.
+  const goods = goodsIncome(state, counties.map((c) => c.id)).total;
+  if (goods) parts.push({ label: "Trade goods", value: goods });
+  const income = base * domain + tribute + goods;
   const hoardStart = income * HOARD_START_MONTHS;
   if (realm.gold > hoardStart) {
     const t = Math.min(1, (realm.gold - hoardStart) / (income * (HOARD_FULL_MONTHS - HOARD_START_MONTHS)));

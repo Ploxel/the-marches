@@ -9,6 +9,7 @@ import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, TOWN_SPACING, buildBlocker, hold
 import { charactersOf } from "../sim/game/characters";
 import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
 import { SITE_TAGS, isSite, siteTags } from "../sim/game/sites";
+import { DERIVED, FOOD_RESOURCE_BONUS, GROUP_COLORS, GROUP_NAMES, SALE_SHARE, casillaOutput, resourceKnown, resourceOf } from "../sim/game/resources";
 import { CASTLE_COST, CASTLE_RANGE, CASTLE_UPKEEP, castleCover } from "../sim/game/castles";
 import { PEOPLE_PER_HOUSEHOLD, TIER_POP, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
 import { MAX_ROAD, ROAD_NAMES, ROAD_SPEED, roadBetween, roadBlocker, roadCost } from "../sim/game/roads";
@@ -298,6 +299,7 @@ function renderCounty(state: GameState, id: number): string {
   if (!owner) {
     const claim = state.claims.find((c) => c.county === id);
     let html = header(geo.name, `Unclaimed casilla · ${terrain} · ${formatCount(km2)} km²`);
+    html += resourceRow(state, id);
     html += siteRow(state, id);
     html += duchySection(state, id);
     html += `<div class="spRow"><span>Development</span><b>${county.development.toFixed(1)}</b></div>`;
@@ -314,6 +316,7 @@ function renderCounty(state: GameState, id: number): string {
   }
   const capital = owner.capital === id;
   let html = header(geo.name, `${county.holdings.length ? holding.label : LAND_USE_TEXT[landUse(state, county)]}${capital ? " · Capital" : ""} · ${owner.name} · ${terrain}`, owner.color);
+  html += resourceRow(state, id);
   html += siteRow(state, id);
   html += landRow(state, id, mine);
   if (county.occupier) {
@@ -455,6 +458,19 @@ function landRow(state: GameState, id: number, mine: boolean): string {
   if (c.worked || c.fieldWorks) return html + `<button class="spBtn wide" data-act="abandonFields">Let the fields go wild<small>the town loses them</small></button>`;
   const why = fieldBlocker(state, p, id);
   return html + `<button class="spBtn wide" data-act="clearFields" ${why ? "disabled" : ""} title="${why ?? `Feeds ${town >= 0 ? countyName(state, town) : "the nearest town"}: more people and tax there.`}">Clear fields<small>${why ?? `${FIELD_COST} gold · ${FIELD_DAYS} days`}</small></button>`;
+}
+
+/** v0.5: the casilla's natural resource — what it is, what it is worth, and whether it is worked. */
+function resourceRow(state: GameState, id: number): string {
+  const r = resourceOf(state, id);
+  if (!r) return `<div class="spRow"><span>Resource</span><b class="spSub">none</b></div>`;
+  if (!resourceKnown(state, id)) return `<div class="spRow"${tipAttr(`<div class="tipTitle">Unknown</div>Something may lie here. Settle the casilla to find out (prospecting comes later).`)}><span>Resource</span><b class="spSub">unknown</b></div>`;
+  const units = casillaOutput(state, id);
+  const derived = Object.values(DERIVED).filter((d) => d.from === r.id).map((d) => d.name.toLowerCase());
+  const use = r.group === "food" ? `Food: worked, it feeds its town ${Math.round((FOOD_RESOURCE_BONUS - 1) * 100)} % more.` : `Sold to traders at ${Math.round(SALE_SHARE * 100)} % of its price until markets exist.`;
+  const tip = `<div class="tipTitle">${r.name}</div>${GROUP_NAMES[r.group]} · base price ${r.price} gold${derived.length ? ` · also gives ${derived.join(", ")}` : ""}<br>${use}<br>${units ? `Yields ${units.toFixed(2)} a month.` : "Not worked yet: found a town here or work the land."}`;
+  const [cr, cg, cb] = GROUP_COLORS[r.group];
+  return `<div class="spRow resRow"${tipAttr(tip)}><span>Resource</span><b><img class="resIcon" src="${import.meta.env.BASE_URL}icons/resources/${r.id}.png" alt="" style="border-color:rgb(${cr},${cg},${cb})" />${r.name}${units ? ` <span class="spSub">${units.toFixed(1)}/mo</span>` : ""}</b></div>`;
 }
 
 /** v0.5: what draws (or doesn't draw) settlers to this casilla. */

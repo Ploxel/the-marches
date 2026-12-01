@@ -6,6 +6,7 @@
 import type { GameState } from "../sim/game/types";
 import { topLiege } from "../sim/game/territory";
 import { countyTax } from "../sim/game/economy";
+import { GROUP_COLORS, casillaOutput, resourceKnown, resourceOf } from "../sim/game/resources";
 import type { WorldTiles } from "../sim/world/world";
 
 const KINGDOM_FILL_ALPHA = 118;
@@ -16,12 +17,13 @@ const BAND_ALPHA = 90;
 const HOVER_BOOST = 45;
 
 /** Map modes (v0.3): what the overlay colours counties by. */
-export const MAP_MODES = ["political", "terrain", "land", "soil", "sites", "population", "wealth", "development", "control"] as const;
+export const MAP_MODES = ["political", "terrain", "land", "resources", "soil", "sites", "population", "wealth", "development", "control"] as const;
 export type MapMode = (typeof MAP_MODES)[number];
 export const MAP_MODE_LABEL: Record<MapMode, string> = {
   political: "Political",
   terrain: "Terrain",
   land: "Land use",
+  resources: "Resources",
   soil: "Soil",
   sites: "Good sites",
   population: "Population",
@@ -279,7 +281,16 @@ export class TerritoryOverlay {
   private paintData(county: number): void {
     const data = this.img.data;
     let r = 0, g = 0, b = 0, a = 0;
-    if (this.mode === "sites") {
+    if (this.mode === "resources") {
+      // v0.5: each casilla's resource by group; hidden ones unknown until settled; brighter where worked.
+      const res = resourceOf(this.state, county);
+      if (!res) [r, g, b, a] = [40, 34, 28, 110];
+      else if (!resourceKnown(this.state, county)) [r, g, b, a] = [70, 62, 54, 140];
+      else {
+        [r, g, b] = GROUP_COLORS[res.group];
+        a = casillaOutput(this.state, county) > 0 ? 235 : 170;
+      }
+    } else if (this.mode === "sites") {
       // v0.5 good sites by what they offer: harbour blue, river teal, ore grey, rich soil green; plain land dim.
       const f = this.state.sites?.[county] ?? 0;
       if (!(f & 1)) [r, g, b, a] = [40, 34, 28, 110];

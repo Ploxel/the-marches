@@ -13,6 +13,7 @@ import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
 import type { GameState, HoldingKind, Realm, RealmKind } from "./types";
 import { SITE, generateSites } from "./sites";
+import { generateResources } from "./resources";
 import { foundCounty, organizeStartingCounties } from "./titles";
 import { seedFields } from "./fields";
 
@@ -99,6 +100,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     duchies: [],
     countyDuchy: new Int32Array(geo.count).fill(-1),
     sites: new Uint8Array(geo.count),
+    resources: new Uint8Array(geo.count),
     countyTitles: [],
     countyTitle: new Int32Array(geo.count).fill(-1),
     nextHoldingId: 1,
@@ -139,6 +141,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
   }
 
   state.sites = generateSites(state);
+  state.resources = generateResources(state);
 
   const player = makeRealm(1, opts.playerName, opts.playerColor, "player");
   player.alive = false; // until spawned

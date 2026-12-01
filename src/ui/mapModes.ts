@@ -3,7 +3,7 @@
 // Hotkey M cycles forward, Shift+M back.
 import { MAP_MODES, MAP_MODE_LABEL, type MapMode } from "../render/territoryOverlay";
 
-const KEYS: Record<MapMode, string> = { political: "P", terrain: "T", land: "Land", soil: "Soil", sites: "Sites", population: "Pop", wealth: "$", development: "Dev", control: "Ctl" };
+const KEYS: Record<MapMode, string> = { political: "P", terrain: "T", land: "Land", resources: "Res", soil: "Soil", sites: "Sites", population: "Pop", wealth: "$", development: "Dev", control: "Ctl" };
 
 export function initMapModes(onMode: (m: MapMode) => void): { set(m: MapMode): void; cycle(dir: number): void; current(): MapMode; legend(l: { unit: string; max: number } | null): void } {
   const bar = document.getElementById("modeBtns")!;
@@ -15,7 +15,9 @@ export function initMapModes(onMode: (m: MapMode) => void): { set(m: MapMode): v
     b.textContent = KEYS[m];
     b.title = m === "land"
       ? "Land use map (M to cycle): red towns and temples, grey castles, gold worked fields, pale green fields being cleared, dull green unworked land of a realm, dark unclaimed"
-      : m === "sites"
+      : m === "resources"
+        ? "Resources map (M to cycle): food yellow-green, materials brown, coin metals gold, valuables purple, arcane cyan — brighter where worked; grey: hidden until settled"
+        : m === "sites"
         ? "Good sites map (M to cycle): the best spot around with a harbour (blue), a river (teal), ore (grey) or rich soil (green) — towns there grow bigger"
         : `${MAP_MODE_LABEL[m]} map (M to cycle)`;
     b.addEventListener("click", () => set(m));

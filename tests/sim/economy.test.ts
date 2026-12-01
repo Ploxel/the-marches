@@ -11,9 +11,9 @@ import { started } from "./helpers";
 
 describe("calendar", () => {
   test("one tick is one day", () => {
-    expect(formatDate(0)).toBe("1 Deepfrost 1100 AC");
-    expect(formatDate(31)).toBe("1 Thawing 1100 AC");
-    expect(formatDate(365)).toBe("1 Deepfrost 1101 AC");
+    expect(formatDate(0)).toBe("1 Deepfrost 100 AS");
+    expect(formatDate(31)).toBe("1 Thawing 100 AS");
+    expect(formatDate(365)).toBe("1 Deepfrost 101 AS");
   });
 });
 

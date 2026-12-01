@@ -349,6 +349,8 @@ export interface GameState {
   countyDuchy: Int32Array;
   /** v0.5: settlement sites and their tags per casilla (sites.ts; rebuilt from the world, capitals forced). */
   sites: Uint8Array;
+  /** v0.5: natural resource per casilla (index into RESOURCES + 1, 0 = none). */
+  resources: Uint8Array;
   /** v0.5: bumped when county/duchy membership changes. */
   titleVersion?: number;
   /** v0.5: county titles (born with each town) and the county of each casilla (−1 = frontier). */

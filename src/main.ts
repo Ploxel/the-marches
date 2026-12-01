@@ -34,6 +34,8 @@ import { SubGrid } from "./sim/world/subcells";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openCountyId, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
 import { closeTopModal, gameMenuOpen, initMenus, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
+import { setMood } from "./ui/music";
+import { atWar as realmAtWar } from "./sim/game/economy";
 import { loadGame, saveBlocker, type SaveFile } from "./sim/game/save";
 import { initTooltips } from "./ui/tooltip";
 import { initRail, renderRail } from "./ui/rail";
@@ -675,6 +677,11 @@ async function bootstrap(): Promise<void> {
     session.rivers.update(camera.scale, view);
     if (frame % 10 === 0 || zoomed) session.roads.update(camera.scale, view);
     if (zoomed) markers.redrawSettlements(camera.scale, view);
+    // v0.5 music follows the realm: war playlists while at war, peace otherwise, the lament when it falls.
+    if (frame % 60 === 0 && !mainMenuOpen()) {
+      const me = state.realms[state.playerId];
+      if (state.phase === "play" && me) setMood(!me.alive ? "defeat" : realmAtWar(state, me) ? "war" : "peace");
+    }
     if (frame % 15 === 0) {
       labels.relayout();
       markers.redrawSettlements(camera.scale, view);
