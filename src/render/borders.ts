@@ -134,7 +134,11 @@ export class BorderLayer {
     this.buildStatic();
   }
 
+  private titlesVer = -1;
+
   private buildStatic(): void {
+    this.titlesVer = this.state.titleVersion ?? 0;
+    for (const g of [this.casilla, this.county, this.duchy]) g.clear();
     const { countyDuchy: duchyOf, countyTitle: titleOf } = this.state;
     const used = { casilla: 0, county: 0, duchy: 0 };
     for (const e of this.edges) {
@@ -154,6 +158,8 @@ export class BorderLayer {
 
   /** Rebuild realm lines when ownership or the zoom bucket changes; the fixed lines only toggle. */
   update(pxPerTile: number): void {
+    // v0.5: counties and duchies are founded during play — redraw their lines when they change.
+    if ((this.state.titleVersion ?? 0) !== this.titlesVer) this.buildStatic();
     this.casilla.visible = pxPerTile >= CASILLA_LINES_FROM;
     this.county.visible = pxPerTile >= COUNTY_LINES_FROM;
     this.duchy.visible = pxPerTile >= DUCHY_LINES_FROM;

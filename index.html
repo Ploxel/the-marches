@@ -206,6 +206,8 @@
       .spBtn svg { width: 20px; height: 20px; }
 
       .titleBox { border: 1px solid var(--panel-edge); border-radius: 4px; padding: 5px 7px; background: rgba(0,0,0,0.18); display: flex; flex-direction: column; gap: 4px; }
+      .penBtn { background: none; border: none; color: var(--gold); cursor: pointer; font-size: 12px; padding: 0 4px; opacity: 0.8; }
+      .penBtn:hover { opacity: 1; }
       .casPips { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
       .casPips i { width: 12px; height: 12px; border-radius: 50%; background: rgba(58,20,16,0.6); border: 1.5px solid var(--red); box-sizing: border-box; }
       .casPips i.mine { background: var(--gold); border-color: #2a1f14; }
@@ -531,6 +533,16 @@
         <div class="field">Banner<div id="tinctures"></div></div>
         <div class="dim">Next you choose your starting county on the map. More of your ruler and dynasty will be yours to shape in later versions.</div>
         <div class="row"><button class="btn" id="setupBack" type="button">Back</button><button class="btn primary" id="setupStart" type="button">Choose your land</button></div>
+      </div>
+    </div>
+
+    <div id="nameModal" class="modal hidden">
+      <div class="modalBox panel">
+        <h2 id="nameTitle">Name the title</h2>
+        <div class="rule"></div>
+        <div id="nameNote" class="dim"></div>
+        <label class="field" for="nameInput">Name<input id="nameInput" type="text" maxlength="40" autocomplete="off" /></label>
+        <div class="row"><button class="btn" id="nameCancel" type="button">Cancel</button><button class="btn primary" id="nameOk" type="button">Confirm</button></div>
       </div>
     </div>
 

@@ -13,7 +13,7 @@ import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
 import type { GameState, HoldingKind, Realm, RealmKind } from "./types";
 import { SITE, generateSites } from "./sites";
-import { countyTitleOf, generateCountyTitles, generateDuchiesFromTitles, grantFullTitles } from "./titles";
+import { foundCounty, organizeStartingCounties } from "./titles";
 
 const START_POPULATION = 1500;
 /** v0.5 casillas: AI kingdoms start with about a duchy (~30 casillas), minors with a county or two. */
@@ -96,10 +96,10 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     countyOwner: new Uint16Array(geo.count),
     counties: [],
     duchies: [],
-    countyDuchy: new Int32Array(geo.count),
+    countyDuchy: new Int32Array(geo.count).fill(-1),
     sites: new Uint8Array(geo.count),
     countyTitles: [],
-    countyTitle: new Int32Array(geo.count),
+    countyTitle: new Int32Array(geo.count).fill(-1),
     nextHoldingId: 1,
     claims: [],
     realms: [makeRealm(0, "", 0, "minor")],
@@ -138,8 +138,6 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
   }
 
   state.sites = generateSites(state);
-  generateCountyTitles(state);
-  generateDuchiesFromTitles(state);
 
   const player = makeRealm(1, opts.playerName, opts.playerColor, "player");
   player.alive = false; // until spawned
@@ -226,7 +224,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     setupCharacters(state, realm.id, 0);
   }
 
-  for (const r of state.realms) if (r?.alive) grantFullTitles(state, r.id);
+  organizeStartingCounties(state); // v0.5: each starting town founds its county
   fillLevies(state);
   state.changed.length = 0;
   return state;
@@ -255,8 +253,8 @@ export function spawnBlocker(state: GameState, county: number): string | null {
   if (county < 0) return "Choose a county on land.";
   if (state.countyOwner[county] !== 0) return "That county already has a lord — pick unclaimed land.";
   if (state.world.terrain[state.geo.counties[county]!.seat] === Terrain.Mountains) return "Too rugged to rule from — pick lower ground.";
-  const title = countyTitleOf(state, county);
-  if (title.counties.some((c) => state.countyOwner[c] !== 0) || state.geo.counties[county]!.neighbors.some((nb) => state.countyOwner[nb] !== 0)) {
+  const near = state.geo.counties[county]!.neighbors.flatMap((nb) => [nb, ...state.geo.counties[nb]!.neighbors]);
+  if (near.some((c) => state.countyOwner[c] !== 0)) {
     return "Too close to another realm — leave some room.";
   }
   return null;
@@ -269,9 +267,9 @@ export function spawnPlayer(state: GameState, county: number): boolean {
   setCountyOwner(state, county, player.id);
   player.capital = county;
   seatHolding(state, county);
-  // v0.5: the player starts with the county title around the chosen casilla (~5 casillas).
-  for (const c of countyTitleOf(state, county).counties) if (state.countyOwner[c] === 0) setCountyOwner(state, c, player.id);
-  grantFullTitles(state, player.id);
+  // v0.5: the player starts with the casillas around the seat; the town founds its county.
+  for (const c of state.geo.counties[county]!.neighbors) if (state.countyOwner[c] === 0) setCountyOwner(state, c, player.id);
+  foundCounty(state, county);
   state.counties[county]!.kind = "city";
   state.counties[county]!.development += 5;
   seedRealmPopulation(state, player.id, START_POPULATION);

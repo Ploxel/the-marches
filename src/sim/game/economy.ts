@@ -89,8 +89,8 @@ export function countyTaxParts(state: GameState, county: County): Part[] | null 
     { label: "Control", value: county.control / 100, mul: true },
     { label: held.label, value: held.tax, mul: true },
     { label: "Market", value: 1 + 0.35 * districtWeight(county, "market"), mul: true },
-    { label: "County title", value: countyTitleOf(state, county.id).holder === realm.id ? COUNTY_TITLE_TAX : 1, mul: true }, // v0.5
-    { label: "Duchy title", value: duchyOf(state, county.id).holder === realm.id ? TITLE_TAX : 1, mul: true }, // D-64
+    { label: "County title", value: countyTitleOf(state, county.id)?.holder === realm.id ? COUNTY_TITLE_TAX : 1, mul: true }, // v0.5
+    { label: "Duchy title", value: duchyOf(state, county.id)?.holder === realm.id ? TITLE_TAX : 1, mul: true }, // D-64
     { label: "Roads", value: roadTrade(state, county.id), mul: true },
     { label: "Blockade", value: blockadeFactor(state, county.id), mul: true },
   ];

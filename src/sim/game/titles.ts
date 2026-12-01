@@ -1,229 +1,224 @@
-// v0.5 de jure titles over casillas (user, 2026-12-01): a county title groups ~5
-// neighbouring casillas and is created by holding most of them; duchies group
-// ~6 county titles. Both are generated per match from the geography.
-import { generateCounties } from "../world/countyGen";
-import { MinHeap } from "./heap";
+// v0.5 titles (user, 2026-12-01): nothing is drawn on the map in advance.
+// - A **county** is born when a town or temple stands: its casilla and every casilla
+//   within two steps that no other county has yet. Its holder is whoever holds the town.
+//   Land near no town is unorganised frontier.
+// - A **duchy** is formed by a ruler who holds at least four neighbouring counties, under
+//   a name of their choosing; it is kept while they hold most of its counties.
+// - Every title its holder keeps can be renamed.
+// Fixed per match only in what was founded: titles are saved with the match.
 import { blocOf, topLiege } from "./territory";
 import type { Duchy, GameState, Realm } from "./types";
 
-export const CASILLAS_PER_COUNTY = 5;
-export const COUNTIES_PER_DUCHY = 6;
-export const COUNTY_TITLE_COST = 60;
-/** A county title needs most of its casillas (user: majority, so the last ones are worth fighting for). */
-export const COUNTY_TITLE_SHARE = 0.5;
+/** Casilla steps from the town that its county reaches. */
+export const COUNTY_RADIUS = 2;
 export const COUNTY_TITLE_TAX = 1.05;
+export const DUCHY_MIN_COUNTIES = 4;
+export const DUCHY_MAX_COUNTIES = 8;
+export const DUCHY_COST = 150;
+export const DUCHY_TAX = 1.1;
+export const MAX_TITLE_NAME = 40;
 
-/** County titles: grown over the cell graph like the old counties (borders follow relief), then mapped onto casillas. */
-export function generateCountyTitles(state: GameState): void {
-  const { world, geo } = state;
-  // generateCounties lands ~10 % under its target (islands merge), so aim a little high.
-  const groups = generateCounties(world, state.seed * 3 + 1, Math.round((world.landCells / CASILLAS_PER_COUNTY) * 1.3));
-  state.countyTitles = groups.counties.map((g) => ({ id: g.id, name: `County of ${g.name}`, seat: geo.cellCounty[g.seat]!, counties: [], holder: 0 }));
-  state.countyTitle = new Int32Array(geo.count).fill(-1);
-  for (const c of geo.counties) {
-    const t = groups.cellCounty[c.seat]!;
-    state.countyTitle[c.id] = t;
-    state.countyTitles[t]!.counties.push(c.id);
-  }
-  // The seat casilla carries the county's name.
-  for (const g of groups.counties) geo.counties[geo.cellCounty[g.seat]!]!.name = g.name;
-  splitBigTitles(state);
+const standingTown = (state: GameState, c: number) => state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle");
+
+export const countyTitleOf = (state: GameState, casilla: number): Duchy | undefined => {
+  const t = state.countyTitle[casilla]!;
+  return t >= 0 ? state.countyTitles[t] : undefined;
+};
+export const duchyOf = (state: GameState, casilla: number): Duchy | undefined => {
+  const d = state.countyDuchy[casilla]!;
+  return d >= 0 ? state.duchies[d] : undefined;
+};
+
+/** Bumped whenever county or duchy membership changes (the map redraws its title lines). */
+export function titlesVersion(state: GameState): number {
+  return state.titleVersion ?? 0;
+}
+const bump = (state: GameState) => (state.titleVersion = (state.titleVersion ?? 0) + 1);
+
+/** A town or temple stands at `casilla`: found its county (no-op if it already seats one). */
+export function foundCounty(state: GameState, casilla: number): Duchy {
+  const existing = countyTitleOf(state, casilla);
+  if (existing && existing.seat === casilla) return existing;
+  const id = state.countyTitles.length;
+  const title: Duchy = { id, name: `County of ${state.geo.counties[casilla]!.name}`, seat: casilla, counties: [], holder: state.countyOwner[casilla]! };
+  state.countyTitles.push(title);
+  // The town's own casilla always belongs to its county, even if a neighbour's county had reached it.
+  const prev = countyTitleOf(state, casilla);
+  if (prev) prev.counties = prev.counties.filter((c) => c !== casilla);
+  state.countyTitle[casilla] = id;
+  title.counties.push(casilla);
+  organize(state);
+  return title;
 }
 
-/** Mountain ranges and seedless islands grow a few huge titles: split anything over twice the size. */
-function splitBigTitles(state: GameState): void {
-  const { geo } = state;
-  const MAX = CASILLAS_PER_COUNTY * 2;
-  const count = state.countyTitles.length;
-  for (let t = 0; t < count; t++) {
-    const title = state.countyTitles[t]!;
-    const cells = title.counties;
-    if (cells.length <= MAX) continue;
-    const k = Math.round(cells.length / CASILLAS_PER_COUNTY);
-    const pos = (c: number) => geo.counties[c]!;
-    const seeds = [title.seat];
-    const minD = new Map<number, number>(cells.map((c) => [c, Infinity]));
-    while (seeds.length < k) {
-      const last = pos(seeds[seeds.length - 1]!);
-      let best = -1;
-      let bestD = -1;
-      for (const c of cells) {
-        const d = Math.min(minD.get(c)!, (pos(c).x - last.x) ** 2 + (pos(c).y - last.y) ** 2);
-        minD.set(c, d);
-        if (d > bestD) {
-          bestD = d;
-          best = c;
-        }
-      }
-      if (bestD <= 0) break;
-      seeds.push(best);
-    }
-    // Multi-source BFS inside the title.
-    const inside = new Set(cells);
-    const group = new Map<number, number>();
-    const queue = seeds.slice();
-    seeds.forEach((c, i) => group.set(c, i));
-    for (let q = 0; q < queue.length; q++) {
-      const c = queue[q]!;
-      for (const nb of pos(c).neighbors) {
-        if (!inside.has(nb) || group.has(nb)) continue;
-        group.set(nb, group.get(c)!);
-        queue.push(nb);
-      }
-    }
-    const ids = seeds.map((seat, i) => {
-      if (i === 0) return t;
-      const id = state.countyTitles.length;
-      state.countyTitles.push({ id, name: `County of ${pos(seat).name}`, seat, counties: [], holder: 0 });
-      return id;
-    });
-    title.counties = [];
-    for (const c of cells) {
-      const id = ids[group.get(c) ?? 0]!;
-      state.countyTitles[id]!.counties.push(c);
-      state.countyTitle[c] = id;
-    }
+/** Give every free casilla within COUNTY_RADIUS of a county seat to the nearest seat (multi-source BFS). */
+function organize(state: GameState): boolean {
+  const dist = new Map<number, number>();
+  let frontier: number[] = [];
+  for (const t of state.countyTitles) {
+    dist.set(t.seat, 0);
+    frontier.push(t.seat);
   }
+  let changed = false;
+  for (let d = 1; d <= COUNTY_RADIUS; d++) {
+    const next: number[] = [];
+    for (const c of frontier) {
+      const t = state.countyTitle[c]!;
+      for (const nb of state.geo.counties[c]!.neighbors) {
+        if (dist.has(nb)) continue;
+        dist.set(nb, d);
+        if (state.countyTitle[nb]! < 0 && t >= 0) {
+          // Only casillas reached through the county's own land join it.
+          state.countyTitle[nb] = t;
+          state.countyTitles[t]!.counties.push(nb);
+          changed = true;
+        }
+        if (state.countyTitle[nb] === t) next.push(nb);
+      }
+    }
+    frontier = next;
+  }
+  if (changed) {
+    syncDuchies(state);
+    bump(state);
+  }
+  return changed;
 }
 
-/** Duchies over county titles: farthest-point seeds, then a geographic multi-source Dijkstra on the title graph. */
-export function generateDuchiesFromTitles(state: GameState): void {
-  const { geo } = state;
-  const T = state.countyTitles;
-  const n = T.length;
-  const adj = T.map(() => new Set<number>());
-  for (const c of geo.counties) {
-    const a = state.countyTitle[c.id]!;
-    for (const nb of c.neighbors) {
-      const b = state.countyTitle[nb]!;
-      if (b !== a) adj[a]!.add(b);
-    }
-  }
-  const pos = T.map((t) => geo.counties[t.seat]!);
-  const dist2 = (a: number, b: number) => (pos[a]!.x - pos[b]!.x) ** 2 + (pos[a]!.y - pos[b]!.y) ** 2;
-  const k = Math.max(1, Math.round(n / COUNTIES_PER_DUCHY));
-  const seeds: number[] = [];
-  const minD = new Float64Array(n).fill(Infinity);
-  let next = Math.floor(state.rng() * n);
-  while (seeds.length < k) {
-    seeds.push(next);
-    let best = -1;
-    let bestD = -1;
-    for (let c = 0; c < n; c++) {
-      const d = dist2(c, next);
-      if (d < minD[c]!) minD[c] = d;
-      if (minD[c]! > bestD) {
-        bestD = minD[c]!;
-        best = c;
-      }
-    }
-    if (bestD <= 0) break;
-    next = best;
-  }
-  const owner = new Int32Array(n).fill(-1);
-  const cost = new Float64Array(n).fill(Infinity);
-  const grow = (sources: number[]) => {
-    const heap = new MinHeap();
-    for (const s of sources) {
-      cost[s] = 0;
-      heap.push(0, s);
-    }
-    while (heap.size) {
-      const c = heap.pop()!;
-      for (const nb of adj[c]!) {
-        const nc = cost[c]! + Math.sqrt(dist2(c, nb));
-        if (nc < cost[nb]!) {
-          cost[nb] = nc;
-          owner[nb] = owner[c]!;
-          heap.push(nc, nb);
-        }
-      }
-    }
-  };
-  seeds.forEach((s, i) => (owner[s] = i));
-  grow(seeds);
-  for (let c = 0; c < n; c++) {
-    if (owner[c] !== -1) continue;
-    owner[c] = seeds.length;
-    seeds.push(c);
-    grow([c]);
-  }
-  // Merge slivers (under 3 titles) into a neighbouring duchy.
-  const size = new Int32Array(seeds.length);
-  for (let c = 0; c < n; c++) size[owner[c]!]!++;
-  for (let c = 0; c < n; c++) {
-    const d = owner[c]!;
-    if (size[d]! >= 3) continue;
-    const nb = [...adj[c]!].find((x) => owner[x] !== d && size[owner[x]!]! >= 3);
-    if (nb === undefined) continue;
-    size[d]!--;
-    owner[c] = owner[nb]!;
-    size[owner[c]!]!++;
-  }
-  const remap = new Map<number, number>();
-  state.duchies = [];
-  state.countyDuchy = new Int32Array(geo.count);
-  for (let t = 0; t < n; t++) {
-    let id = remap.get(owner[t]!);
-    if (id === undefined) {
-      id = state.duchies.length;
-      remap.set(owner[t]!, id);
-      const s = seeds[owner[t]!]!;
-      const seatTitle = owner[s] === owner[t] ? s : t;
-      state.duchies.push({ id, name: `Duchy of ${geo.counties[T[seatTitle]!.seat]!.name}`, seat: T[seatTitle]!.seat, counties: [], titles: [], holder: 0 });
-    }
-    const d = state.duchies[id]!;
-    d.titles!.push(t);
-    for (const c of T[t]!.counties) {
+/** Duchies' casilla lists follow their counties. */
+function syncDuchies(state: GameState): void {
+  state.countyDuchy.fill(-1);
+  for (const d of state.duchies) {
+    d.counties = [];
+    for (const t of d.titles ?? []) for (const c of state.countyTitles[t]!.counties) {
       d.counties.push(c);
-      state.countyDuchy[c] = id;
+      state.countyDuchy[c] = d.id;
     }
   }
 }
 
-export const countyTitleOf = (state: GameState, casilla: number): Duchy => state.countyTitles[state.countyTitle[casilla]!]!;
-
-/** Casillas of the title held by `realm` and its vassals. */
+/** Casillas of a title held by `realm` and its vassals. */
 export function titleHeld(state: GameState, title: Duchy, realm: number): number {
   const bloc = new Set(blocOf(state, realm));
   return title.counties.filter((c) => bloc.has(state.countyOwner[c]!)).length;
 }
 
-export function countyTitleBlocker(state: GameState, realm: Realm, title: Duchy): string | null {
-  if (title.holder === realm.id) return "You already hold this title.";
-  if (title.holder && state.realms[title.holder]?.alive) return `${state.realms[title.holder]!.name} holds this title.`;
-  const need = Math.floor(title.counties.length * COUNTY_TITLE_SHARE) + 1;
-  const held = titleHeld(state, title, realm.id);
-  if (held < need) return `Hold ${need} of its ${title.counties.length} casillas (you hold ${held}).`;
-  if (realm.gold < COUNTY_TITLE_COST) return `Needs ${COUNTY_TITLE_COST} gold.`;
+/** County titles of a duchy whose holder is `realm` (or a vassal of it). */
+export function duchyCountiesHeld(state: GameState, duchy: Duchy, realm: number): number {
+  const bloc = new Set(blocOf(state, realm));
+  return (duchy.titles ?? []).filter((t) => bloc.has(state.countyTitles[t]!.holder)).length;
+}
+
+/** County titles the realm holds (it holds the seat town). */
+export const countyTitlesOf = (state: GameState, realm: number) => state.countyTitles.filter((t) => t.holder === realm);
+/** Duchies the realm holds. */
+export const titlesOf = (state: GameState, realm: number): Duchy[] => state.duchies.filter((d) => d.holder === realm);
+
+/** The counties a new duchy around `from` would take: the realm's, not yet in a duchy, linked by land, nearest first. */
+export function duchyCandidates(state: GameState, realm: number, from: number): number[] {
+  const free = (t: number) => state.countyTitles[t]!.holder === realm && state.countyDuchy[state.countyTitles[t]!.seat]! < 0;
+  if (!free(from)) return [];
+  const out = [from];
+  const seen = new Set(out);
+  for (let i = 0; i < out.length && out.length < DUCHY_MAX_COUNTIES; i++) {
+    for (const c of state.countyTitles[out[i]!]!.counties) for (const nb of state.geo.counties[c]!.neighbors) {
+      const t = state.countyTitle[nb]!;
+      if (t < 0 || seen.has(t)) continue;
+      seen.add(t);
+      if (free(t) && out.length < DUCHY_MAX_COUNTIES) out.push(t);
+    }
+  }
+  return out;
+}
+
+export function duchyBlocker(state: GameState, realm: Realm, from: number): string | null {
+  if (realm.liege) return "Only independent rulers create duchies.";
+  const t = state.countyTitles[from];
+  if (!t || t.holder !== realm.id) return "You must hold this county.";
+  if (state.countyDuchy[t.seat]! >= 0) return `It already belongs to the ${duchyOf(state, t.seat)!.name}.`;
+  const n = duchyCandidates(state, realm.id, from).length;
+  if (n < DUCHY_MIN_COUNTIES) return `A duchy needs ${DUCHY_MIN_COUNTIES} neighbouring counties of yours outside any duchy (you have ${n} here).`;
+  if (realm.gold < DUCHY_COST) return `Needs ${DUCHY_COST} gold.`;
   return null;
 }
 
-export function createCountyTitle(state: GameState, realm: Realm, title: Duchy): boolean {
-  if (countyTitleBlocker(state, realm, title)) return false;
-  realm.gold -= COUNTY_TITLE_COST;
-  title.holder = realm.id;
-  if (realm.id === state.playerId) state.events.push({ tick: state.tick, kind: "info", text: `${realm.name} creates the title ${title.name}.`, realm: realm.id });
+export const cleanTitleName = (name: string) => name.replace(/[<>&"]/g, "").replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_NAME);
+
+/** Form a duchy around county `from`, under a name of the ruler's choosing. */
+export function createDuchy(state: GameState, realm: Realm, from: number, name?: string): Duchy | null {
+  if (duchyBlocker(state, realm, from)) return null;
+  realm.gold -= DUCHY_COST;
+  const titles = duchyCandidates(state, realm.id, from);
+  const seat = state.countyTitles[from]!.seat;
+  const clean = cleanTitleName(name ?? "");
+  const d: Duchy = { id: state.duchies.length, name: clean || `Duchy of ${state.geo.counties[seat]!.name}`, seat, counties: [], titles, holder: realm.id };
+  state.duchies.push(d);
+  syncDuchies(state);
+  bump(state);
+  if (realm.id === state.playerId || realm.kind === "kingdom") {
+    state.events.push({ tick: state.tick, kind: "info", text: `${realm.name} forms the ${d.name}.`, realm: realm.id });
+  }
+  return d;
+}
+
+/** A lapsed duchy (no holder) can be taken by whoever now holds most of its counties. */
+export function claimDuchyBlocker(state: GameState, realm: Realm, d: Duchy): string | null {
+  if (d.holder === realm.id) return "You already hold this title.";
+  if (realm.liege) return "Only independent rulers hold duchies.";
+  if (d.holder && state.realms[d.holder]?.alive) return `${state.realms[d.holder]!.name} holds this title.`;
+  const n = (d.titles ?? []).length;
+  const held = duchyCountiesHeld(state, d, realm.id);
+  if (held * 2 <= n) return `Hold most of its ${n} counties (you hold ${held}).`;
+  if (realm.gold < DUCHY_COST) return `Needs ${DUCHY_COST} gold.`;
+  return null;
+}
+
+export function claimDuchy(state: GameState, realm: Realm, d: Duchy): boolean {
+  if (claimDuchyBlocker(state, realm, d)) return false;
+  realm.gold -= DUCHY_COST;
+  d.holder = realm.id;
+  if (realm.id === state.playerId || realm.kind === "kingdom") state.events.push({ tick: state.tick, kind: "info", text: `${realm.name} takes the title ${d.name}.`, realm: realm.id });
   return true;
 }
 
-/** A realm takes the county title outright when it holds every casilla (starting lands, full conquests). */
-export function grantFullTitles(state: GameState, realm: number): void {
+/** Rename a title you hold (tier "realm" renames your kingdom). */
+export function renameBlocker(state: GameState, realm: Realm, tier: "county" | "duchy" | "realm", id: number, name: string): string | null {
+  if (!cleanTitleName(name)) return "Give it a name.";
+  if (tier === "realm") return id === realm.id ? null : "Not your realm.";
+  const t = tier === "county" ? state.countyTitles[id] : state.duchies[id];
+  if (!t) return "No such title.";
+  if (t.holder !== realm.id) return "Only its holder can rename a title.";
+  return null;
+}
+
+export function renameTitle(state: GameState, realm: Realm, tier: "county" | "duchy" | "realm", id: number, name: string): boolean {
+  if (renameBlocker(state, realm, tier, id, name)) return false;
+  const clean = cleanTitleName(name);
+  if (tier === "realm") realm.name = clean;
+  else (tier === "county" ? state.countyTitles[id]! : state.duchies[id]!).name = clean;
+  return true;
+}
+
+/** Weekly: new casillas join the county of a nearby town, county holders follow their towns, duchies lapse. */
+export function titlesTick(state: GameState): void {
+  if (state.tick % 7 !== 3) return;
   for (const t of state.countyTitles) {
-    if (t.holder) continue;
-    if (t.counties.every((c) => state.countyOwner[c] === realm)) t.holder = realm;
+    if (!standingTown(state, t.seat)) continue;
+    t.holder = state.countyOwner[t.seat]!;
+  }
+  organize(state);
+  for (const d of state.duchies) {
+    if (!d.holder) continue;
+    const h = state.realms[d.holder];
+    const n = (d.titles ?? []).length;
+    if (!h?.alive || duchyCountiesHeld(state, d, topLiege(state, d.holder)) * 2 < n) {
+      if (d.holder === state.playerId) state.events.push({ tick: state.tick, kind: "info", text: `The ${d.name} lapses: you no longer hold most of its counties.`, realm: d.holder });
+      d.holder = 0;
+    }
   }
 }
 
-/** Monthly: county titles lapse when the holder's bloc keeps none of their casillas. */
-export function countyTitlesTick(state: GameState): void {
-  if (state.tick % 30 !== 16) return;
-  for (const t of state.countyTitles) {
-    if (!t.holder) continue;
-    const h = state.realms[t.holder];
-    if (!h?.alive || titleHeld(state, t, topLiege(state, t.holder)) === 0) t.holder = 0;
-  }
+/** Setup: found the counties of every standing town (start of a match). */
+export function organizeStartingCounties(state: GameState): void {
+  for (let c = 0; c < state.counties.length; c++) if (standingTown(state, c)) foundCounty(state, c);
 }
-
-/** County titles the realm holds. */
-export const countyTitlesOf = (state: GameState, realm: number) => state.countyTitles.filter((t) => t.holder === realm);

@@ -5,6 +5,7 @@ import { HOLDING_UPGRADE, LEVEL_TIER, MAX_LEVEL, districtCost, districtSlots, di
 import { tierName } from "./towns";
 import { CASTLE_COST, isTownHolding } from "./castles";
 import { casillasOf } from "./ownership";
+import { foundCounty } from "./titles";
 import type { BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType } from "./types";
 import { titlesOf } from "./duchies";
 
@@ -130,6 +131,7 @@ export function convertHolding(state: GameState, realm: Realm, county: number, h
   realm.gold -= CONVERT_COST;
   principal.kind = holding;
   data.kind = holding;
+  if (holding !== "castle") foundCounty(state, county);
   return true;
 }
 
@@ -262,6 +264,7 @@ export function holdingsTick(state: GameState, besieged: Set<number>): void {
       if (h.daysLeft <= 0) continue;
       if (--h.daysLeft === 0) {
         if (data.holdings.filter((x) => x.daysLeft <= 0).length === 1) data.kind = h.kind;
+        if (h.kind !== "castle") foundCounty(state, c); // v0.5: a town founds its county
         if (owner === state.playerId) {
           state.events.push({ tick: state.tick, kind: "settled", text: `${h.name} is founded.`, realm: owner });
         }

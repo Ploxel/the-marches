@@ -27,8 +27,9 @@ import { weatherLine, weatherTip } from "./weatherUi";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
 import { BUILDINGS, BUILDING_IDS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
-import { TITLE_COST, duchyHeld, duchyOf, titleBlocker, titlesOf } from "../sim/game/duchies";
-import { COUNTY_TITLE_COST, COUNTY_TITLE_SHARE, countyTitleBlocker, countyTitleOf, titleHeld } from "../sim/game/titles";
+import { titlesOf } from "../sim/game/duchies";
+import { COUNTY_RADIUS, DUCHY_COST, DUCHY_MAX_COUNTIES, claimDuchyBlocker, countyTitleOf, duchyBlocker, duchyCandidates, duchyCountiesHeld, duchyOf, titleHeld } from "../sim/game/titles";
+import { askName } from "./nameDialog";
 import { LEVY_SHARE, TAX_SHARE, vassalTribute } from "../sim/game/economy";
 import { OBLIGATION_TEXT, absorbBlocker, grantBlocker, offerVassalageBlocker, revokeBlocker, vassalageScore, VASSAL_ACCEPT, ABSORB_GOLD_PER_COUNTY } from "../sim/game/vassals";
 import { blocArea, topLiege, vassalsOf } from "../sim/game/territory";
@@ -187,9 +188,17 @@ function onAction(act: string, arg: string): void {
       if (mode?.kind === "county") issue({ kind: "foundHolding", county: mode.county, cell: stateRef.geo.counties[mode.county]!.seat, holding: arg as HoldingKind });
       void onPlace;
       return;
-    case "countyTitle":
-      issue({ kind: "createCountyTitle", title: Number(arg) });
-      break;
+    case "formDuchy": {
+      const t = stateRef.countyTitles[Number(arg)];
+      if (t) askName("Form a duchy", `Duchy of ${stateRef.geo.counties[t.seat]!.name}`, "Name your new duchy. You can rename it later while you hold it.", (name) => issue({ kind: "createDuchy", title: t.id, name }));
+      return;
+    }
+    case "rename": {
+      const [tier, id] = arg.split(":") as ["county" | "duchy" | "realm", string];
+      const cur = tier === "realm" ? stateRef.realms[Number(id)]!.name : tier === "county" ? stateRef.countyTitles[Number(id)]!.name : stateRef.duchies[Number(id)]!.name;
+      askName(tier === "realm" ? "Rename your realm" : "Rename the title", cur, "Titles keep their names while you hold them; if you lose one, its new holder may rename it.", (name) => issue({ kind: "renameTitle", tier, id: Number(id), name }));
+      return;
+    }
     case "raiseHere":
       if (mode?.kind === "county") openRaise(mode.county);
       return;
@@ -541,27 +550,30 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
 
 /** D-63/D-64 + v0.5: the casilla's county title and duchy, their holders and the player's share. */
 function duchySection(state: GameState, county: number): string {
-  const d = duchyOf(state, county);
   const p = state.realms[state.playerId]!;
   const t = countyTitleOf(state, county);
-  const tHolder = t.holder ? state.realms[t.holder]! : null;
+  const who = (id: number) => (id ? `<span style="color:${readable(state.realms[id]!.color)}">${state.realms[id]!.name}</span>` : "untitled");
+  const pen = (tier: string, id: number) => `<button class="penBtn" data-act="rename" data-arg="${tier}:${id}" title="Rename this title">✎</button>`;
+  if (!t) {
+    return `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">Frontier</div>No county reaches this casilla yet. A county is born when a town or temple stands: it takes the casillas within ${COUNTY_RADIUS} steps that no other county holds.`)}><span>Frontier — no county</span><b class="spSub">unorganised</b></div></div>`;
+  }
   const tHeld = p.alive ? titleHeld(state, t, p.id) : 0;
-  const need = Math.floor(t.counties.length * COUNTY_TITLE_SHARE) + 1;
-  let out = `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>${t.counties.length} casillas. Hold ${need} to create the title: +5 % tax there and a war claim on the rest. On the map, gold marks are yours, red crosses are missing.`)}><span>${t.name}</span><b>${tHolder ? `<span style="color:${readable(tHolder.color)}">${tHolder.name}</span>` : "untitled"}</b></div>`;
-  out += `<div class="casPips">${t.counties.map((c) => `<i class="${state.countyOwner[c] === p.id ? "mine" : state.countyOwner[c] ? "theirs" : ""}${c === county ? " here" : ""}" title="${countyName(state, c)}"></i>`).join("")}<span class="spSub">you hold ${tHeld}/${t.counties.length}</span></div>`;
-  if (tHeld > 0 && t.holder !== p.id) {
-    const why = countyTitleBlocker(state, p, t);
-    out += `<button class="spBtn wide" data-act="countyTitle" data-arg="${t.id}" ${why ? "disabled" : ""} title="${why ?? ""}">Create title: ${t.name}<small>${why ?? `${COUNTY_TITLE_COST} gold`}</small></button>`;
-  }
+  let out = `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>Born with the town of ${countyName(state, t.seat)}: ${t.counties.length} casillas. Its holder is whoever holds the town (+5 % tax in the casillas they hold). A war for this county takes every casilla of it the enemy holds. On the map, gold marks are yours, red crosses are not.`)}><span>${t.name}${t.holder === p.id ? pen("county", t.id) : ""}</span><b>${who(t.holder)}</b></div>`;
+  out += `<div class="casPips">${t.counties.map((c) => `<i class="${state.countyOwner[c] === p.id ? "mine" : state.countyOwner[c] ? "theirs" : ""}${c === county ? " here" : ""}" title="${countyName(state, c)}${c === t.seat ? " (seat)" : ""}"></i>`).join("")}<span class="spSub">you hold ${tHeld}/${t.counties.length}</span></div>`;
   out += `</div>`;
-  const holder = d.holder ? state.realms[d.holder]! : null;
-  const held = p.alive ? duchyHeld(state, d, p.id) : 0;
-  let html = out + `<div class="spRow"><span>${d.name}</span><b>${holder ? `<span style="color:${readable(holder.color)}">${holder.name}</span>` : "untitled"}</b></div>`;
-  if (held > 0 && d.holder !== p.id) {
-    const why = titleBlocker(state, p, d);
-    html += `<button class="spBtn wide" data-act="title" data-arg="${d.id}" ${why ? "disabled" : ""} title="${why ?? "+10 % tax in its counties, +1 domain limit, and a claim on the rest of the duchy."}">Create title: ${d.name}<small>${why ?? `${TITLE_COST} gold · you hold ${held}/${d.counties.length} casillas`}</small></button>`;
+  const d = duchyOf(state, county);
+  if (d) {
+    out += `<div class="spRow"${tipAttr(`<div class="tipTitle">${d.name}</div>${(d.titles ?? []).length} counties. Kept while its holder holds most of them: +10 % tax, +1 domain limit and a claim on the rest.`)}><span>${d.name}${d.holder === p.id ? pen("duchy", d.id) : ""}</span><b>${who(d.holder)}</b></div>`;
+    if (d.holder !== p.id && p.alive && duchyCountiesHeld(state, d, p.id) > 0) {
+      const why = claimDuchyBlocker(state, p, d);
+      out += `<button class="spBtn wide" data-act="title" data-arg="${d.id}" ${why ? "disabled" : ""} title="${why ?? ""}">Take the title: ${d.name}<small>${why ?? `${DUCHY_COST} gold`}</small></button>`;
+    }
+  } else if (t.holder === p.id) {
+    const why = duchyBlocker(state, p, t.id);
+    const n = duchyCandidates(state, p.id, t.id).length;
+    out += `<button class="spBtn wide" data-act="formDuchy" data-arg="${t.id}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">Form a duchy</div>Groups this county with your neighbouring counties outside any duchy (up to ${DUCHY_MAX_COUNTIES}), under a name you choose: +10 % tax, +1 domain limit.${why ? `<div class="tipNote">${why}</div>` : ""}`)}>Form a duchy<small>${why ?? `${n} counties · ${DUCHY_COST} gold`}</small></button>`;
   }
-  return html;
+  return out;
 }
 
 function renderRaise(state: GameState, rally: number): string {

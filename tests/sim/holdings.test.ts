@@ -4,6 +4,7 @@ import { HOLDING_DAYS, bestHoldingCell, foundHolding, holdingBlocker } from "../
 import { countyTax } from "../../src/sim/game/economy";
 import { startClaim } from "../../src/sim/game/territory";
 import { started } from "./helpers";
+import { setCountyOwner } from "../../src/sim/game/territory";
 import { SITE, isSite } from "../../src/sim/game/sites";
 import { seedRealmPopulation } from "../../src/sim/game/counties";
 
@@ -13,23 +14,24 @@ describe("settlements are founded, not spawned", () => {
     const p = state.realms[state.playerId]!;
     p.gold = 2000;
     seedRealmPopulation(state, p.id, 4000);
-    // v0.5 casillas: settle a casilla next to our land but not next to the capital's castle.
-    const owned = state.counties.filter((c) => state.countyOwner[c.id] === p.id).map((c) => c.id);
-    const frontier = owned.flatMap((c) => state.geo.counties[c]!.neighbors).filter((c) => state.countyOwner[c] === 0);
-    // A free site: towns are founded only where something draws people (v0.5).
-    const target = frontier.find((c) => !state.geo.counties[c]!.neighbors.includes(p.capital) && isSite(state, c) && !state.geo.counties[c]!.neighbors.some((nb) => state.counties[nb]!.holdings.length))
-      ?? (() => { const c = frontier.find((x) => !state.geo.counties[x]!.neighbors.includes(p.capital))!; state.sites[c]! |= SITE; return c; })();
-    const near = frontier.find((c) => state.geo.counties[c]!.neighbors.includes(p.capital));
+    // v0.5: towns keep two casillas apart — settle outward until a casilla three steps from the capital is ours.
+    const dist = new Map<number, number>([[p.capital, 0]]);
+    const q = [p.capital];
+    for (let i = 0; i < q.length; i++) for (const nb of state.geo.counties[q[i]!]!.neighbors) if (!dist.has(nb)) {
+      dist.set(nb, dist.get(q[i]!)! + 1);
+      if (dist.get(nb)! <= 3) q.push(nb);
+    }
+    const target = q.find((c) => dist.get(c) === 3 && !state.countyOwner[c] && state.links[c]!.some((l) => !l.sea && dist.get(l.to) === 2))!;
+    const step2 = state.links[target]!.find((l) => !l.sea && dist.get(l.to) === 2)!.to;
+    if (!state.countyOwner[step2]) setCountyOwner(state, step2, p.id);
     startClaim(state, p, target);
     for (let t = 0; t < 60; t++) step(state);
     expect(state.countyOwner[target]).toBe(p.id);
     expect(state.counties[target]!.holdings.length).toBe(0); // no town appears by itself
     const ruralTax = countyTax(state, state.counties[target]!);
 
-    // Next to the capital's castle is refused.
-    const capNb = owned.find((c) => state.geo.counties[c]!.neighbors.includes(p.capital) && c !== p.capital);
-    if (capNb !== undefined) expect(holdingBlocker(state, p, capNb, state.geo.counties[capNb]!.seat)).toMatch(/Too close/);
-    void near;
+    // Next to the capital's town a town is refused.
+    expect(holdingBlocker(state, p, step2, state.geo.counties[step2]!.seat)).toMatch(/Too close/);
 
     const cell = bestHoldingCell(state, target);
     expect(cell).toBeGreaterThanOrEqual(0);

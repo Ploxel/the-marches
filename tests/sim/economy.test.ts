@@ -31,7 +31,8 @@ describe("counties and claims", () => {
     const p = state.realms[state.playerId]!;
     p.gold = 1000;
     seedRealmPopulation(state, p.id, 3000);
-    const target = state.geo.counties[p.capital]!.neighbors.find((c) => !claimBlocker(state, p, c));
+    const ring = state.geo.counties[p.capital]!.neighbors.flatMap((c) => state.geo.counties[c]!.neighbors);
+    const target = ring.find((c) => !claimBlocker(state, p, c));
     expect(target).toBeDefined();
     expect(startClaim(state, p, target!)).toBe(true);
     expect(p.gold).toBeLessThan(1000);

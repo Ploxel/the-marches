@@ -8,6 +8,7 @@ import type { County, GameState, HoldingKind } from "./types";
 import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
 import { growthWeather } from "./climate";
 import { casillasOf } from "./ownership";
+import { topLiege } from "./territory";
 
 const CONTROL_PER_DAY = 0.2;
 const DEVELOPMENT_PER_DAY = 0.006; // ~2 points a year in peace, CK3 pace
@@ -75,8 +76,12 @@ const standing = (c: County) => c.holdings.some((h) => h.daysLeft <= 0);
 /** What a casilla is: a settlement, the fields of one next to it (same lord), or wild land. */
 export function landUse(state: GameState, county: County): LandUse {
   if (standing(county)) return "town";
-  const owner = state.countyOwner[county.id];
-  for (const nb of state.geo.counties[county.id]!.neighbors) if (state.countyOwner[nb] === owner && standing(state.counties[nb]!)) return "fields";
+  const owner = state.countyOwner[county.id]!;
+  // Fields of a town held by the same lord, or within the same realm (a vassal's land beside the liege's town).
+  for (const nb of state.geo.counties[county.id]!.neighbors) {
+    const o = state.countyOwner[nb]!;
+    if (o && (o === owner || topLiege(state, o) === topLiege(state, owner)) && standing(state.counties[nb]!)) return "fields";
+  }
   return "wild";
 }
 

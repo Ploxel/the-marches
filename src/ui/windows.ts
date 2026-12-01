@@ -67,6 +67,7 @@ export function renderWindow(state: GameState, id: string): string {
       const titles = titlesOf(state, p.id);
       const held = countiesOf(state, p.id).reduce((s, c) => s + c.holdings.length, 0);
       let h = head(p.name, `Kingdom · ${p.counties} casillas`, p.color);
+      h += `<button class="spBtn wide" data-act="rename" data-arg="realm:${p.id}">✎ Rename your realm</button>`;
       h += row("Ruler", ruler ? ruler.name : "—");
       h += row("Capital", p.capital >= 0 ? countyName(state, p.capital) : "—");
       h += row("Land", `${((blocArea(state, p.id) / state.world.landArea) * 100).toFixed(1)}% of Avantrere`);

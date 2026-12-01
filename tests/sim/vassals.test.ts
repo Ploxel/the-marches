@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
+import { countyTitleOf, createDuchy, duchyBlocker, foundCounty, renameTitle, titlesTick } from "../../src/sim/game/titles";
 import { step } from "../../src/sim/game/step";
 import { availableLevies } from "../../src/sim/game/armies";
 import { grossIncome, vassalTribute } from "../../src/sim/game/economy";
-import { createTitle, duchyHeld, duchyOf, titleBlocker, TITLE_COST } from "../../src/sim/game/duchies";
 import { atWar, canEnter, casusBelli, declareBlocker, declareWar, endWar, makeVassal, opinion, sideOf } from "../../src/sim/game/diplomacy";
 import { absorbBlocker, absorbVassal, grantCounty, offerVassalage, offerVassalageBlocker, revokeCounty, setObligation } from "../../src/sim/game/vassals";
 import { blocArea, setCountyOwner, topLiege } from "../../src/sim/game/territory";
@@ -15,12 +15,16 @@ function grow(state: GameState, extra: number): number[] {
   const p = state.realms[state.playerId]!;
   const got: number[] = [];
   const frontier = [...state.geo.counties[p.capital]!.neighbors];
+  const seen = new Set(frontier);
   while (got.length < extra && frontier.length) {
     const c = frontier.shift()!;
+    for (const nb of state.geo.counties[c]!.neighbors) if (!seen.has(nb)) {
+      seen.add(nb);
+      frontier.push(nb);
+    }
     if (state.countyOwner[c]) continue;
     setCountyOwner(state, c, p.id);
     got.push(c);
-    frontier.push(...state.geo.counties[c]!.neighbors);
   }
   return got;
 }
@@ -38,39 +42,55 @@ function minorNeighbour(state: GameState): number {
   return 0;
 }
 
-describe("duchies", () => {
-  test("every county belongs to exactly one duchy of sensible size", () => {
+describe("v0.5 titles: counties born with towns, duchies formed by rulers", () => {
+  test("every town founds a county of the casillas within two steps that no other county had", () => {
     const state = started(51, true);
     const seen = new Int32Array(state.geo.count);
-    for (const d of state.duchies) for (const c of d.counties) seen[c]!++;
-    expect([...seen].every((n) => n === 1)).toBe(true);
-    // v0.5: duchies group ~6 county titles of ~5 casillas each.
-    const sizes = state.duchies.map((d) => d.titles!.length).sort((a, b) => a - b);
-    expect(sizes[Math.floor(sizes.length / 2)]!).toBeGreaterThanOrEqual(4);
-    expect(sizes[Math.floor(sizes.length / 2)]!).toBeLessThanOrEqual(9);
-    const tseen = new Int32Array(state.geo.count);
-    for (const t of state.countyTitles) for (const c of t.counties) tseen[c]!++;
-    expect([...tseen].every((n) => n === 1)).toBe(true);
-    const tsizes = state.countyTitles.map((t) => t.counties.length).sort((a, b) => a - b);
-    expect(tsizes[Math.floor(tsizes.length / 2)]!).toBeGreaterThanOrEqual(3);
-    expect(tsizes[Math.floor(tsizes.length / 2)]!).toBeLessThanOrEqual(7);
-    expect(tsizes[tsizes.length - 1]!).toBeLessThanOrEqual(13);
-    expect(state.duchies[0]!.name).toMatch(/^Duchy of /);
+    for (const t of state.countyTitles) for (const c of t.counties) seen[c]!++;
+    expect([...seen].every((n) => n <= 1)).toBe(true);
+    for (const t of state.countyTitles) {
+      expect(state.counties[t.seat]!.holdings.some((h) => h.kind !== "castle")).toBe(true);
+      expect(t.counties).toContain(t.seat);
+      expect(t.counties.length).toBeLessThanOrEqual(40); // two rings of Voronoi neighbours
+    }
+    expect(state.countyTitles.length).toBeGreaterThan(50); // every starting seat
+    expect(state.duchies.length).toBe(0); // nothing is drawn in advance
   });
 
-  test("holding half a duchy lets you create its title, which raises tax there", () => {
+  test("four neighbouring counties of yours form a duchy under your name; you can rename it", () => {
     const state = started(51, true);
     const p = state.realms[state.playerId]!;
-    const d = duchyOf(state, p.capital);
-    expect(titleBlocker(state, p, d)).not.toBeNull();
-    for (const c of d.counties) if (!state.countyOwner[c]) setCountyOwner(state, c, p.id);
+    // Hold the land around the capital and raise three more towns three steps out.
+    const dist = new Map<number, number>([[p.capital, 0]]);
+    const order = [p.capital];
+    for (let i = 0; i < order.length; i++) for (const nb of state.geo.counties[order[i]!]!.neighbors) if (!dist.has(nb)) {
+      dist.set(nb, dist.get(order[i]!)! + 1);
+      if (dist.get(nb)! <= 6) order.push(nb);
+    }
+    for (const c of order) if (!state.countyOwner[c]) setCountyOwner(state, c, p.id);
+    const seats = [p.capital];
+    const far = (c: number, s: number) => { const q = [s]; const d = new Map([[s, 0]]); for (let i = 0; i < q.length; i++) for (const nb of state.geo.counties[q[i]!]!.neighbors) if (!d.has(nb)) { d.set(nb, d.get(q[i]!)! + 1); if (d.get(nb)! < 3) q.push(nb); } return !d.has(c); };
+    for (const c of order) {
+      if (seats.length >= 4) break;
+      if (state.countyOwner[c] !== p.id || dist.get(c)! < 3 || !seats.every((s) => far(c, s))) continue;
+      state.counties[c]!.holdings.push({ id: state.nextHoldingId++, cell: state.geo.counties[c]!.seat, kind: "city", name: "T", daysLeft: 0 });
+      foundCounty(state, c);
+      seats.push(c);
+    }
+    titlesTick(Object.assign(state, { tick: 3 }));
+    const cap = countyTitleOf(state, p.capital)!;
+    expect(cap.holder).toBe(p.id);
     p.gold = 1000;
-    expect(duchyHeld(state, d, p.id) * 2).toBeGreaterThanOrEqual(d.counties.length);
+    expect(duchyBlocker(state, p, cap.id)).toBeNull();
     const before = grossIncome(state, p);
-    expect(createTitle(state, p, d)).toBe(true);
-    expect(p.gold).toBe(1000 - TITLE_COST);
+    const d = createDuchy(state, p, cap.id, "Duchy of the Test")!;
+    expect(d.name).toBe("Duchy of the Test");
     expect(d.holder).toBe(p.id);
     expect(grossIncome(state, p)).toBeGreaterThan(before);
+    expect(renameTitle(state, p, "duchy", d.id, "March of Ice")).toBe(true);
+    expect(d.name).toBe("March of Ice");
+    expect(renameTitle(state, p, "realm", p.id, "New Realm")).toBe(true);
+    expect(p.name).toBe("New Realm");
   });
 });
 

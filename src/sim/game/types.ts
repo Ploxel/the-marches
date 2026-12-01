@@ -202,6 +202,8 @@ export interface BattleReport {
 export type CasusBelli =
   /** v0.5: a border war takes a whole county title (every casilla of it the enemy holds). */
   | { kind: "county"; title: number }
+  /** v0.5: unorganised frontier land of theirs around a casilla (no county there yet). */
+  | { kind: "march"; casilla: number }
   | { kind: "subjugate" }
   | { kind: "duchy"; duchy: number }
   | { kind: "independence" };
@@ -291,7 +293,8 @@ export type Command =
   | { kind: "proposePact"; target: number; pact: PactKind }
   | { kind: "breakPact"; target: number }
   | { kind: "createTitle"; duchy: number }
-  | { kind: "createCountyTitle"; title: number }
+  | { kind: "createDuchy"; title: number; name?: string }
+  | { kind: "renameTitle"; tier: "county" | "duchy" | "realm"; id: number; name: string }
   | { kind: "grantCounty"; county: number; knight: number }
   | { kind: "revokeCounty"; county: number }
   | { kind: "offerVassalage"; target: number }
@@ -337,7 +340,9 @@ export interface GameState {
   countyDuchy: Int32Array;
   /** v0.5: settlement sites and their tags per casilla (sites.ts; rebuilt from the world, capitals forced). */
   sites: Uint8Array;
-  /** v0.5: county titles (~5 casillas each) and the county title of each casilla. */
+  /** v0.5: bumped when county/duchy membership changes. */
+  titleVersion?: number;
+  /** v0.5: county titles (born with each town) and the county of each casilla (−1 = frontier). */
   countyTitles: Duchy[];
   countyTitle: Int32Array;
   nextHoldingId: number;

@@ -16,7 +16,7 @@ import { CASTLE_COST, castlesOf, shieldedCasillas, standingCastle } from "./cast
 import { HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtsOf, levelOf } from "./districts";
 import { allies, casusBelli, cbGoal, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
 import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
-import { COUNTY_TITLE_COST, countyTitleBlocker, createCountyTitle } from "./titles";
+import { DUCHY_COST, createDuchy, duchyBlocker } from "./titles";
 import { ABSORB_GOLD_PER_COUNTY, absorbBlocker, absorbVassal, grantBlocker, grantCounty, offerVassalage, offerVassalageBlocker } from "./vassals";
 import { domainLimit } from "./economy";
 import { charactersOf } from "./characters";
@@ -273,11 +273,11 @@ function neighbourRealms(state: GameState, id: number): Set<number> {
 /** D-69: titles, grants and absorption — the feudal housekeeping of an AI kingdom. */
 function manageRealm(state: GameState, realm: Realm): void {
   if (state.rng() > 0.25) return;
-  // v0.5: county titles over casillas held — cheap, and they open wars for the rest of the county.
-  for (const t of state.countyTitles) {
-    if (t.holder || state.countyOwner[t.seat] !== realm.id && !t.counties.some((c) => state.countyOwner[c] === realm.id)) continue;
-    if (realm.gold > COUNTY_TITLE_COST + 100 && !countyTitleBlocker(state, realm, t)) {
-      createCountyTitle(state, realm, t);
+  // v0.5: form a duchy from four or more neighbouring counties of ours.
+  if (realm.gold > DUCHY_COST + 150) {
+    for (const t of state.countyTitles) {
+      if (t.holder !== realm.id || duchyBlocker(state, realm, t.id)) continue;
+      createDuchy(state, realm, t.id);
       return;
     }
   }

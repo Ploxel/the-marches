@@ -12,8 +12,8 @@ import { countiesTick, countyName } from "./counties";
 import { charactersTick } from "./characters";
 import { blocArea, claimsTick, startClaim } from "./territory";
 import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./diplomacy";
-import { createTitle, duchiesTick } from "./duchies";
-import { countyTitlesTick, createCountyTitle } from "./titles";
+import { createTitle } from "./duchies";
+import { createDuchy, renameTitle, titlesTick } from "./titles";
 import { migrationTick } from "./migration";
 import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
 import { townsTick } from "./towns";
@@ -118,11 +118,12 @@ function applyCommand(state: GameState, cmd: Command): void {
     case "breakPact":
       if (playing) breakPact(state, player.id, cmd.target);
       return;
-    case "createCountyTitle": {
-      const t = state.countyTitles[cmd.title];
-      if (playing && t) createCountyTitle(state, player, t);
+    case "createDuchy":
+      if (playing) createDuchy(state, player, cmd.title, cmd.name);
       return;
-    }
+    case "renameTitle":
+      if (playing) renameTitle(state, player, cmd.tier, cmd.id, cmd.name);
+      return;
     case "createTitle": {
       const d = state.duchies[cmd.duchy];
       if (playing && d) createTitle(state, player, d);
@@ -227,8 +228,7 @@ function stepDay(state: GameState): void {
   prof("navyTick", () => navyTick(state));
   prof("diplomacyTick", () => diplomacyTick(state));
   prof("vassalsTick", () => vassalsTick(state));
-  prof("duchiesTick", () => duchiesTick(state));
-  prof("countyTitlesTick", () => countyTitlesTick(state));
+  prof("titlesTick", () => titlesTick(state));
   prof("countiesTick", () => countiesTick(state));
   prof("townsTick", () => townsTick(state));
   prof("migrationTick", () => migrationTick(state));

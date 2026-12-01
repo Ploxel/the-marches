@@ -144,13 +144,21 @@ export function casusBelli(state: GameState, attacker: number, target: number): 
   const seen = new Set<number>();
   const border: CasusBelli[] = [];
   const titles = new Set<number>();
+  const marched = new Set<number>();
   for (let c = 0; c < state.countyOwner.length; c++) {
     if (!mine.has(state.countyOwner[c]!)) continue;
     for (const nb of state.geo.counties[c]!.neighbors) {
       if (theirs.has(state.countyOwner[nb]!) && !seen.has(nb)) {
         seen.add(nb);
         const t = state.countyTitle[nb]!;
-        if (!titles.has(t)) {
+        if (t < 0) {
+          // v0.5: frontier land with no county — a war for the marches around it.
+          if (!marched.has(nb)) {
+            const cb: CasusBelli = { kind: "march", casilla: nb };
+            for (const c of cbGoal(state, target, cb)) marched.add(c);
+            border.push(cb);
+          }
+        } else if (!titles.has(t)) {
           titles.add(t);
           border.push({ kind: "county", title: t });
         }
@@ -182,9 +190,25 @@ export function declareBlocker(state: GameState, attacker: number, target: numbe
   return null;
 }
 
+/** v0.5: a war for frontier land takes at most this many casillas. */
+const MARCH_SIZE = 8;
+
 export function cbGoal(state: GameState, target: number, cb: CasusBelli): number[] {
   const theirs = new Set(blocOf(state, target));
   if (cb.kind === "county") return state.countyTitles[cb.title]!.counties.filter((c) => theirs.has(state.countyOwner[c]!));
+  if (cb.kind === "march") {
+    // Their unorganised casillas linked to this one, up to a county's worth and a half.
+    const out = [cb.casilla];
+    const seen = new Set(out);
+    for (let i = 0; i < out.length && out.length < MARCH_SIZE; i++) {
+      for (const nb of state.geo.counties[out[i]!]!.neighbors) {
+        if (seen.has(nb) || state.countyTitle[nb]! >= 0 || !theirs.has(state.countyOwner[nb]!)) continue;
+        seen.add(nb);
+        if (out.length < MARCH_SIZE) out.push(nb);
+      }
+    }
+    return out.filter((c) => theirs.has(state.countyOwner[c]!));
+  }
   if (cb.kind === "duchy") {
     return state.duchies[cb.duchy]!.counties.filter((c) => theirs.has(state.countyOwner[c]!));
   }
@@ -194,6 +218,7 @@ export function cbGoal(state: GameState, target: number, cb: CasusBelli): number
 
 export function cbLabel(state: GameState, cb: CasusBelli): string {
   if (cb.kind === "county") return `War for the ${state.countyTitles[cb.title]!.name}`;
+  if (cb.kind === "march") return `War for the marches of ${state.geo.counties[cb.casilla]!.name}`;
   if (cb.kind === "duchy") return `Claim on the ${state.duchies[cb.duchy]!.name}`;
   if (cb.kind === "independence") return "War of independence";
   return "Subjugation";
@@ -202,7 +227,7 @@ export function cbLabel(state: GameState, cb: CasusBelli): string {
 export function declareWar(state: GameState, attacker: number, target: number, cb: CasusBelli): War | null {
   if (declareBlocker(state, attacker, target)) return null;
   const valid = casusBelli(state, attacker, target).some(
-    (c) => c.kind === cb.kind && (c.kind !== "county" || (cb.kind === "county" && c.title === cb.title)) && (c.kind !== "duchy" || (cb.kind === "duchy" && c.duchy === cb.duchy)),
+    (c) => c.kind === cb.kind && (c.kind !== "county" || (cb.kind === "county" && c.title === cb.title)) && (c.kind !== "march" || (cb.kind === "march" && c.casilla === cb.casilla)) && (c.kind !== "duchy" || (cb.kind === "duchy" && c.duchy === cb.duchy)),
   );
   if (!valid) return null;
   return startWar(state, attacker, target, cb);
@@ -306,7 +331,7 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
         if (loser.alive && loser.counties === 0) eliminate(state, loser, war.attacker);
       }
     }
-    text = `${a.name} wins the war against ${d.name}${war.cb.kind === "county" ? ` and takes ${taken} casillas of the ${state.countyTitles[war.cb.title]!.name}` : ` and takes ${taken} casillas of the ${duchyOf(state, war.goal[0] ?? 0).name}`}.`;
+    text = `${a.name} wins the war against ${d.name}${war.cb.kind === "county" ? ` and takes ${taken} casillas of the ${state.countyTitles[war.cb.title]!.name}` : war.cb.kind === "march" ? ` and takes ${taken} casillas of the marches` : ` and takes ${taken} casillas of the ${duchyOf(state, war.goal[0] ?? 0)?.name ?? "duchy"}`}.`;
     if (d.alive && d.counties === 0) eliminate(state, d, war.attacker);
   } else if (winner === 1) {
     const pay = Math.max(0, Math.min(a.gold, a.income * REPARATIONS_MONTHS));
