@@ -2,7 +2,9 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
-## [Unreleased] — v0.5 food, population and war damage (branch `ccr-f3e2828c-qrt4h4`)
+## [Unreleased] — v0.4.1 — food, markets, caravans, army supply, coin, a bolder AI, new windows and names, plus bug fixes (branch `ccr-f3e2828c-qrt4h4`)
+
+> Everything below was built after v0.4.0 and ships in **v0.4.1** (user, 2026-12-02), together with the fixes listed in `.planning/BUGS-0.4.1.md` (B1–B9).
 
 ### Added
 

@@ -1,6 +1,6 @@
 # Debug session — 2026-12-02 — bugs for 0.4.1, plan for 0.4.2
 
-Branch `ccr-f3e2828c-qrt4h4` at `7102baf` (v0.4.0 + v0.5 work in progress).
+Branch `ccr-f3e2828c-qrt4h4` at `7102baf`. **v0.4.1 = everything built after v0.4.0 (food, markets, caravans, supply, coin, AI, windows, names — see `CHANGELOG.md` [Unreleased]) + the fixes below** (user, 2026-12-02).
 
 ## How this was checked
 
