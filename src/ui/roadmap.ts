@@ -40,6 +40,7 @@ export const ROADMAP: Step[] = [
       ["Goods, markets and prices by scarcity; food in local, regional and market stores", false],
       ["Caravans along roads; armies fed from the land and their supply lines", false],
       ["Weather you can see: moving clouds, storms, snow", false],
+      ["Settings: music and sound volume, interface scale, autosave, controls", false],
     ],
   },
   {
@@ -49,7 +50,9 @@ export const ROADMAP: Step[] = [
     items: [
       ["One building per casilla, cities spreading over casillas", false],
       ["Organic borders: influence of towns and castles, not only settlers", false],
-      ["Kingdom titles you form and name; colonist ships", false],
+      ["Kingdom and empire titles you form and name; colonist ships", false],
+      ["Play at any rank: a count inside a duchy, a duke inside a kingdom, a king inside an empire, or the emperor", false],
+      ["Goods produced in towns from the land's resources", false],
     ],
   },
   {
