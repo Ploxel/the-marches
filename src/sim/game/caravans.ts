@@ -6,7 +6,8 @@
 // (roads first, never open water); sea routes run between the markets' ports. On the map
 // (caravanLayer.ts), wagons and ships come and go between towns when you zoom in.
 import { MinHeap } from "./heap";
-import { atWar } from "./diplomacy";
+import { atWar, tradeRelation } from "./diplomacy";
+import { roadKey, roadLevel } from "./roads";
 import type { GameState } from "./types";
 
 export interface TradeRoute {
@@ -26,6 +27,8 @@ export interface TradeRoute {
   goods: { id: string; amount: number; from: number }[];
   food: number;
   foodFrom: number;
+  /** Why it is closed: no dealings between the two rulers, or war on the way. */
+  closed?: "relations" | "war";
 }
 
 /** Units of one good a route carries a month (sea routes carry more). */
@@ -131,8 +134,64 @@ export function buildTradeRoutes(state: GameState): void {
 
 /** Is the way clear? Not while a cell on it is occupied or an army at war with its owner stands there. */
 function routeOpen(state: GameState, r: TradeRoute, hostile: Set<number>): boolean {
-  for (const c of r.path) if (state.counties[c]!.occupier || hostile.has(c)) return false;
+  // v0.5 (user): no dealings between the market towns' rulers, no caravans.
+  const markets = state.markets!;
+  if (!tradeRelation(state, state.countyOwner[markets[r.a]!.centre]!, state.countyOwner[markets[r.b]!.centre]!)) {
+    r.closed = "relations";
+    return false;
+  }
+  for (const c of r.path) if (state.counties[c]!.occupier || hostile.has(c)) {
+    r.closed = "war";
+    return false;
+  }
+  r.closed = undefined;
   return true;
+}
+
+/** Segments of a path that still lack a road, in order. */
+const missingRoads = (state: GameState, path: number[]) => {
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < path.length; i++) if (!roadLevel(state, path[i]!, path[i + 1]!)) out.push([path[i]!, path[i + 1]!]);
+  return out;
+};
+/** Is every step of the way on a road (caravans only travel real roads)? */
+export const pathRoaded = (state: GameState, path: number[]) => missingRoads(state, path).length === 0;
+
+function wearTrack(state: GameState, a: number, b: number, owner: number): void {
+  const key = roadKey(a, b);
+  if (state.roads[key]?.level) return;
+  state.roads[key] = { a: Math.min(a, b), b: Math.max(a, b), level: 1, building: null, owner, auto: true };
+}
+
+/**
+ * Monthly (v0.5, user): trade wears its own tracks. Along each town's way to its market town (when its
+ * ruler deals with the market's), and along each busy land route between market towns, a stretch of
+ * level-1 track appears each month until the way is a road end to end; caravans then use it.
+ */
+export function wearTracksTick(state: GameState): void {
+  const markets = state.markets ?? [];
+  if (!state.cellMarket) return;
+  for (let t = 0; t < state.geo.count; t++) {
+    const owner = state.countyOwner[t]!;
+    const k = state.counties[t]!;
+    if (!owner || !k.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle")) continue;
+    const m = state.cellMarket[t]!;
+    const centre = markets[m]?.centre ?? -1;
+    if (centre < 0 || centre === t || !tradeRelation(state, owner, state.countyOwner[centre]!)) continue;
+    if (!k.tradePath) k.tradePath = landPath(state, t, centre, (x) => x === m)?.path;
+    if (!k.tradePath) continue;
+    // Two stretches a month, from the town outward.
+    for (const gap of missingRoads(state, k.tradePath).slice(0, 2)) wearTrack(state, gap[0], gap[1], owner);
+  }
+  for (const r of state.tradeRoutes ?? []) {
+    if (r.kind !== "land" || !r.open || r.value <= 0) continue;
+    const gaps = missingRoads(state, r.path);
+    const holder = state.countyOwner[markets[r.a]!.centre]!;
+    // From both ends at once: long roads between great towns still get built.
+    if (gaps[0]) wearTrack(state, gaps[0][0], gaps[0][1], holder);
+    const last = gaps[gaps.length - 1];
+    if (last && last !== gaps[0]) wearTrack(state, last[0], last[1], holder);
+  }
 }
 
 /** Cells where an army stands on the land of a realm it is at war with. */

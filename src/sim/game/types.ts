@@ -114,6 +114,8 @@ export interface County {
   foodAcc?: import("./food").FoodAccount;
   hunger?: number;
   hungerSince?: number;
+  /** v0.5 caravans: the way (cells) from this town to its market town, along which a track is worn. */
+  tradePath?: number[];
   /** v0.5: a town's passive spread — the free cell it is drawing in and how far along (0..1). */
   spread?: { cell: number; progress: number };
   /** v0.4 navy: a ship on the slipway (missing in old saves). */
@@ -248,7 +250,7 @@ export interface War {
   battleScore: number;
 }
 
-export type PactKind = "nap" | "alliance";
+export type PactKind = "nap" | "alliance" | "trade";
 
 export interface Pact {
   a: number;

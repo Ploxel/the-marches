@@ -344,15 +344,39 @@ function manageRealm(state: GameState, realm: Realm): void {
 }
 
 /** D-60: kingdoms that like each other sign non-aggression pacts, then alliances. */
+/**
+ * v0.5: rulers seek trade agreements with those at the other end of their markets' trade routes —
+ * without one, no caravans run between them (user 2026-12-02).
+ */
+function seekTrade(state: GameState, realm: Realm, chance: number): boolean {
+  if (realm.liege || state.rng() > chance) return false;
+  const markets = state.markets ?? [];
+  for (const r of state.tradeRoutes ?? []) {
+    const ha = state.countyOwner[markets[r.a]!.centre]!, hb = state.countyOwner[markets[r.b]!.centre]!;
+    const other = ha === realm.id ? hb : hb === realm.id ? ha : 0;
+    if (!other || other === state.playerId || r.open) continue;
+    const top = topLiege(state, other);
+    if (top === realm.id || pactBetween(state, realm.id, top, "trade") || pactBlocker(state, realm.id, top, "trade")) continue;
+    proposePact(state, realm.id, top, "trade");
+    return true;
+  }
+  return false;
+}
+
 function considerPacts(state: GameState, realm: Realm): void {
-  if (state.rng() > 0.04) return;
+  if (seekTrade(state, realm, 0.3)) return;
+  if (state.rng() > 0.08) return;
   const near = borderingRealms(state, realm.id);
   for (const other of state.realms) {
-    if (!other?.alive || other.kind !== "kingdom" || other.id === realm.id || other.id === state.playerId) continue;
+    // Kingdoms deal with kingdoms; with the minor lords on their borders, trade only.
+    if (!other?.alive || other.id === realm.id || other.id === state.playerId || other.liege) continue;
+    if (other.kind !== "kingdom" && !near.has(other.id)) continue;
     const id = other.id;
     const both = Math.min(opinion(state, realm.id, id), opinion(state, id, realm.id));
-    // Neighbours sign non-aggression pacts; anyone sharing an enemy may ally.
-    const kind = !pactBetween(state, realm.id, id, "alliance") && both >= 20 ? "alliance" : near.has(id) && !pactBetween(state, realm.id, id) && both >= -10 ? "nap" : null;
+    // Neighbours sign non-aggression pacts; anyone sharing an enemy may ally; trade agreements are easy.
+    const kind = !pactBetween(state, realm.id, id, "alliance") && both >= 20 ? "alliance"
+      : near.has(id) && !pactBetween(state, realm.id, id, "nap") && !pactBetween(state, realm.id, id, "alliance") && both >= -10 ? "nap"
+      : !pactBetween(state, realm.id, id, "trade") && both >= -25 ? "trade" : null;
     if (kind && !pactBlocker(state, realm.id, id, kind)) {
       proposePact(state, realm.id, id, kind);
       return;
@@ -545,6 +569,9 @@ export function botsTick(state: GameState): void {
     if (state.tick < realm.nextThinkTick) continue;
     realm.nextThinkTick = state.tick + BOT_THINK_INTERVAL;
     if (realm.kind === "kingdom") botThink(state, realm);
-    else if (realm.kind === "minor") minorDefend(state, realm);
+    else if (realm.kind === "minor") {
+      minorDefend(state, realm);
+      seekTrade(state, realm, 0.1);
+    }
   }
 }

@@ -8,7 +8,8 @@
 import { Container, Graphics } from "pixi.js";
 import type { GameState } from "../sim/game/types";
 import type { WorldTiles } from "../sim/world/world";
-import { landPath, marketPort } from "../sim/game/caravans";
+import { marketPort, pathRoaded } from "../sim/game/caravans";
+import { tradeRelation } from "../sim/game/diplomacy";
 import { dateOf } from "../sim/game/calendar";
 
 /** Zoom (px per tile) from which traffic shows. */
@@ -75,14 +76,15 @@ export class CaravanLayer {
     return [this.state.world.cx[s]!, this.state.world.cy[s]!];
   }
 
-  /** A land lane between two cells (cached), through the given markets' regions. */
-  private landLane(from: number, to: number, markets: number[]): Lane | null {
-    const key = `${from}>${to}`;
-    if (!this.landCache.has(key)) {
-      const way = landPath(this.state, from, to, (m) => markets.includes(m));
-      this.landCache.set(key, way && way.path.length > 1 ? this.makeLane(key, "land", way.path.map((c) => this.seat(c)), way.path) : null);
+  /** A land lane along a given path of cells (cached by key and path length). */
+  private pathLane(key: string, path: number[]): Lane {
+    const k = `${key}:${path.length}:${path[0]}:${path[path.length - 1]}`;
+    let lane = this.landCache.get(k);
+    if (!lane) {
+      lane = this.makeLane(k, "land", path.map((c) => this.seat(c)), path);
+      this.landCache.set(k, lane);
     }
-    return this.landCache.get(key)!;
+    return lane;
   }
 
   /** A sea lane between two ports, through open water (cached). */
@@ -186,22 +188,24 @@ export class CaravanLayer {
     const { state } = this;
     const markets = state.markets ?? [];
     const lanes: Lane[] = [];
-    // Each town's wagons to its market town; busier where the market trades more.
+    // Each town's wagons to its market town — only once trade has worn a road all the way, and while
+    // its ruler deals with the market's (user: caravans follow real roads, between realms with dealings).
     for (let c = 0; c < state.geo.count; c++) {
       if (!state.countyOwner[c] || !state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle")) continue;
       const m = state.cellMarket?.[c] ?? -1;
       if (m < 0 || markets[m]!.centre === c) continue;
-      const lane = this.landLane(c, markets[m]!.centre, [m]);
-      if (!lane) continue;
+      const path = state.counties[c]!.tradePath;
+      if (!path || !pathRoaded(state, path) || !tradeRelation(state, state.countyOwner[c]!, state.countyOwner[markets[m]!.centre]!)) continue;
+      const lane = this.pathLane(`t${c}`, path);
       const activity = Math.min(2, Math.max(0.6, markets[m]!.trade / 30));
-      lane.rate = (0.015 + state.counties[c]!.population / 80000) * activity; // user: far fewer carts
+      lane.rate = (0.03 + state.counties[c]!.population / 40000) * activity; // a cart every few weeks per town
       lanes.push(lane);
     }
     // Between market towns: wagons by land, ships by sea — as busy as the trade they carry.
     for (const r of state.tradeRoutes ?? []) {
       if (!r.open || r.value <= 0) continue;
       let lane: Lane | null = null;
-      if (r.kind === "land") lane = this.landLane(markets[r.a]!.centre, markets[r.b]!.centre, [r.a, r.b]);
+      if (r.kind === "land") lane = pathRoaded(state, r.path) ? this.pathLane(`r${r.id}`, r.path) : null;
       else {
         const pa = marketPort(state, r.a), pb = marketPort(state, r.b);
         if (pa >= 0 && pb >= 0) lane = this.seaLane(pa, pb);

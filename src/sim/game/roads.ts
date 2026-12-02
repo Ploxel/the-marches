@@ -43,6 +43,8 @@ export interface Road {
   building: { level: number; daysLeft: number } | null;
   /** Realm that paid for it (upkeep). */
   owner: number;
+  /** v0.5: a track worn by caravans on a trade route (free of upkeep until a realm improves it). */
+  auto?: boolean;
 }
 
 export const roadKey = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`);
@@ -97,6 +99,7 @@ export function buildRoad(state: GameState, realm: Realm, a: number, b: number):
   realm.gold -= cost.gold;
   road.building = { level, daysLeft: cost.days };
   road.owner = realm.id;
+  road.auto = false;
   state.roads[key] = road;
   return true;
 }
@@ -125,7 +128,7 @@ export function roadUpkeep(state: GameState, realmId: number): number {
     const roads = Object.values(state.roads);
     const by = new Map<number, number>();
     for (const road of roads) {
-      if (!road.level) continue;
+      if (!road.level || road.auto) continue; // caravan tracks cost nothing
       const km = linkBetween(state.links, road.a, road.b)?.km ?? 0;
       by.set(road.owner, (by.get(road.owner) ?? 0) + road.level * UPKEEP_PER_LEVEL_100KM * (km / 100));
     }

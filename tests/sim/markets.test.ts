@@ -97,6 +97,9 @@ describe("v0.5 caravans", () => {
     }
     expect(routes.some((r) => r.kind === "sea")).toBe(true);
     expect(routes.some((r) => r.kind === "land")).toBe(true);
+    // The AI is frozen here: give every pair of market-town holders a trade agreement.
+    const holders = [...new Set(state.markets!.map((m) => state.countyOwner[m.centre]!))].filter((x) => x);
+    for (const a of holders) for (const b of holders) if (a < b) state.pacts.push({ a, b, kind: "trade", until: 1e9 });
     for (let d = 0; d < 200; d++) step(state);
     const busy = routes.filter((r) => r.goods.length);
     expect(busy.length).toBeGreaterThan(0);
@@ -119,5 +122,25 @@ describe("v0.5 caravans", () => {
     updatePrices(state);
     expect(r.open).toBe(false);
     expect(r.goods.length).toBe(0);
+  });
+});
+
+describe("v0.5 trade needs dealings, and wears its own roads", () => {
+  test("without any pact between the market towns' rulers a route stays shut; with one it opens and tracks appear", async () => {
+    const { buildTradeRoutes } = await import("../../src/sim/game/caravans");
+    const state = started(28, true);
+    buildTradeRoutes(state);
+    const r = state.tradeRoutes!.find((x) => x.kind === "land" && state.countyOwner[state.markets![x.a]!.centre] !== state.countyOwner[state.markets![x.b]!.centre])!;
+    expect(r).toBeDefined();
+    updatePrices(state);
+    expect(r.open).toBe(false);
+    expect(r.closed).toBe("relations");
+    const a = state.countyOwner[state.markets![r.a]!.centre]!, b = state.countyOwner[state.markets![r.b]!.centre]!;
+    state.pacts.push({ a, b, kind: "trade", until: 1e9 });
+    const roadsBefore = Object.keys(state.roads).length;
+    for (let d = 0; d < 100; d++) step(state);
+    expect(r.open).toBe(true);
+    expect(Object.values(state.roads).filter((x) => x.auto).length).toBeGreaterThan(0);
+    expect(Object.keys(state.roads).length).toBeGreaterThan(roadsBefore);
   });
 });

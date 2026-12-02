@@ -54,6 +54,18 @@ export function pactBetween(state: GameState, a: number, b: number, kind?: PactK
   return state.pacts.find((p) => ((p.a === a && p.b === b) || (p.a === b && p.b === a)) && (!kind || p.kind === kind));
 }
 
+/**
+ * v0.5 (user): caravans run only between realms that have dealings — the same realm, or any pact
+ * (trade agreement, non-aggression pact, alliance) between their rulers — and never in war.
+ */
+export function tradeRelation(state: GameState, a: number, b: number): boolean {
+  if (!a || !b) return false;
+  const ta = topLiege(state, a), tb = topLiege(state, b);
+  if (ta === tb) return true;
+  if (atWar(state, ta, tb)) return false;
+  return !!pactBetween(state, ta, tb);
+}
+
 export function allies(state: GameState, realm: number): number[] {
   return state.pacts.filter((p) => p.kind === "alliance" && (p.a === realm || p.b === realm)).map((p) => (p.a === realm ? p.b : p.a));
 }
@@ -412,17 +424,19 @@ export function pactBlocker(state: GameState, from: number, to: number, kind: Pa
   if (atWar(state, from, to)) return "You are at war.";
   if (pactBetween(state, from, to, kind)) return "Already agreed.";
   const op = opinion(state, to, from);
-  const need = kind === "alliance" ? 20 : -10;
+  const need = kind === "alliance" ? 20 : kind === "trade" ? -25 : -10;
   if (op < need) return `They don't trust you enough (opinion ${op}, needs ${need}).`;
   return null;
 }
 
 export function proposePact(state: GameState, from: number, to: number, kind: PactKind): boolean {
   if (pactBlocker(state, from, to, kind)) return false;
-  state.pacts = state.pacts.filter((p) => !((p.a === from && p.b === to) || (p.a === to && p.b === from)));
+  // A trade agreement stands beside the other pacts; an alliance or non-aggression pact replaces the other.
+  const pair = (p: { a: number; b: number }) => (p.a === from && p.b === to) || (p.a === to && p.b === from);
+  state.pacts = state.pacts.filter((p) => !(pair(p) && (kind === "trade" ? p.kind === "trade" : p.kind !== "trade")));
   state.pacts.push({ a: from, b: to, kind, until: state.tick + PACT_DAYS });
   if (from === state.playerId || to === state.playerId) {
-    state.events.push({ tick: state.tick, kind: "info", text: `${state.realms[from]!.name} and ${state.realms[to]!.name} sign ${kind === "alliance" ? "an alliance" : "a non-aggression pact"}.`, realm: to, about: [from] });
+    state.events.push({ tick: state.tick, kind: "info", text: `${state.realms[from]!.name} and ${state.realms[to]!.name} sign ${kind === "alliance" ? "an alliance" : kind === "trade" ? "a trade agreement" : "a non-aggression pact"}.`, realm: to, about: [from] });
   }
   return true;
 }

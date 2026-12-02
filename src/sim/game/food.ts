@@ -16,7 +16,7 @@ import { FOOD_PRICE, MARKET_PROFIT, marketOf, updateInfluence, updatePrices } fr
 import { dateOf } from "./calendar";
 import { countyName } from "./counties";
 import { casillaOutput, resourceOf } from "./resources";
-import { caravanTrade, flowFood } from "./caravans";
+import { caravanTrade, flowFood, wearTracksTick } from "./caravans";
 import type { County, GameState } from "./types";
 
 /** Food a person working the land grows in an average month, over the one unit they eat (a normal year's margin). */
@@ -224,6 +224,7 @@ export function foodTick(state: GameState): void {
   // Prices settle (caravans move goods first); the caravans' trade counts for both ends.
   updatePrices(state);
   caravanTrade(state);
+  wearTracksTick(state);
   // The market's profit, split by influence (80 % influence takes 80 % of it).
   updateInfluence(state);
   for (const m of markets) {

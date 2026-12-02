@@ -854,6 +854,7 @@ export function relationText(state: GameState, realm: number): string {
   if (r?.liege) return `Vassal of ${state.realms[topLiege(state, realm)]!.name}`;
   if (pactBetween(state, p, realm, "alliance")) return "Allied";
   if (pactBetween(state, p, realm, "nap")) return "Non-aggression pact";
+  if (pactBetween(state, p, realm, "trade")) return "Trade agreement";
   const truce = truceBetween(state, p, realm);
   if (truce) return `Truce · ${Math.ceil((truce.until - state.tick) / 365)}y`;
   return "At peace";
@@ -912,9 +913,14 @@ function renderRealm(state: GameState, id: number): string {
   }
   // Pacts
   html += `<div class="spSection">Pacts</div><div class="spGrid">`;
-  for (const kind of ["nap", "alliance"] as PactKind[]) {
+  const PACT_LABEL: Record<PactKind, [string, string]> = {
+    trade: ["Trade agreement", "Caravans may run between your markets and theirs, and their tracks become roads. 10 years."],
+    nap: ["Non-aggression", "Neither attacks the other (also allows trade). 10 years."],
+    alliance: ["Alliance", "Called to each other's wars (also allows trade). 10 years."],
+  };
+  for (const kind of ["trade", "nap", "alliance"] as PactKind[]) {
     const why = pactBlocker(state, p, id, kind);
-    html += `<button class="spBtn" data-act="pact" data-arg="${kind}" ${why ? "disabled" : ""} title="${why ?? "10 years"}">${kind === "nap" ? "Non-aggression" : "Alliance"}<small>${why ? "refused" : "10 years"}</small></button>`;
+    html += `<button class="spBtn" data-act="pact" data-arg="${kind}" ${why ? "disabled" : ""} title="${why ?? PACT_LABEL[kind][1]}">${PACT_LABEL[kind][0]}<small>${why ? "refused" : "10 years"}</small></button>`;
   }
   html += `</div>`;
   if (pactBetween(state, p, id)) html += `<button class="spBtn wide" data-act="breakPact" title="They will remember it.">Break pact</button>`;
