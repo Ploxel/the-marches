@@ -4,6 +4,7 @@
 import { MAX_LEVEL, districtLevel, levelOf } from "./districts";
 import { realmRank } from "./highTitles";
 import { casillasOf } from "./ownership";
+import { IMPROVEMENT_UPKEEP } from "./improvements";
 import type { GameState } from "./types";
 
 /** Court by rank (count, duke, king, emperor), gold/month, plus a little per cell ruled directly. */
@@ -24,6 +25,7 @@ export function holdingsUpkeep(state: GameState, realm: number): { garrisons: nu
   let garrisons = 0, buildings = 0;
   for (const c of casillasOf(state, realm)) {
     const k = state.counties[c]!;
+    if (k.improvement && k.improvement.daysLeft <= 0) buildings += IMPROVEMENT_UPKEEP; // v0.5.0
     if (!k.holdings.length) continue;
     garrisons += fortLevel(state, c) * GARRISON_PER_FORT;
     for (const h of k.holdings) {

@@ -16,7 +16,8 @@ import { levyYield } from "./levies";
 import { FOOD_PRICE, MARKET_PROFIT, marketOf, updateInfluence, updatePrices } from "./markets";
 import { dateOf } from "./calendar";
 import { countyName } from "./counties";
-import { casillaOutput, resourceOf } from "./resources";
+import { cellOutputs } from "./resources";
+import { foodBoost } from "./improvements";
 import { caravanTrade, flowFood, wearTracksTick } from "./caravans";
 import type { County, GameState } from "./types";
 
@@ -61,7 +62,7 @@ export function cellFood(state: GameState, cell: number): number {
   if (c.occupier || !state.countyOwner[cell]) return 0;
   const h = harvestFactors(state, cell);
   const work = Math.min(c.population * FOOD_PER_PERSON, countyPopCap(state, c) * LAND_FOOD_CAP);
-  return work * h.season * h.weather * levyYield(state, cell);
+  return work * h.season * h.weather * levyYield(state, cell) * foodBoost(state, cell); // v0.5.0: orchards, fisheries…
 }
 
 export function granaryCap(town: County, eaters: number): number {
@@ -217,11 +218,8 @@ export function foodTick(state: GameState): void {
   // Goods sold at each market count toward its trade too (paid daily in economy.ts).
   for (let c = 0; c < state.geo.count; c++) {
     if (!state.countyOwner[c]) continue;
-    const units = casillaOutput(state, c);
-    if (!units) continue;
-    const r = resourceOf(state, c)!;
     const m = marketOf(state, c);
-    if (m && r.group !== "food") m.trade += units * r.price * (m.prices[r.id] ?? 1);
+    if (m) for (const { r, units } of cellOutputs(state, c)) if (r.group !== "food") m.trade += units * r.price * (m.prices[r.id] ?? 1);
   }
   // Prices settle (caravans move goods first); the caravans' trade counts for both ends.
   updatePrices(state);

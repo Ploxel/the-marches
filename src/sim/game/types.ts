@@ -123,6 +123,8 @@ export interface County {
   tradePath?: number[];
   /** v0.5: a town's passive spread — the free cell it is drawing in and how far along (0..1). */
   spread?: { cell: number; progress: number };
+  /** v0.5.0: an improvement on the land (orchard, mine…) and the days left to build it (0 = standing). */
+  improvement?: { id: import("./improvements").ImprovementId; daysLeft: number } | null;
   /** v0.4 navy: a ship on the slipway (missing in old saves). */
   shipyard?: { type: ShipType; daysLeft: number } | null;
   /** Levies available to raise right now (D-42). */
@@ -201,6 +203,8 @@ export interface Army {
   /** v0.5 supply: food in the wagons (a unit feeds a man for a month), and how it was fed today. */
   supplies?: number;
   supplyState?: "home" | "line" | "forage" | "cut" | "starving" | "sea";
+  /** v0.5.0: held up by a closed pass or a flooded river today. */
+  blocked?: "pass" | "flood";
 }
 
 /** v0.4 navy (after EU5). */
@@ -312,6 +316,7 @@ export type Command =
   | { kind: "disband"; army: number }
   | { kind: "buyRegiment"; type: RegimentType }
   | { kind: "upgradeRegiment"; regiment: number }
+  | { kind: "improve"; casilla: number; improvement: import("./improvements").ImprovementId }
   | { kind: "mint" }
   | { kind: "sellBullion" }
   | { kind: "prospect"; casilla: number }

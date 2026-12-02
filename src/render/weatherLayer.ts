@@ -8,9 +8,11 @@
 // Both are small canvases (one sample per 4 × 4 tiles) stretched smoothly.
 import { Sprite, Texture } from "pixi.js";
 import type { World, WorldTiles } from "../sim/world/world";
-import { cloudAt, precipitationAt, temperatureAt } from "../sim/world/weather";
+import { cloudAt, droughtAt, precipitationAt, temperatureAt } from "../sim/world/weather";
 
 const STEP = 4;
+/** Share of storm samples that flash on a repaint (about eight a second). */
+const FLASH_CHANCE = 0.004;
 const bell = (doy: number, at: number, width: number) => {
   const d = Math.min(Math.abs(doy - at), 365 - Math.abs(doy - at));
   return Math.max(0, 1 - (d / width) ** 2);
@@ -128,6 +130,9 @@ export class WeatherLayer {
       if (b === 6 || b === 8) tint(n < 0.5 ? [205, 105, 35] : n < 0.8 ? [215, 160, 45] : [170, 60, 30], autumn * (b === 6 ? 0.42 : 0.2));
       if (b === 4 || b === 3 || b === 2) tint([212, 182, 105], dry * 0.32);
       if (b === 4 || b === 6 || b === 8 || b === 12) tint([120, 196, 82], spring * 0.14);
+      // v0.5.0: a drought parches the land ochre-brown.
+      const drought = droughtAt(x, y, b, day);
+      if (drought > 0.05) tint([176, 128, 62], Math.min(0.5, drought * 0.55));
       const temp = temperatureAt(x, y, b, this.height[k]!, day);
       // Lasting snow cover needs a hard freeze; light frost doesn't whiten the land.
       const snow = Math.max(0, Math.min(0.78, (-1.5 - temp) / 7));
@@ -147,8 +152,11 @@ export class WeatherLayer {
     this.season.flush();
   }
 
+  private flashSeed = 0;
+
   private paintClouds(day: number): void {
     const px = this.clouds.img.data;
+    this.flashSeed = (this.flashSeed + 7919) | 0; // a new set of flashes each repaint
     for (let sy = 0; sy < this.h; sy++) for (let sx = 0; sx < this.w; sx++) {
       const k = sy * this.w + sx;
       const p = k * 4;
@@ -161,6 +169,11 @@ export class WeatherLayer {
       }
       const rain = precipitationAt(x, y, b, day);
       const dark = Math.min(1, rain * 1.4); // storm clouds are darker
+      // v0.5.0: lightning — now and then a storm cell flashes white for a moment.
+      if (rain > 0.6 && hash(k * 7 + this.flashSeed) < FLASH_CHANCE * (rain - 0.6) * 2.5 && temperatureAt(x, y, b, this.height[k]!, day) > 2) {
+        px[p] = 250; px[p + 1] = 248; px[p + 2] = 255; px[p + 3] = 0.85 * 255;
+        continue;
+      }
       px[p] = 238 - 120 * dark;
       px[p + 1] = 240 - 116 * dark;
       px[p + 2] = 246 - 104 * dark;

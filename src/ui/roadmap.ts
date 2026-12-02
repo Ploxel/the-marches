@@ -59,17 +59,19 @@ export const ROADMAP: Step[] = [
   },
   {
     version: "v0.5",
-    title: "Economy and logistics",
-    status: "now",
+    title: "The land and its weather",
+    status: "done",
     items: [
-      ["Resources per cell — scarce and unequal, the root of trade", false],
-      ["Weather you can see: moving clouds, storms, snow", false],
+      ["Improve the land: orchards, vineyards, fisheries, pastures, lumber camps, quarries, mines, apiaries, hunting lodges", true],
+      ["Two goods from one cell; improvements burned in war", true],
+      ["Droughts that cut harvests; passes shut by snow; rivers in flood", true],
+      ["Lightning in storms, weather signs on the map, alerts", true],
     ],
   },
   {
     version: "v0.6",
     title: "Land and buildings",
-    status: "next",
+    status: "now",
     items: [
       ["One building per cell, cities spreading over cells", false],
       ["Organic borders: influence of towns and castles, not only settlers", false],

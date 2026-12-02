@@ -2,6 +2,7 @@
 import { expect, test } from "vitest";
 import { step } from "../../src/sim/game/step";
 import { started } from "./helpers";
+import { atWar } from "../../src/sim/game/diplomacy";
 import { blocOf, topLiege } from "../../src/sim/game/territory";
 import type { GameState } from "../../src/sim/game/types";
 
@@ -38,7 +39,7 @@ function check(s: GameState, out: Map<string, { n: number; ex: string }>) {
     if ((k.devastation ?? 0) < 0 || (k.devastation ?? 0) > 1.0001) add("devastation out of range", `${k.id} ${k.devastation}`);
     if (k.occupier && !alive(k.occupier)) add("occupied by dead realm", `${k.id} ${k.occupier}`);
     if (k.occupier && k.occupier === s.countyOwner[k.id]) add("occupied by its own owner", `${k.id}`);
-    if (k.occupier && !s.wars.some((w) => (w.attackers.includes(k.occupier) || w.defenders.includes(k.occupier)) && (w.attackers.includes(s.countyOwner[k.id]!) || w.defenders.includes(s.countyOwner[k.id]!) ))) add("occupation without a war", `cell ${k.id} occ ${k.occupier} owner ${s.countyOwner[k.id]}`);
+    if (k.occupier && !atWar(s, k.occupier, s.countyOwner[k.id]!)) add("occupation without a war", `cell ${k.id} occ ${k.occupier} owner ${s.countyOwner[k.id]}`); // wars count through lieges
     if (k.spread && s.countyOwner[k.spread.cell]) add("spread target already owned", `${k.id} -> ${k.spread.cell}`);
     if (k.development < 0 || k.development > 100.001 || bad(k.development)) add("development out of range", `${k.id} ${k.development}`);
   }
@@ -55,7 +56,7 @@ function check(s: GameState, out: Map<string, { n: number; ex: string }>) {
     if (a.levies < -1e-6 || bad(a.levies)) add("army.levies bad", `${a.id} ${a.levies}`);
     const regs = s.regiments.filter((r) => r.army === a.id).reduce((t, r) => t + r.size, 0);
     if (Math.abs(regs + a.levies - a.size) > 2) add("army size != levies + regiments", `${a.id} size ${a.size.toFixed(0)} lev ${a.levies.toFixed(0)} regs ${regs.toFixed(0)}`);
-    if (a.state === "siege" && !a.path.length && s.countyOwner[a.county] === a.owner) add("sieging own land", `${a.id}`);
+    if (a.state === "siege" && !a.path.length && s.countyOwner[a.county] === a.owner && !s.counties[a.county]!.occupier) add("sieging own land", `${a.id}`); // retaking an occupied cell is fine
   }
   for (const r of s.regiments) {
     if (r.army && !armyIds.has(r.army)) add("regiment in missing army", `${r.id} army ${r.army}`);

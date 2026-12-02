@@ -3,6 +3,7 @@
 // what you could do now — a duchy or kingdom to form, fields to clear. Red = act now, amber =
 // watch, green = an opportunity. Each has a tooltip and takes you there on click.
 import { supplyDays } from "../sim/game/supply";
+import { DROUGHT_HARVEST_LOSS, DROUGHT_WARN, countyDrought } from "../sim/game/climate";
 import type { GameState } from "../sim/game/types";
 import { countyName } from "../sim/game/counties";
 import { domainLimit } from "../sim/game/economy";
@@ -83,6 +84,13 @@ export function computeAlerts(state: GameState): Alert[] {
     out.push({ id: "armyfood", level: starving ? "red" : "amber", icon: "army/attrition", count: hungryArmies.length, title: starving ? "Armies starving" : "Armies low on food",
       text: starving ? "An army's wagons are empty: its men die and desert every day. Bring it within reach of your land, or forage in enemy land." : "An army has under 10 days of food. Bring it within reach of a supply line before its wagons run dry.", go: { army: hungryArmies[0]!.id } });
   }
+  // v0.5.0: drought on your land; armies held up by snow or floods.
+  const dry = mine.filter((c) => countyDrought(state, c) >= DROUGHT_WARN && (state.counties[c]!.holdings.length || state.counties[c]!.worked));
+  if (dry.length) out.push({ id: "drought", level: "amber", icon: "weather/drought", count: dry.length, title: "Drought",
+    text: `${dry.map((c) => countyName(state, c)).slice(0, 4).join(", ")}${dry.length > 4 ? "…" : ""}: little rain this season — harvests fall by up to ${Math.round(DROUGHT_HARVEST_LOSS * 100)} %. Fill the granaries, keep gold to buy food.`, go: { county: dry[0]! } });
+  const stuck = armiesOf(state, p.id).filter((a) => a.blocked);
+  if (stuck.length) out.push({ id: "blocked", level: "amber", icon: stuck[0]!.blocked === "pass" ? "weather/pass_closed" : "weather/flood", count: stuck.length, title: stuck.some((a) => a.blocked === "pass") ? "Passes closed" : "Rivers in flood",
+    text: `${stuck.length} of your armies ${stuck.length === 1 ? "is" : "are"} held up by snow in the passes or rivers in flood. They move on when the weather clears; a road's bridge crosses a flood.`, go: { army: stuck[0]!.id } });
   // Money.
   const net = p.income - p.upkeep;
   if (p.gold < 0) out.push({ id: "debt", level: "red", icon: "economy/debt", title: "In debt",

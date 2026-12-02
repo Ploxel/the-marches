@@ -16,6 +16,7 @@ import { createTitle } from "./duchies";
 import { createDuchy, renameTitle, titlesTick } from "./titles";
 import { debugCommand } from "./debug";
 import { foodTick } from "./food";
+import { buildImprovement, improvementsTick } from "./improvements";
 import { minesTick, mintBullion, prospect, sellBullion } from "./mines";
 import { claimHighTitle, createHighTitle, highTitleList, highTitlesTick } from "./highTitles";
 import { migrationTick } from "./migration";
@@ -78,6 +79,9 @@ function applyCommand(state: GameState, cmd: Command): void {
     case "buyRegiment":
       if (playing) buyRegiment(state, player, cmd.type);
       return;
+    case "improve":
+      if (playing) buildImprovement(state, player, cmd.casilla, cmd.improvement);
+      break;
     case "mint":
       if (playing) mintBullion(state, player);
       break;
@@ -267,6 +271,7 @@ function stepDay(state: GameState): void {
   prof("highTitlesTick", () => highTitlesTick(state));
   prof("foodTick", () => foodTick(state));
   minesTick(state);
+  improvementsTick(state);
   fieldsTick(state);
   townSpreadTick(state);
   prof("countiesTick", () => countiesTick(state));

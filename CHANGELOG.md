@@ -2,6 +2,17 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
+## [0.5.0] — 2026-12-02 — improvements on the land, and weather with consequences
+
+### Added
+
+- **Improve the land**: on a worked cell of yours (a town's own cell or its fields), build an **orchard, vineyard, fishery, pasture, lumber camp, quarry, mine, apiary or hunting lodge** (*Orders* tab, 50–140 gold, 45–120 days), each where the land suits it — terrain, climate, forest, coast or river. Built on its own resource it **works it 60 % harder** (a mine digs its vein faster too); built where the resource is something else, it **adds a second output** of its own kind (fish, fruit, timber, stone…), so a cell can yield two goods. Food improvements feed their town 15 % more. Each costs 0.4 gold/month (*Buildings* upkeep) and can be burned in a war. The AI improves its land too (about 60 improvements across the world after six years). Second outputs count in markets, prices and caravans.
+- **Droughts**: some summers a broad region gets little rain — fronts there bring less of it, the land turns ochre on the map, and **harvests fall by up to half**. Wetlands and rainforests are spared; dry lands suffer most. Measured: 1–15 % of the settled land in drought in a given summer. An alert warns when your towns are in one.
+- **Passes closed by snow**: a blizzard, or deep snow in bitter cold, shuts the way into and out of mountain cells; armies wait until it clears (roads don't open a pass).
+- **Rivers in flood**: a storm or heavy rain above freezing floods a river or ford crossing; armies wait on the bank — unless a road's bridge carries them over.
+- The army panel says when and why an army is held up; an alert lists your armies held by snow or floods, and the chronicle tells you when it happens.
+- **Lightning** flashes in storms; zoomed in, signs mark closed passes, flooded crossings and towns in drought (one per patch of the map, so a storm doesn't bury it in icons).
+
 ## [0.4.2] — 2026-12-02 — your world, your size
 
 ### Added

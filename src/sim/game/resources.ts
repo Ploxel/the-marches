@@ -4,6 +4,7 @@
 // unequal on purpose — scarcity is what will drive trade. Hidden (◆) resources are unknown until
 // the casilla is settled (exploration and prospecting come later). Fixed per match: rebuilt from
 // the world and the seed, then saved (mines will deplete).
+import { SECOND_OUTPUT, outputBoost, secondOutput } from "./improvements";
 import { priceAt } from "./markets";
 import { valueNoise } from "../world/subcells";
 import { Terrain } from "../world/terrain";
@@ -204,7 +205,22 @@ export function casillaOutput(state: GameState, casilla: number): number {
   if (!state.countyOwner[casilla] || c.occupier) return 0;
   const worked = c.worked || c.holdings.some((h) => h.daysLeft <= 0);
   if (!worked || !resourceOf(state, casilla)) return 0;
-  return (1 + c.development / 100) * (1 - (c.devastation ?? 0) * 0.8);
+  return (1 + c.development / 100) * (1 - (c.devastation ?? 0) * 0.8) * outputBoost(state, casilla); // v0.5.0: improvements
+}
+
+/** v0.5.0: everything a worked cell yields — its own resource and an improvement's second output. */
+export function cellOutputs(state: GameState, casilla: number): { r: ResourceDef; units: number }[] {
+  const out: { r: ResourceDef; units: number }[] = [];
+  const own = casillaOutput(state, casilla);
+  if (own) out.push({ r: resourceOf(state, casilla)!, units: own });
+  const second = secondOutput(state, casilla);
+  if (second) {
+    const c = state.counties[casilla]!;
+    if (state.countyOwner[casilla] && !c.occupier && (c.worked || c.holdings.some((h) => h.daysLeft <= 0))) {
+      out.push({ r: second, units: SECOND_OUTPUT * (1 + c.development / 100) * (1 - (c.devastation ?? 0) * 0.8) });
+    }
+  }
+  return out;
 }
 
 /** Until markets exist, traders buy goods at this share of the base price. */
@@ -218,13 +234,12 @@ export const isFoodResource = (state: GameState, casilla: number) => resourceOf(
 export function goodsIncome(state: GameState, realmCasillas: readonly number[]): { total: number; parts: { label: string; value: number }[] } {
   const byName = new Map<string, number>();
   for (const c of realmCasillas) {
-    const units = casillaOutput(state, c);
-    if (!units) continue;
-    const r = resourceOf(state, c)!;
-    const mul = priceAt(state, c, r.id); // v0.5: the market's price for it
-    // v0.5: coin metals become bullion (mines.ts), not sales.
-    if (r.group !== "food" && r.group !== "coin") byName.set(r.name, (byName.get(r.name) ?? 0) + units * r.price * mul * SALE_SHARE);
-    for (const d of Object.values(DERIVED)) if (d.from === r.id) byName.set(d.name, (byName.get(d.name) ?? 0) + units * d.share * d.price * mul * SALE_SHARE);
+    for (const { r, units } of cellOutputs(state, c)) {
+      const mul = priceAt(state, c, r.id); // v0.5: the market's price for it
+      // v0.5: coin metals become bullion (mines.ts), not sales.
+      if (r.group !== "food" && r.group !== "coin") byName.set(r.name, (byName.get(r.name) ?? 0) + units * r.price * mul * SALE_SHARE);
+      for (const d of Object.values(DERIVED)) if (d.from === r.id) byName.set(d.name, (byName.get(d.name) ?? 0) + units * d.share * d.price * mul * SALE_SHARE);
+    }
   }
   const parts = [...byName.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
   return { total: parts.reduce((s, p) => s + p.value, 0), parts };

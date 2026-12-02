@@ -284,6 +284,9 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
     $("armyFood").classList.toggle("low", low);
     $("armyFoodDays").textContent = `${Math.round(days)} days`;
     $("armyFoodState").textContent = SUPPLY_TEXT[fst];
+    // v0.5.0: held up by a closed pass or a flooded river.
+    $("armyBlocked").classList.toggle("hidden", !army.blocked);
+    $("armyBlocked").textContent = army.blocked === "pass" ? "Pass closed by snow — waiting for it to clear" : army.blocked === "flood" ? "River in flood — waiting on the bank (a road's bridge would cross it)" : "";
     $("armyFoodState").classList.toggle("bad", fst === "starving" || fst === "cut" || low);
     $("armyFoodRow").title = `Wagons hold ${formatCount(fnow)} of ${formatCount(fmax)} food (${SUPPLY_DAYS} days when full). On your land they refill from your granaries and stores, or food bought at market. Within ${SUPPLY_LINE_STEPS} cells of your land, through land clear of enemy armies, a supply line refills them at half pace. In enemy land the army forages when low, burning the land. Empty wagons: men starve and desert.`;
     // Supply (D-51), siege (D-52), merge/split (D-53), battle (D-48).

@@ -22,7 +22,7 @@ import { setRouter } from "./battles";
 import type { Army, County, GameState, Realm } from "./types";
 import { EMBARK_DAYS, SAIL_KM_PER_DAY, linkBetween, wadeFactor, type Link } from "./routes";
 import { ROAD_SPEED, roadLevel } from "./roads";
-import { exposureLoss, marchWeather, siegeWeather, supplyWeather } from "./climate";
+import { crossingClosed, exposureLoss, marchWeather, siegeWeather, supplyWeather } from "./climate";
 export { atSea } from "./routes";
 
 /** Share of an occupied county's people lost to flight and plunder (v0.2). */
@@ -588,7 +588,18 @@ export function dailyMarch(state: GameState, army: Army): number {
   const next = army.path[0];
   if (next === undefined) return 0;
   const link = linkBetween(state.links, army.county, next);
-  const weather = marchWeather(state, next, roadLevel(state, army.county, next), !!link?.sea);
+  const road = roadLevel(state, army.county, next);
+  // v0.5.0: a pass shut by snow or a river in flood holds the army where it stands.
+  const shut = crossingClosed(state, army.county, next, link, road);
+  if (shut) {
+    if (army.blocked !== shut && army.owner === state.playerId) {
+      state.events.push({ tick: state.tick, kind: "info", text: shut === "pass" ? `Snow has closed the pass to ${countyName(state, next)}: your army waits for it to clear.` : `The river to ${countyName(state, next)} is in flood: your army waits on the bank.`, realm: army.owner });
+    }
+    army.blocked = shut;
+    return 0;
+  }
+  army.blocked = undefined;
+  const weather = marchWeather(state, next, road, !!link?.sea);
   return speedOf(state, army) / Math.max(0.5, marchDays(state, army.county, next)) / weather;
 }
 

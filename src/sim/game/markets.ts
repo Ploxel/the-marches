@@ -9,7 +9,7 @@
 import { MinHeap } from "./heap";
 import { flowGoods } from "./caravans";
 import { countyName, countyPopCap } from "./counties";
-import { RESOURCES, casillaOutput, resourceOf } from "./resources";
+import { RESOURCES, cellOutputs } from "./resources";
 import type { GameState } from "./types";
 
 export interface Market {
@@ -161,8 +161,7 @@ export function updatePrices(state: GameState): void {
     const people = state.counties[c]!.population;
     pop[m]! += people;
     popW += people;
-    const units = casillaOutput(state, c);
-    if (units) supply.get(resourceOf(state, c)!.id)![m]! += units;
+    for (const o of cellOutputs(state, c)) supply.get(o.r.id)![m]! += o.units;
   }
   const worldSupply = new Map<string, number>();
   for (const [id, s] of supply) worldSupply.set(id, s.reduce((a, b) => a + b, 0));

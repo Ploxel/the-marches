@@ -16,7 +16,8 @@ import { FIELD_COST, fieldBlocker, startFields } from "./fields";
 import { CASTLE_COST, castlesOf, shieldedCasillas, standingCastle } from "./castles";
 import { HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtsOf, levelOf } from "./districts";
 import { allies, casusBelli, cbGoal, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, WAR_REACH, warsOf } from "./diplomacy";
-import { foreignInReach } from "./ownership";
+import { casillasOf, foreignInReach } from "./ownership";
+import { IMPROVEMENTS, buildImprovement, improveBlocker, improvementEffect, improvementOptions, type ImprovementId } from "./improvements";
 import { supplyDays } from "./supply";
 import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
 import { DUCHY_COST, createDuchy, duchyBlocker } from "./titles";
@@ -120,6 +121,24 @@ function tryCastle(state: GameState, realm: Realm, reserve: number): boolean {
 }
 
 /** D-47: spend gold — new counties first, then men-at-arms, then buildings. */
+/** v0.5.0: improvements that work a cell's own resource harder first, then ones that add a second output. */
+function tryImprove(state: GameState, realm: Realm, budget: number): boolean {
+  if (budget < 50) return false;
+  let best: { cell: number; id: ImprovementId; boost: boolean } | null = null;
+  for (const c of casillasOf(state, realm.id)) {
+    const k = state.counties[c]!;
+    if (k.improvement || (!k.worked && !k.holdings.length)) continue;
+    for (const id of improvementOptions(state, c)) {
+      if (IMPROVEMENTS[id].cost > budget || improveBlocker(state, realm, c, id)) continue;
+      const boost = improvementEffect(state, c, id) === "boost";
+      if (!best || (boost && !best.boost)) best = { cell: c, id, boost };
+      break;
+    }
+    if (best?.boost) break;
+  }
+  return !!best && buildImprovement(state, realm, best.cell, best.id);
+}
+
 function invest(state: GameState, realm: Realm): void {
   const reserve = 120;
   // v0.5 casillas: settling land never ends, so it must not starve settlements and a standing force.
@@ -142,6 +161,7 @@ function invest(state: GameState, realm: Realm): void {
     }
   }
   if (saving === Infinity) saving = 0;
+  if (state.rng() < 0.3 && tryImprove(state, realm, realm.gold - reserve - saving)) return;
   if (realm.gold > claimCost(realm) + reserve + saving && tryClaim(state, realm)) return;
   if (tryCastle(state, realm, reserve)) return;
   if (tryFoundHolding(state, realm, reserve)) return;

@@ -11,6 +11,7 @@ import { charactersOf } from "../sim/game/characters";
 import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
 import { SITE_TAGS, isSite, siteTags } from "../sim/game/sites";
 import { Terrain } from "../sim/world/terrain";
+import { FOOD_IMPROVEMENT, IMPROVEMENTS, IMPROVEMENT_UPKEEP, SECOND_OUTPUT, WORK_BOOST, foodBoost, improveBlocker, improvementEffect, improvementOptions, secondOutput, type ImprovementId } from "../sim/game/improvements";
 import { PROSPECT_CHANCE, PROSPECT_COST, PROSPECT_DAYS, prospectBlocker, veinPeek } from "../sim/game/mines";
 import { DERIVED, FOOD_RESOURCE_BONUS, GROUP_COLORS, GROUP_NAMES, SALE_SHARE, casillaOutput, resourceKnown, resourceOf } from "../sim/game/resources";
 import { CASTLE_COST, CASTLE_RANGE, CASTLE_UPKEEP, castleCover } from "../sim/game/castles";
@@ -261,6 +262,9 @@ function onAction(act: string, arg: string): void {
     case "sellBullion":
       issue({ kind: "sellBullion" });
       break;
+    case "improve":
+      if (mode?.kind === "county") issue({ kind: "improve", casilla: mode.county, improvement: arg as ImprovementId });
+      break;
     case "prospect":
       if (mode?.kind === "county") issue({ kind: "prospect", casilla: mode.county });
       break;
@@ -404,7 +408,7 @@ function renderCounty(state: GameState, id: number): string {
       ? `<div class="spRow"${tipAttr(tip)}><span>Spreading to ${countyName(state, sp.cell)}</span>${bar(sp.progress * 100, "#6fbf4a")}<b>${Math.round(sp.progress * 100)}%</b></div>`
       : `<div class="spRow"${tipAttr(tip)}><span>Spreading</span><b class="spSub">no free land within ${TOWN_REACH} cells</b></div>`;
   }
-  let land = resourceRow(state, id) + siteRow(state, id) + landRow(state, id, mine);
+  let land = resourceRow(state, id) + improvementRow(state, id) + siteRow(state, id) + landRow(state, id, mine);
   land += `<div class="spRow"${tipAttr(weatherTip(state, id, state.playerId))}><span>Weather</span><b>${weatherLine(state, id)}</b></div>`;
   if (county.devastation && county.devastation > 0.02) land += `<div class="spRow"><span>War damage</span>${bar(county.devastation * 100, "#d0573f")}<b>${Math.round(county.devastation * 100)}%</b></div>`;
   land += `<div class="spRow"><span>Area</span><b>${formatCount(km2)} km²</b></div>`;
@@ -480,6 +484,18 @@ function renderCounty(state: GameState, id: number): string {
       html += `<button class="spBtn" data-act="convert" data-arg="${k}" ${player.gold < CONVERT_COST ? "disabled" : ""} title="Tax ×${h.tax} · Levies ×${h.levy} · Defence ×${h.defence}">To ${h.label}<small>${CONVERT_COST}g</small></button>`;
     }
     html += `</div>`;
+    }
+    // v0.5.0: improve the land.
+    const opts = improvementOptions(state, id);
+    if (opts.length && !county.improvement) {
+      html += `<div class="spSection">Improve the land <span class="spSub">— one per cell</span></div><div class="spGrid">`;
+      for (const imp of opts) {
+        const def = IMPROVEMENTS[imp];
+        const why = improveBlocker(state, player, id, imp);
+        const effect = improvementEffect(state, id, imp) === "boost" ? `Works the ${resourceOf(state, id)!.name.toLowerCase()} here ${Math.round((WORK_BOOST - 1) * 100)} % harder.` : `Adds ${def.adds} as a second output (${SECOND_OUTPUT}/month).`;
+        html += `<button class="spBtn" data-act="improve" data-arg="${imp}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${def.label}</div>${def.blurb}<br>${effect} Upkeep ${IMPROVEMENT_UPKEEP}/month.${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${icon(`buildings/${imp}`)}${def.label}<small>${def.cost}g · ${def.days}d</small></button>`;
+      }
+      html += `</div>`;
     }
     html += `<button class="spBtn wide" data-act="raiseHere">Raise army here</button>`;
     // v0.5 mines: send prospectors into hills and mountains with nothing found yet.
@@ -576,6 +592,18 @@ function resourceRow(state: GameState, id: number): string {
   const tip = `<div class="tipTitle">${r.name}</div>${GROUP_NAMES[r.group]} · base price ${r.price} gold${derived.length ? ` · also gives ${derived.join(", ")}` : ""}<br>${r.group === "coin" ? `Coin metal: it piles up as bullion, to mint or sell (Economy window).` : use}<br>${units ? `Yields ${units.toFixed(2)} a month.` : "Not worked yet: found a town here or work the land."}${veinNote}`;
   const [cr, cg, cb] = GROUP_COLORS[r.group];
   return `<div class="spRow resRow"${tipAttr(tip)}><span>Resource</span><b><img class="resIcon" src="${import.meta.env.BASE_URL}icons/resources/${r.id}.png" alt="" style="border-color:rgb(${cr},${cg},${cb})" />${r.name}${units ? ` <span class="spSub">${units.toFixed(1)}/mo</span>` : ""}${vein && units && vein / units < 36 ? ` <span class="spSub" style="color:var(--red)">vein ${Math.round(vein / units)} mo</span>` : ""}</b></div>`;
+}
+
+/** v0.5.0: the improvement on the cell, built or being built, and what it gives. */
+function improvementRow(state: GameState, id: number): string {
+  const im = state.counties[id]!.improvement;
+  if (!im) return "";
+  const def = IMPROVEMENTS[im.id];
+  if (im.daysLeft > 0) return `<div class="spRow"><span>${icon(`buildings/${im.id}`)} ${def.label}</span>${bar((1 - im.daysLeft / def.days) * 100, "#c9a55a")}<b>${im.daysLeft} d</b></div>`;
+  const effect = improvementEffect(state, id, im.id);
+  const second = secondOutput(state, id);
+  const what = effect === "boost" ? `works the ${resourceOf(state, id)!.name.toLowerCase()} ${Math.round((WORK_BOOST - 1) * 100)} % harder` : second ? `adds ${second.name.toLowerCase()} (${SECOND_OUTPUT}/mo)` : "gives nothing here";
+  return `<div class="spRow"${tipAttr(`<div class="tipTitle">${def.label}</div>${def.blurb}<br>Here it ${what}.${foodBoost(state, id) > 1 ? ` Its town is fed ${Math.round((FOOD_IMPROVEMENT - 1) * 100)} % more from this land.` : ""} Upkeep ${IMPROVEMENT_UPKEEP} gold/month. War can burn it.`)}><span>${icon(`buildings/${im.id}`)} ${def.label}</span><b class="spSub">${what}</b></div>`;
 }
 
 /** v0.5: a settlement's granary and last month's food, and its market. */

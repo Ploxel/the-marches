@@ -10,6 +10,7 @@ import { settings } from "./ui/settings";
 import { initMinimize } from "./ui/minimize";
 import { initAlerts, renderAlerts } from "./ui/alerts";
 import { recordHistory } from "./ui/history";
+import { WeatherIcons } from "./render/weatherIcons";
 import { ResourceIcons } from "./render/resourceIcons";
 import { CaravanLayer } from "./render/caravanLayer";
 import { ExpansionMarks } from "./render/expansionMarks";
@@ -60,6 +61,7 @@ const DRAG_THRESHOLD_PX = 6;
 interface Session {
   state: GameState;
   resIcons: ResourceIcons;
+  weatherIcons: WeatherIcons;
   caravans: CaravanLayer;
   expansion: ExpansionMarks;
   world: Container;
@@ -128,15 +130,16 @@ async function bootstrap(): Promise<void> {
     const borders = new BorderLayer(state, edges);
     const titleHighlight = new TitleHighlight(state, edges);
     const resIcons = new ResourceIcons(state);
+    const weatherIcons = new WeatherIcons(state);
     const caravans = new CaravanLayer(state, t);
     const expansion = new ExpansionMarks(state);
-    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, titleHighlight.container, decor.over, roads.container, caravans.container, expansion.container, markers.settlements, weather.over, sun.sprite, markers.lights, resIcons.container, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
+    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, titleHighlight.container, decor.over, roads.container, caravans.container, expansion.container, markers.settlements, weather.over, sun.sprite, markers.lights, resIcons.container, weatherIcons.container, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { resIcons, caravans, expansion, state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, titleHighlight, decor, territory, rivers, roads, sun, weather, fleets, battleView };
+    return { resIcons, weatherIcons, caravans, expansion, state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, titleHighlight, decor, territory, rivers, roads, sun, weather, fleets, battleView };
   }
 
   const randomSeed = () => Math.floor(Math.random() * 1e6);
@@ -743,6 +746,7 @@ async function bootstrap(): Promise<void> {
     const view = { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };
     session.rivers.update(camera.scale, view);
     session.resIcons.update(overlay.mapMode === "resources", camera.scale, view);
+    session.weatherIcons.update(camera.scale, view);
     session.caravans.update(camera.scale, day, view);
     session.expansion.update(camera.scale, !mainMenuOpen() && (overlay.mapMode === "political" || overlay.mapMode === "land"));
     // Mountains step back while resource icons are shown, so the icons read.

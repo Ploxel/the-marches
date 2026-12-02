@@ -95,10 +95,30 @@ export function frontAt(x: number, y: number, day: number): number {
     valueNoise((x - 26 * t) / 24 + 97, (y - 4 * t) / 24 + 31) * 0.35;
 }
 
+/**
+ * v0.5.0 droughts: some years a broad region gets little rain through the growing season (0 none .. 1 severe).
+ * A slow noise field picked by year, strongest from late spring to early autumn; wetlands and rainforests
+ * are spared, dry lands suffer most. Fronts there bring less rain (precipitationAt), and harvests fall.
+ */
+export function droughtAt(x: number, y: number, biome: number, day: number): number {
+  const c = biomeOf(biome);
+  if (c.climate === Climate.Wetland || c.wet >= 0.58) return 0;
+  const year = Math.floor(day / DAYS_PER_YEAR);
+  const doy = ((day % DAYS_PER_YEAR) + DAYS_PER_YEAR) % DAYS_PER_YEAR;
+  const season = Math.max(0, 1 - ((doy - 195) / 85) ** 2); // spring to autumn, peak in high summer
+  if (season <= 0) return 0;
+  const v = valueNoise(x / DROUGHT_SCALE + year * 13.17, y / DROUGHT_SCALE - year * 7.71);
+  const cut = c.climate === Climate.Arid ? DROUGHT_CUT - 0.06 : DROUGHT_CUT;
+  return v > cut ? Math.min(1, ((v - cut) / (1 - cut)) * 1.6) * season : 0;
+}
+const DROUGHT_SCALE = 240;
+const DROUGHT_CUT = 0.74;
+
 /** How hard a front is raining or snowing here (0 none .. 1 the worst of storms). */
 export function precipitationAt(x: number, y: number, biome: number, day: number): number {
   const threshold = rainThreshold(biome, day);
-  return Math.max(0, Math.min(1, (frontAt(x, y, day) - threshold) / Math.max(0.12, 1 - threshold)));
+  const p = Math.max(0, Math.min(1, (frontAt(x, y, day) - threshold) / Math.max(0.12, 1 - threshold)));
+  return p * (1 - droughtAt(x, y, biome, day)); // v0.5.0: little rain in a drought
 }
 
 /** Cloud cover for the map (0..1): clouds gather a little before the rain starts. */

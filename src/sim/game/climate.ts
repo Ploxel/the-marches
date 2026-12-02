@@ -13,7 +13,9 @@
 //     as cruel and gives an edge in battle.
 // Economy note: gold is the only good for now; the resource rework will hang
 // each resource off this same module (todo economy-resources-weather).
-import { Climate, Sky, SKY_NAMES, weatherAt, type Weather } from "../world/weather";
+import { Climate, Sky, SKY_NAMES, droughtAt, weatherAt, type Weather } from "../world/weather";
+import { Terrain } from "../world/terrain";
+import type { Link } from "./routes";
 import { dateOf } from "./calendar";
 import type { AdvantageFactor, Army, GameState } from "./types";
 
@@ -61,9 +63,57 @@ const WEATHER_YIELD: Record<Climate, Partial<Record<Sky, number>>> = {
   [Climate.Wetland]: { [Sky.Rain]: 0.95, [Sky.Storm]: 0.7, [Sky.Heat]: 1.05, [Sky.Blizzard]: 0.8 },
 };
 
-export function harvestFactors(state: GameState, county: number): { season: number; weather: number; w: Weather } {
+export function harvestFactors(state: GameState, county: number): { season: number; weather: number; w: Weather; drought: number } {
   const w = countyWeather(state, county);
-  return { season: HARVEST[w.climate]![dateOf(state.tick).month]!, weather: WEATHER_YIELD[w.climate][w.sky] ?? 1, w };
+  const drought = countyDrought(state, county);
+  // v0.5.0: a drought takes up to half the harvest.
+  return { season: HARVEST[w.climate]![dateOf(state.tick).month]!, weather: (WEATHER_YIELD[w.climate][w.sky] ?? 1) * (1 - DROUGHT_HARVEST_LOSS * drought), w, drought };
+}
+
+// ---------- v0.5.0: weather events — droughts, closed passes, floods ----------
+
+/** Share of the harvest a severe drought takes. */
+export const DROUGHT_HARVEST_LOSS = 0.5;
+/** A drought this strong is worth a warning. */
+export const DROUGHT_WARN = 0.25;
+
+const droughtCache = new WeakMap<GameState, { tick: number; d: Float32Array }>();
+/** How dry a county is today (0..1), at its seat. */
+export function countyDrought(state: GameState, county: number): number {
+  let c = droughtCache.get(state);
+  if (!c || c.tick !== state.tick) {
+    c = { tick: state.tick, d: new Float32Array(state.geo.count).fill(-1) };
+    droughtCache.set(state, c);
+  }
+  let v = c.d[county]!;
+  if (v < 0) {
+    const seat = state.geo.counties[county]!.seat;
+    const { world } = state;
+    v = droughtAt(world.cx[seat]!, world.cy[seat]!, world.biome[seat]!, state.tick + 0.5);
+    c.d[county] = v;
+  }
+  return v;
+}
+
+/** A mountain pass is shut by a blizzard, or by deep snow in bitter cold, at its mountain end. */
+export function passShut(state: GameState, cell: number): boolean {
+  if (state.world.terrain[state.geo.counties[cell]!.seat] !== Terrain.Mountains) return false;
+  const w = countyWeather(state, cell);
+  return w.sky === Sky.Blizzard || (w.sky === Sky.Snow && w.temp <= -6);
+}
+
+/** A river in flood: a storm (or heavy rain) at either bank, above freezing. */
+export function inFlood(state: GameState, cell: number): boolean {
+  const w = countyWeather(state, cell);
+  return w.temp > 0 && (w.sky === Sky.Storm || w.precip > 0.75);
+}
+
+/** Why an army can't cross from `from` to `to` today, or null. Roads bring bridges over floods, not over passes. */
+export function crossingClosed(state: GameState, from: number, to: number, link: Link | undefined, roadLevel: number): "pass" | "flood" | null {
+  if (!link || link.sea) return null;
+  if (passShut(state, to) || passShut(state, from)) return "pass";
+  if (link.river >= 1 && !roadLevel && (inFlood(state, from) || inFlood(state, to))) return "flood";
+  return null;
 }
 
 /** People grow slower in a cold land's winter. */
