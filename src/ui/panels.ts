@@ -56,12 +56,15 @@ import {
   pactBlocker,
   peaceBlocker,
   realmStrength,
+  sideOf,
   truceBetween,
   warBetween,
   warsOf,
   warscore,
   warscoreParts,
 } from "../sim/game/diplomacy";
+import { bigStat, donut, legend, meter, sparkline, stackBar } from "./charts";
+import { SUPPLY_LINE_STEPS } from "../sim/game/supply";
 import { formatCount } from "../render/labels";
 import { advantageTotal, battleOf, sideArmies, sideMen, sideMorale } from "../sim/game/battles";
 
@@ -275,7 +278,7 @@ function onAction(act: string, arg: string): void {
       return;
     case "declare":
       if (mode?.kind === "realm") {
-        const cb: CasusBelli = arg === "subjugate" ? { kind: "subjugate" } : arg.startsWith("duchy:") ? { kind: "duchy", duchy: Number(arg.slice(6)) } : { kind: "county", title: Number(arg) };
+        const cb: CasusBelli = arg === "subjugate" ? { kind: "subjugate" } : arg.startsWith("duchy:") ? { kind: "duchy", duchy: Number(arg.slice(6)) } : arg.startsWith("march:") ? { kind: "march", casilla: Number(arg.slice(6)) } : { kind: "county", title: Number(arg) };
         issue({ kind: "declareWar", target: mode.realm, cb });
       }
       break;
@@ -903,65 +906,89 @@ function warTitle(state: GameState, war: War): string {
 }
 
 function renderRealm(state: GameState, id: number): string {
+  // v0.5 design pass: opinion as the big number, what makes it, strength side by side; actions at the bottom.
   const realm = state.realms[id];
   if (!realm?.alive) return header("Fallen realm", "This realm is no more.");
   const p = state.playerId;
-  let html = header(realm.name, `${RANK_TITLE[realmRank(state, id)]} · ${KIND_TEXT[realm.kind]} · ${realm.counties} cells · ${relationText(state, id)}`, realm.color);
-  html += `<div class="spRow"><span>Strength</span><b>${formatCount(realmStrength(state, id))}</b><span class="spSub">you ${formatCount(realmStrength(state, p))}</span></div>`;
-  const al = allies(state, id);
-  if (al.length) html += `<div class="spRow"><span>Allies</span><b>${sideNames(state, al)}</b></div>`;
+  let html = header(realm.name, `${RANK_TITLE[realmRank(state, id)]} · ${KIND_TEXT[realm.kind]} · ${realm.counties} cells`, realm.color);
   const factors = opinionFactors(state, id, p);
   const total = factors.reduce((s, f) => s + f.value, 0);
-  html += `<div class="spSection">Opinion of you <b style="color:${opColor(total)}">${sign(total)}</b></div>`;
-  html += factors.length
-    ? factors.map((f) => `<div class="spRow"><span class="spSub">${f.label}</span><span class="spSub" style="color:${opColor(f.value * 2)}">${sign(f.value)}</span></div>`).join("")
-    : `<div class="spSub">No dealings yet.</div>`;
+  const rel = relationText(state, id);
+  const relIcon = warBetween(state, p, id) ? "war/battle" : pactBetween(state, p, id, "alliance") ? "diplomacy/alliance" : pactBetween(state, p, id, "nap") ? "diplomacy/non_aggression_pact" : realm.liege === p ? "diplomacy/vassal" : total >= 0 ? "diplomacy/opinion_up" : "diplomacy/opinion_down";
+  const opTip = `<div class="tipTitle">Opinion of you</div>${factors.length ? factors.map((f) => `${f.label}: <b style="color:${opColor(f.value * 2)}">${sign(f.value)}</b>`).join("<br>") : "No dealings yet."}<div class="tipNote">Above +20 they may ally; below −20 they may attack. Pacts need goodwill.</div>`;
+  html += bigStat("Opinion of you", `<i style="font-style:normal;color:${opColor(total)}">${sign(total)}</i>`, rel, total >= 0, `<img class="bigIcon" src="${import.meta.env.BASE_URL}icons/${relIcon}.png" alt="" />`, tipAttr(opTip));
+  // What makes the opinion: green against red.
+  if (factors.length) {
+    const pos = factors.filter((f) => f.value > 0).map((f) => ({ label: f.label, value: f.value, color: "#7fb069" }));
+    const neg = factors.filter((f) => f.value < 0).map((f) => ({ label: f.label, value: -f.value, color: "#d0573f" }));
+    const scale = Math.max(1, pos.reduce((s, f) => s + f.value, 0) + neg.reduce((s, f) => s + f.value, 0));
+    html += stackBar([...pos, ...neg], scale) + fold("opFactors", "Why", legend([...pos, ...neg], (v: number) => String(Math.round(v))), false);
+  }
+  // Strength side by side.
+  const theirs = realmStrength(state, id), mine = realmStrength(state, p);
+  const top = Math.max(theirs, mine, 1);
+  const strTip = `<div class="tipTitle">Strength</div>Men they can field — levies and men-at-arms — against yours. Their allies would join a war against them.`;
+  html += `<div class="spSection">Strength</div>`;
+  html += `<div class="meterRow"${tipAttr(strTip)}><span><span class="swatch" style="background:${hex(realm.color)}"></span>${realm.name}</span>${meter(theirs, top, "#c9a55a")}<b>${formatCount(theirs)}</b></div>`;
+  html += `<div class="meterRow"${tipAttr(strTip)}><span><span class="swatch" style="background:${hex(state.realms[p]!.color)}"></span>You</span>${meter(mine, top, "#7fb069")}<b>${formatCount(mine)}</b></div>`;
+  const al = allies(state, id);
   const vs = vassalsOf(state, id);
-  if (vs.length) html += `<div class="spRow"><span>Vassals</span><b>${sideNames(state, vs)}</b></div>`;
+  if (al.length || vs.length) {
+    let rel2 = "";
+    if (al.length) rel2 += `<div class="spRow"><span>${icon("diplomacy/alliance")} Allies</span><b>${sideNames(state, al)}</b></div>`;
+    if (vs.length) rel2 += `<div class="spRow"><span>${icon("diplomacy/vassal")} Vassals</span><b>${sideNames(state, vs.slice(0, 6))}${vs.length > 6 ? ` +${vs.length - 6}` : ""}</b></div>`;
+    html += rel2;
+  }
+  const atWarWith = warsOf(state, id).flatMap((w) => (sideOf(w, id) === 0 ? w.defenders : w.attackers)).filter((x, i, arr) => arr.indexOf(x) === i && x !== p);
+  if (atWarWith.length) html += `<div class="spRow"><span>${icon("war/battle")} At war with</span><b>${sideNames(state, atWarWith.slice(0, 4))}</b></div>`;
   if (realm.liege === p) return html + vassalContract(state, realm.id);
   if (realm.liege) {
-    const top = topLiege(state, id);
-    return html + `<div class="spSub">A vassal of ${state.realms[top]!.name}: its liege makes war and peace for it.</div><button class="spBtn wide" data-act="realm" data-arg="${top}">Diplomacy with ${state.realms[top]!.name}</button>`;
+    const lord = topLiege(state, id);
+    return html + `<div class="spSub">A vassal of ${state.realms[lord]!.name}: its liege makes war and peace for it.</div><div class="actions"><button class="spBtn" data-act="realm" data-arg="${lord}">${icon("diplomacy/liege")}Diplomacy with ${state.realms[lord]!.name}</button></div>`;
   }
   const war = warBetween(state, p, id);
   if (war) {
-    html += `<div class="spSection">War</div><button class="spBtn wide primary" data-act="war" data-arg="${war.id}">${cbLabel(state, war.cb)}<small>warscore ${sign(warscore(state, war))}</small></button>`;
-    return html;
+    const sc = warscore(state, war);
+    html += `<div class="spSection">War</div>${ws(sc)}`;
+    return html + `<div class="actions"><button class="spBtn primary" data-act="war" data-arg="${war.id}">${icon("war/battle")}${cbLabel(state, war.cb)}<small>warscore ${sign(sc)}</small></button></div>`;
   }
+  // Actions: pacts, fealty, war.
+  html += `<div class="spSection">Pacts</div><div class="spGrid three">`;
+  const PACT: Record<PactKind, [string, string, string]> = {
+    trade: ["Trade", "economy/trade", "Caravans may run between your markets and theirs, and their tracks become roads. 10 years."],
+    nap: ["Non-aggression", "diplomacy/non_aggression_pact", "Neither attacks the other (also allows trade). 10 years."],
+    alliance: ["Alliance", "diplomacy/alliance", "Called to each other's wars (also allows trade). 10 years."],
+  };
+  for (const kind of ["trade", "nap", "alliance"] as PactKind[]) {
+    const have = !!pactBetween(state, p, id, kind);
+    const why = have ? null : pactBlocker(state, p, id, kind);
+    html += `<button class="spBtn ${have ? "on" : ""}" data-act="pact" data-arg="${kind}" ${why || have ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${PACT[kind][0]}</div>${PACT[kind][2]}${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${icon(PACT[kind][1])}${PACT[kind][0]}<small>${have ? "signed" : why ? "refused" : "propose"}</small></button>`;
+  }
+  html += `</div>`;
+  const acts: string[] = [];
+  if (pactBetween(state, p, id)) acts.push(`<button class="spBtn" data-act="breakPact"${tipAttr("Break every pact with them. They — and others — will remember it.")}>${icon("diplomacy/grudge")}Break pacts</button>`);
   if (realm.kind === "minor") {
     const why = offerVassalageBlocker(state, state.realms[p]!, realm);
     const score = Math.round(vassalageScore(state, p, id));
-    html += `<div class="spSection">Fealty</div><button class="spBtn wide" data-act="offerVassal" ${why ? "disabled" : ""} title="${why ?? "They keep their land and pay you tribute and levies."}">Offer vassalage<small>willingness ${score} / ${VASSAL_ACCEPT}</small></button>`;
+    acts.push(`<button class="spBtn" data-act="offerVassal" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">Offer vassalage</div>They keep their land and pay you tribute and levies. Willingness ${score} of ${VASSAL_ACCEPT} needed.${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${icon("diplomacy/offer_vassalage")}Offer vassalage<small>${score} / ${VASSAL_ACCEPT}</small></button>`);
   }
-  // Pacts
-  html += `<div class="spSection">Pacts</div><div class="spGrid">`;
-  const PACT_LABEL: Record<PactKind, [string, string]> = {
-    trade: ["Trade agreement", "Caravans may run between your markets and theirs, and their tracks become roads. 10 years."],
-    nap: ["Non-aggression", "Neither attacks the other (also allows trade). 10 years."],
-    alliance: ["Alliance", "Called to each other's wars (also allows trade). 10 years."],
-  };
-  for (const kind of ["trade", "nap", "alliance"] as PactKind[]) {
-    const why = pactBlocker(state, p, id, kind);
-    html += `<button class="spBtn" data-act="pact" data-arg="${kind}" ${why ? "disabled" : ""} title="${why ?? PACT_LABEL[kind][1]}">${PACT_LABEL[kind][0]}<small>${why ? "refused" : "10 years"}</small></button>`;
-  }
-  html += `</div>`;
-  if (pactBetween(state, p, id)) html += `<button class="spBtn wide" data-act="breakPact" title="They will remember it.">Break pact</button>`;
-  // War
-  html += `<div class="spSection">Declare war</div>`;
+  if (acts.length) html += `<div class="actions">${acts.join("")}</div>`;
+  // War: the casus belli, folded — a decision, not a default.
   const blocked = declareBlocker(state, p, id);
-  if (blocked) return html + `<div class="spSub">${blocked}</div>`;
-  const cbs = casusBelli(state, p, id);
-  html += cbs
-    .slice(0, 6)
-    .map((cb) => {
-      const arg = cb.kind === "county" ? String(cb.title) : cb.kind === "duchy" ? `duchy:${cb.duchy}` : cb.kind;
+  let warHtml = "";
+  if (blocked) warHtml = `<div class="spSub">${blocked}</div>`;
+  else {
+    const cbs = casusBelli(state, p, id);
+    warHtml = cbs.slice(0, 6).map((cb) => {
+      const arg = cb.kind === "county" ? String(cb.title) : cb.kind === "duchy" ? `duchy:${cb.duchy}` : cb.kind === "march" ? `march:${cb.casilla}` : cb.kind;
       const goal = cb.kind === "subjugate" ? "they become your vassal" : cb.kind === "duchy" ? "their cells in the duchy" : `${cbGoal(state, id, cb).length} cells`;
-      return `<button class="spBtn wide danger" data-act="declare" data-arg="${arg}" title="Aggression costs opinion with everyone.">${cbLabel(state, cb)}<small>goal: ${goal}</small></button>`;
-    })
-    .join("");
-  if (cbs.length > 6) html += `<div class="spSub">+${cbs.length - 6} more border counties to claim.</div>`;
-  const ally = al.filter((a) => a !== p);
-  if (ally.length) html += `<div class="spSub">Their allies ${sideNames(state, ally)} will join the war.</div>`;
+      return `<button class="spBtn wide danger" data-act="declare" data-arg="${arg}"${tipAttr(`<div class="tipTitle">${cbLabel(state, cb)}</div>Goal: ${goal}. Aggression costs opinion with everyone. Armies far from your land live off their wagons beyond ${SUPPLY_LINE_STEPS} cells.`)}>${icon("war/battle")}${cbLabel(state, cb)}<small>goal: ${goal}</small></button>`;
+    }).join("");
+    if (cbs.length > 6) warHtml += `<div class="spSub">+${cbs.length - 6} more claims.</div>`;
+    const ally = al.filter((a) => a !== p);
+    if (ally.length) warHtml += `<div class="spSub">Their allies ${sideNames(state, ally)} will join the war.</div>`;
+  }
+  html += fold("declareWar", `${icon("war/battle")} Declare war`, warHtml, false);
   return html;
 }
 
@@ -987,78 +1014,128 @@ function vassalContract(state: GameState, id: number): string {
   return html;
 }
 
+/** Men in the field for a side of a war. */
+function warSideMen(state: GameState, side: number[]): number {
+  const set = new Set(side);
+  return state.armies.reduce((s, a) => s + (set.has(a.owner) ? a.size : 0), 0);
+}
+
 function renderWar(state: GameState, id: number): string {
+  // v0.5 design pass: warscore as the big number with its line over the months; sides; goal; peace at the bottom.
   const war = state.wars.find((w) => w.id === id);
   if (!war) return header("Peace", "This war has ended.");
   const p = state.playerId;
   const score = warscore(state, war);
   const days = state.tick - war.startTick;
+  const mySide = war.attackers.includes(p) ? 0 : war.defenders.includes(p) ? 1 : -1;
   let html = header(cbLabel(state, war.cb), `${warTitle(state, war)} · ${Math.floor(days / 365)}y ${Math.floor((days % 365) / 30)}m`);
-  html += `<div class="spSection">Warscore <b>${sign(score)}</b> <span class="spSub">(+ favours the attacker)</span></div>${ws(score)}`;
-  html += warscoreParts(state, war).map((f) => `<div class="spRow"><span class="spSub">${f.label}</span><span class="spSub">${sign(f.value)}</span></div>`).join("");
-  html += `<div class="spSection">Attackers</div><div class="spSub">${sideNames(state, war.attackers)}</div>`;
-  html += `<div class="spSection">Defenders</div><div class="spSub">${sideNames(state, war.defenders)}</div>`;
-  const goal = war.goal.slice(0, 4).map((c) => countyName(state, c)).join(", ") + (war.goal.length > 4 ? ` +${war.goal.length - 4}` : "");
-  html += `<div class="spSection">War goal</div><div class="spSub">${goal}</div>`;
-  html += `<div class="spSub">Win: the goal passes to the attacker. Lose: the attacker pays reparations. ±100 ends the war at once.</div>`;
+  const mine = mySide < 0 ? null : mySide === 0 ? score : -score;
+  const parts = warscoreParts(state, war);
+  const wsTip = `<div class="tipTitle">Warscore</div>${parts.map((f) => `${f.label}: <b>${sign(f.value)}</b>`).join("<br>")}<div class="tipNote">+ favours the attacker. At ±100 the war ends at once.</div>`;
+  const hist = [...(war.hist ?? []), Math.round(score)];
+  html += bigStat("Warscore", `${sign(score)}`, mine === null ? "between others" : mine >= 0 ? "in your favour" : "against you", mine === null ? null : mine >= 0,
+    sparkline(hist, mine === null ? "#c9a55a" : mine >= 0 ? "#7fb069" : "#d0573f", 90, 28), tipAttr(wsTip));
+  html += ws(score);
+  // Where the score comes from.
+  const RED = "#d0573f", GOLD = "#e2b04a";
+  const pp = parts.map((f) => ({ label: f.label, value: Math.abs(f.value), color: f.value >= 0 ? GOLD : RED }));
+  if (pp.length) html += fold("wsParts", "Where the score comes from", legend(pp, (v: number) => String(Math.round(v))), false);
+  // Sides.
+  const sideRow = (label: string, ids: number[], ic: string) => {
+    const men = warSideMen(state, ids), str = ids.reduce((s, r) => s + realmStrength(state, r), 0);
+    return { men, str, html: `<div class="spRow"><span>${icon(ic)} ${label}</span><b>${sideNames(state, ids)}</b></div>` };
+  };
+  const att = sideRow("Attackers", war.attackers, "diplomacy/banner");
+  const def = sideRow("Defenders", war.defenders, "war/shielded");
+  const top = Math.max(att.str, def.str, 1);
+  html += `<div class="spSection">Sides</div>` + att.html + def.html;
+  const strTip = "Strength: men each side can field. In the field: men in its armies now.";
+  html += `<div class="meterRow"${tipAttr(strTip)}><span>Attackers</span>${meter(att.str, top, GOLD)}<b>${formatCount(att.str)} <span class="spSub">${formatCount(att.men)} out</span></b></div>`;
+  html += `<div class="meterRow"${tipAttr(strTip)}><span>Defenders</span>${meter(def.str, top, RED)}<b>${formatCount(def.str)} <span class="spSub">${formatCount(def.men)} out</span></b></div>`;
+  // Goal: how much of it the attackers hold.
+  const held = war.goal.filter((c) => { const o = state.counties[c]!.occupier; return (o && war.attackers.includes(o)) || war.attackers.includes(state.countyOwner[c]!); }).length;
+  const goalNames = war.goal.slice(0, 4).map((c) => countyName(state, c)).join(", ") + (war.goal.length > 4 ? ` +${war.goal.length - 4}` : "");
+  if (war.goal.length) {
+    html += `<div class="spSection">${icon("war/occupation")} War goal</div>`;
+    html += `<div class="meterRow"${tipAttr(`<div class="tipTitle">War goal</div>${goalNames}<br>Win: it passes to the attacker. Lose: the attacker pays reparations.`)}><span>Occupied</span>${meter(held, war.goal.length, GOLD)}<b>${held} / ${war.goal.length}</b></div>`;
+  } else html += `<div class="spSub">${cbLabel(state, war.cb)}: win and they become a vassal; lose and the attacker pays reparations.</div>`;
+  // Peace, at the bottom.
   if (p === war.attacker || p === war.defender) {
-    html += `<div class="spSection">Peace</div><div class="spGrid">`;
-    const offers: [PeaceKind, string, string][] = [
-      ["enforce", "Enforce demands", p === war.attacker ? "take the goal" : "reparations"],
-      ["white", "White peace", "nothing changes"],
-      ["surrender", "Surrender", p === war.attacker ? "pay reparations" : "cede the goal"],
+    html += `<div class="spSection">Peace</div><div class="spGrid three">`;
+    const offers: [PeaceKind, string, string, string][] = [
+      ["enforce", "Enforce", p === war.attacker ? "take the goal" : "reparations", "war/victory"],
+      ["white", "White peace", "nothing changes", "diplomacy/embassy"],
+      ["surrender", "Surrender", p === war.attacker ? "pay reparations" : "cede the goal", "war/defeat"],
     ];
-    for (const [kind, label, sub] of offers) {
+    for (const [kind, label, sub, ic] of offers) {
       const why = peaceBlocker(state, war, p, kind);
-      html += `<button class="spBtn ${kind === "surrender" ? "danger" : kind === "enforce" ? "primary" : ""}" data-act="peace" data-arg="${kind}" ${why ? "disabled" : ""} title="${why ?? ""}">${label}<small>${why ? "refused" : sub}</small></button>`;
+      html += `<button class="spBtn ${kind === "surrender" ? "danger" : kind === "enforce" ? "primary" : ""}" data-act="peace" data-arg="${kind}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${label}</div>${sub}.${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${icon(ic)}${label}<small>${why ? "refused" : sub}</small></button>`;
     }
     html += `</div>`;
-  } else if (war.attackers.includes(p) || war.defenders.includes(p)) {
-    html += `<div class="spSub">You fight as an ally; the war leaders make peace.</div>`;
-  }
+  } else if (mySide >= 0) html += `<div class="spSub">You fight as an ally; the war leaders make peace.</div>`;
   return html;
 }
 
 function renderDiplomacy(state: GameState): string {
+  // v0.5 design pass: standing at a glance (wars, pacts, vassals, share of the land), then lists; actions at the bottom.
   const p = state.playerId;
   let html = header("Diplomacy", "Wars, pacts and your neighbours");
   const wars = warsOf(state, p);
-  html += `<div class="spSection">Wars</div>`;
-  html += wars.length
-    ? wars.map((w) => `<button class="spBtn wide" data-act="war" data-arg="${w.id}">${warTitle(state, w)}<small>${cbLabel(state, w.cb)} · ${sign(warscore(state, w))}</small></button>`).join("")
-    : `<div class="spSub">You are at peace.</div>`;
+  const myPacts = state.pacts.filter((x) => x.a === p || x.b === p);
+  const count = (k: PactKind) => myPacts.filter((x) => x.kind === k).length;
   const vs = vassalsOf(state, p);
-  html += `<div class="spSection">Your vassals ${vs.length ? `· ${vassalTribute(state, state.realms[p]!).toFixed(1)} gold/mo` : ""}</div>`;
-  html += vs.length
-    ? vs
-        .map((v) => {
-          const r = state.realms[v]!;
-          const op = opinionFactors(state, v, p).reduce((s, f) => s + f.value, 0);
-          return `<button class="spBtn wide realmRow" data-act="realm" data-arg="${v}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${OBLIGATION_TEXT[r.obligation]} obligations · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} cells</small></button>`;
-        })
-        .join("")
-    : `<div class="spSub">None yet — grant counties to your knights, offer vassalage to minors, or win a subjugation war.</div>`;
-  const titles = titlesOf(state, p);
-  if (titles.length) html += `<div class="spSection">Your titles</div><div class="spSub">${titles.map((d) => d.name).join(" · ")}</div>`;
-  const others = state.wars.filter((w) => !warsOf(state, p).includes(w));
-  if (others.length) {
-    html += `<div class="spSection">Wars elsewhere</div>`;
-    html += others
-      .slice(0, 8)
-      .map((w) => `<button class="spBtn wide" data-act="war" data-arg="${w.id}">${warTitle(state, w)}<small>${cbLabel(state, w.cb)} · ${sign(warscore(state, w))}</small></button>`)
-      .join("");
+  const best = wars.length ? Math.max(...wars.map((w) => (sideOf(w, p) === 0 ? 1 : -1) * warscore(state, w))) : 0;
+  html += `<div class="statGrid">`;
+  html += bigStat("Wars", String(wars.length), wars.length ? `best ${sign(best)}` : "at peace", wars.length ? best >= 0 : null, `<img class="bigIcon" src="${import.meta.env.BASE_URL}icons/war/battle.png" alt="" />`,
+    tipAttr(`<div class="tipTitle">Wars</div>${wars.length ? wars.map((w) => `${warTitle(state, w)}: ${sign((sideOf(w, p) === 0 ? 1 : -1) * warscore(state, w))}`).join("<br>") : "You are at peace."}`));
+  html += bigStat("Vassals", String(vs.length), vs.length ? `${vassalTribute(state, state.realms[p]!).toFixed(1)} gold/mo` : "none yet", null, `<img class="bigIcon" src="${import.meta.env.BASE_URL}icons/diplomacy/vassal.png" alt="" />`,
+    tipAttr(`<div class="tipTitle">Vassals</div>They pay tribute and send levies. Grant counties to knights, offer vassalage to minors, or win a subjugation war.`));
+  html += `</div>`;
+  html += `<div class="pactStrip"${tipAttr(`<div class="tipTitle">Your pacts</div>Alliances call each other to war; non-aggression pacts forbid attack; trade agreements open caravans. All allow trade and last 10 years.`)}>`
+    + `<span>${icon("diplomacy/alliance")}<b>${count("alliance")}</b> alliances</span><span>${icon("diplomacy/non_aggression_pact")}<b>${count("nap")}</b> non-aggression</span><span>${icon("economy/trade")}<b>${count("trade")}</b> trade</span></div>`;
+  // Share of the settled land, by realm bloc.
+  const blocs = state.realms.filter((r) => r?.alive && r.id && !r.liege).map((r) => ({ r: r!, a: blocArea(state, r!.id) })).filter((x) => x.a > 0).sort((x, y) => y.a - x.a);
+  const settled = blocs.reduce((s, x) => s + x.a, 0) || 1;
+  const topN = blocs.slice(0, 7);
+  if (!topN.some((x) => x.r.id === p)) { const me = blocs.find((x) => x.r.id === p); if (me) topN.push(me); }
+  const rest = settled - topN.reduce((s, x) => s + x.a, 0);
+  const slices = [...topN.map((x) => ({ s: x.a / settled, color: hex(x.r.color), me: x.r.id === p, name: x.r.name })), ...(rest > 0 ? [{ s: rest / settled, color: "#4a4234", me: false, name: "Others" }] : [])];
+  html += `<div class="spSection">Settled land <span class="spSub">— ${((settled / state.world.landArea) * 100).toFixed(1)} % of Sundermark</span></div>`;
+  html += `<div class="infPie">${donut(slices, "yours")}<div class="infLegend">${slices.map((x) => `<div class="${x.me ? "me" : ""}"><span><i class="swatch" style="background:${x.color}"></i>${x.name}</span><b>${Math.round(x.s * 100)} %</b></div>`).join("")}</div></div>`;
+  // Wars.
+  if (wars.length) {
+    html += `<div class="spSection">${icon("war/battle")} Your wars</div>`;
+    html += wars.map((w) => {
+      const sc = (sideOf(w, p) === 0 ? 1 : -1) * warscore(state, w);
+      return `<button class="spBtn wide listBtn" data-act="war" data-arg="${w.id}">${warTitle(state, w)}<small>${cbLabel(state, w.cb)} · <span style="color:${sc >= 0 ? "var(--green)" : "var(--red)"}">${sign(sc)}</span></small></button>`;
+    }).join("");
   }
+  // Vassals.
+  if (vs.length) {
+    let vh = "";
+    for (const v of vs) {
+      const r = state.realms[v]!;
+      const op = opinionFactors(state, v, p).reduce((s, f) => s + f.value, 0);
+      vh += `<button class="spBtn wide realmRow" data-act="realm" data-arg="${v}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${OBLIGATION_TEXT[r.obligation]} · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} cells${op < -25 ? " · <span style=\"color:var(--red)\">restless</span>" : ""}</small></button>`;
+    }
+    html += fold("dipVassals", `${icon("diplomacy/vassal")} Your vassals`, vh, true);
+  }
+  const titles = titlesOf(state, p);
+  if (titles.length) html += `<div class="spRow"><span>${icon("diplomacy/duchy_coronet")} Titles</span><b>${titles.map((d) => d.name).join(" · ")}</b></div>`;
+  // Realms: those you deal with, by size, with opinion and relation.
   const rows = state.realms
     .filter((r) => r && r.alive && r.id !== p && r.id !== 0 && !r.liege && (r.kind === "kingdom" || pactBetween(state, p, r.id) || warBetween(state, p, r.id) || casusBelli(state, p, r.id).length))
     .map((r) => ({ r: r!, op: opinionFactors(state, r!.id, p).reduce((s, f) => s + f.value, 0) }))
     .sort((a, b) => blocArea(state, b.r.id) - blocArea(state, a.r.id));
-  html += `<div class="spSection">Realms</div>`;
-  html += rows
-    .map(
-      ({ r, op }) =>
-        `<button class="spBtn wide realmRow" data-act="realm" data-arg="${r.id}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${relationText(state, r.id)} · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} cells</small></button>`,
-    )
-    .join("");
+  const relIc = (id: number) => warBetween(state, p, id) ? icon("war/battle") : pactBetween(state, p, id, "alliance") ? icon("diplomacy/alliance") : pactBetween(state, p, id, "nap") ? icon("diplomacy/non_aggression_pact") : pactBetween(state, p, id, "trade") ? icon("economy/trade") : "";
+  html += fold("dipRealms", "Realms", rows.map(({ r, op }) =>
+    `<button class="spBtn wide realmRow" data-act="realm" data-arg="${r.id}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name} ${relIc(r.id)}</span><small>${relationText(state, r.id)} · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} cells</small></button>`).join("") || `<div class="spSub">No realm within reach yet.</div>`, true);
+  const others = state.wars.filter((w) => !wars.includes(w));
+  if (others.length) {
+    html += fold("dipElsewhere", `Wars elsewhere <span class="spSub">${others.length}</span>`, others.slice(0, 10).map((w) =>
+      `<button class="spBtn wide" data-act="war" data-arg="${w.id}">${warTitle(state, w)}<small>${cbLabel(state, w.cb)} · ${sign(warscore(state, w))}</small></button>`).join(""), false);
+  }
+  html += `<div class="actions"><button class="spBtn" data-act="openWin" data-arg="vassals">${icon("windows/vassals")}Vassals</button><button class="spBtn" data-act="openWin" data-arg="military">${icon("windows/military")}Military</button></div>`;
   return html;
 }
 

@@ -256,6 +256,8 @@ export interface War {
   startTick: number;
   /** Accumulated battle score, positive favours the attacker. */
   battleScore: number;
+  /** v0.5: warscore at the start of each month (for the war window's line). */
+  hist?: number[];
 }
 
 export type PactKind = "nap" | "alliance" | "trade";

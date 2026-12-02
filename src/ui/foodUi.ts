@@ -1,5 +1,6 @@
 // v0.5 food and markets in the interface: the top bar's Food, Materials and Mana, a town's
 // granary, and the Markets window.
+import { donut } from "./charts";
 import type { FoodAccount } from "../sim/game/food";
 import { FAMINE_DEATHS, foodStored, granaryCap, realmStoreCap } from "../sim/game/food";
 import { CENTRE_INFLUENCE, FOOD_PRICE, MARKET_PROFIT, marketHolder, marketOf, type Market } from "../sim/game/markets";
@@ -120,23 +121,7 @@ export function marketsWindow(state: GameState, realm: number, row: (l: string, 
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 
-/** A donut chart of shares (SVG). */
-function pie(slices: { s: number; color: string; me: boolean; name: string }[]): string {
-  const R = 50, r = 28, cx = 56, cy = 56;
-  let a0 = -Math.PI / 2;
-  const total = slices.reduce((t, x) => t + x.s, 0) || 1;
-  const pt = (rad: number, a: number) => `${(cx + rad * Math.cos(a)).toFixed(2)} ${(cy + rad * Math.sin(a)).toFixed(2)}`;
-  const paths = slices.map((x) => {
-    const sweep = Math.min(Math.PI * 2 - 1e-4, (x.s / total) * Math.PI * 2);
-    const a1 = a0 + sweep;
-    const big = sweep > Math.PI ? 1 : 0;
-    const d = `M${pt(R, a0)} A${R} ${R} 0 ${big} 1 ${pt(R, a1)} L${pt(r, a1)} A${r} ${r} 0 ${big} 0 ${pt(r, a0)}Z`;
-    a0 = a1;
-    return `<path d="${d}" fill="${x.color}"${x.me ? ' class="me"' : ""}><title>${x.name} ${Math.round(x.s * 100)} %</title></path>`;
-  }).join("");
-  const mine = slices.find((x) => x.me)?.s ?? 0;
-  return `<svg viewBox="0 0 112 112" aria-label="Market influence">${paths}<text x="56" y="54" text-anchor="middle" font-size="15" fill="#efe6d2" font-weight="700">${Math.round(mine * 100)}%</text><text x="56" y="68" text-anchor="middle" font-size="8.5" fill="#a89a80">yours</text></svg>`;
-}
+const pie = (slices: { s: number; color: string; me: boolean; name: string }[]) => donut(slices, "yours");
 
 /** Name and colour hue of a market, for the map mode legend. */
 export const marketLabel = (m: Market) => m.name;

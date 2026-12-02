@@ -6,6 +6,8 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Added
 
+- **Diplomacy, Realm and War windows redesigned** with the same hierarchy as the others and your icons. *Diplomacy*: wars and vassals as big numbers, your pacts by kind, a donut of the settled land by realm (yours outlined), your wars, vassals (restless ones marked) and realms with their pact icons; links to Vassals and Military at the bottom. *Realm*: their **opinion of you** as the big number with what makes it (green against red), strength side by side, allies and vassals, then pacts as three icon buttons, offer vassalage, break pacts, and the casus belli folded under *Declare war*. *War*: **warscore** with its line over the months, where it comes from, both sides' strength and men in the field, how much of the war goal is occupied, and peace offers at the bottom.
+
 - **A more ambitious AI**: realms can now make war on land up to **10 cells away across unclaimed land**, not only on their direct neighbours (in a world where only a few % of the land is settled, kingdoms almost never touched). The AI weighs a stronger ambition, and **opportunism**: a rival already at war (its levies count half), in debt or starving is a better target; far land is a little less tempting. It won't start a war in debt, and an army starving or cut off far from home falls back to refill. Measured: 5–8 wars and 16–29 vassals in six years across three seeds (was 0–3 wars and 6–7 vassals). Your casus belli reach the same 10 cells.
 - **Coin and mines**: copper, silver and gold are no longer sold with your other goods — they pile up as **bullion**. In the Economy window you **mint** it (×1.5 its worth in gold, but inflation rises: about +2 % for each month's income minted) or **sell** it at the market (its worth, no inflation). **Inflation** costs that share of your income every month and fades slowly (about a third every year and a half). AI rulers mint while inflation is low and sell after.
 - **Veins run out**: every mine (iron, tin, copper, silver, gold, gems and the arcane ores) works a vein of 80–240 units (about 7–20 years). The resource row shows what is left, in red under three years; when it is worked out the resource is gone.
@@ -190,6 +192,7 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Fixed
 
+- Declaring a war for frontier land with no county (*march* claims) sent a broken claim and did nothing.
 - AI armies retried impossible marches every few days, each search walking the whole map (a six-year match ran 4× slower once wars reached further); a failed march is now not retried for 60 days.
 - A men-at-arms regiment bought with no manpower to fill it (0 men) was deleted at once; it now waits for its recruits.
 - Granted counties no longer lose their population.

@@ -463,6 +463,11 @@ export function diplomacyTick(state: GameState): void {
     else if (ws <= -AUTO_ENFORCE_AT) endWar(state, war, 1);
   }
   if (state.tick % 30 !== 0) return;
+  for (const war of state.wars) {
+    const h = (war.hist ??= []);
+    h.push(Math.round(warscore(state, war)));
+    if (h.length > 36) h.shift();
+  }
   state.truces = state.truces.filter((t) => t.until > state.tick);
   state.pacts = state.pacts.filter((p) => p.until > state.tick && state.realms[p.a]?.alive && state.realms[p.b]?.alive);
   for (const war of [...state.wars]) {
