@@ -206,13 +206,13 @@ function onAction(act: string, arg: string): void {
       break;
     case "formDuchy": {
       const t = stateRef.countyTitles[Number(arg)];
-      if (t) askName("Form a duchy", `Duchy of ${stateRef.geo.counties[t.seat]!.name}`, "Name your new duchy. You can rename it later while you hold it.", (name) => issue({ kind: "createDuchy", title: t.id, name }));
+      if (t) askName("Form a duchy", `Duchy of ${stateRef.realms[stateRef.playerId]!.name}`, "Name your new duchy. You can rename it later while you hold it.", (name) => issue({ kind: "createDuchy", title: t.id, name }));
       return;
     }
     case "formHigh": {
       const tier = arg as HighTier;
       const p = stateRef.realms[stateRef.playerId]!;
-      const where = p.capital >= 0 ? stateRef.geo.counties[p.capital]!.name : p.name;
+      const where = p.name;
       askName(tier === "kingdom" ? "Proclaim a kingdom" : "Proclaim an empire", `${tier === "kingdom" ? "Kingdom" : "Empire"} of ${where}`, "Name your new title. You can rename it later while you hold it.", (name) => issue({ kind: "createHighTitle", tier, name }));
       return;
     }
@@ -331,6 +331,13 @@ function renderCounty(state: GameState, id: number): string {
     html += duchySection(state, id);
     html += `<div class="spRow"><span>Development</span><b>${county.development.toFixed(1)}</b></div>`;
     html += `<div class="spRow"><span>Fertility</span><b>${geo.fertility.toFixed(1)}</b></div>`;
+    // v0.5: a town drawing this cell in (passive spread).
+    for (let t = 0; t < state.counties.length; t++) {
+      const sp = state.counties[t]!.spread;
+      if (!sp || sp.cell !== id) continue;
+      const by = state.realms[state.countyOwner[t]!]!;
+      html += `<div class="spRow"${tipAttr(`<div class="tipTitle">Spreading</div>Towns draw in the free land within two cells of them, one cell at a time — faster for bigger, higher-level towns. On the map: a green dot with a filling ring; yellow dots are free land your towns could take next.`)}><span>${countyName(state, t)} (${by.name}) spreads here</span>${bar(sp.progress * 100, "#6fbf4a")}<b>${Math.round(sp.progress * 100)}%</b></div>`;
+    }
     if (claim) {
       const by = state.realms[claim.realm]!;
       html += `<div class="spRow"><span>Settlers of ${by.name}</span>${bar(100 - (claim.daysLeft / CLAIM_DAYS) * 100, hex(by.color))}<b>${claim.daysLeft}d</b></div>`;

@@ -114,6 +114,8 @@ export interface County {
   foodAcc?: import("./food").FoodAccount;
   hunger?: number;
   hungerSince?: number;
+  /** v0.5: a town's passive spread — the free cell it is drawing in and how far along (0..1). */
+  spread?: { cell: number; progress: number };
   /** v0.4 navy: a ship on the slipway (missing in old saves). */
   shipyard?: { type: ShipType; daysLeft: number } | null;
   /** Levies available to raise right now (D-42). */

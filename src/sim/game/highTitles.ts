@@ -6,7 +6,7 @@
 // - A title lapses when its holder falls or no longer holds most of its de jure titles;
 //   whoever then holds most of them may take it up.
 // New duchies (and kingdoms) formed inside a realm join its ruler's kingdom (empire).
-import { cleanTitleName } from "./titles";
+import { adoptTitleName, cleanTitleName, primaryRank } from "./titles";
 import { blocOf, topLiege } from "./territory";
 import type { Duchy, GameState, Realm } from "./types";
 
@@ -85,16 +85,17 @@ function make(state: GameState, tier: HighTier, holder: number, name: string, ti
   return t;
 }
 
-const defaultName = (state: GameState, tier: HighTier, realm: Realm) =>
-  `${tier === "kingdom" ? "Kingdom" : "Empire"} of ${realm.capital >= 0 ? state.geo.counties[realm.capital]!.name : realm.name}`;
+const defaultName = (_state: GameState, tier: HighTier, realm: Realm) => `${tier === "kingdom" ? "Kingdom" : "Empire"} of ${realm.name}`;
 
 /** Form a kingdom or an empire from every eligible title one tier down. */
 export function createHighTitle(state: GameState, realm: Realm, tier: HighTier, name?: string): Duchy | null {
   if (highBlocker(state, realm, tier)) return null;
+  const before = primaryRank(state, realm.id);
   realm.gold -= cost(tier);
   const titles = highCandidates(state, realm.id, tier).map((p) => p.id);
   const seat = realm.capital >= 0 ? realm.capital : parts(state, tier)[titles[0]!]!.seat;
   const t = make(state, tier, realm.id, cleanTitleName(name ?? "") || defaultName(state, tier, realm), titles, seat);
+  adoptTitleName(state, realm, tier, t, before);
   state.events.push({ tick: state.tick, kind: "info", text: `${realm.name} proclaims the ${t.name}.`, realm: realm.id });
   return t;
 }
@@ -136,8 +137,10 @@ export function claimHighBlocker(state: GameState, realm: Realm, tier: HighTier,
 
 export function claimHighTitle(state: GameState, realm: Realm, tier: HighTier, title: Duchy): boolean {
   if (claimHighBlocker(state, realm, tier, title)) return false;
+  const before = primaryRank(state, realm.id);
   realm.gold -= cost(tier);
   title.holder = realm.id;
+  adoptTitleName(state, realm, tier, title, before);
   state.events.push({ tick: state.tick, kind: "info", text: `${realm.name} takes up the ${title.name}.`, realm: realm.id });
   return true;
 }

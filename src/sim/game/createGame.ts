@@ -280,7 +280,8 @@ export function spawnPlayer(state: GameState, county: number): boolean {
   seatHolding(state, county);
   // v0.5: the player starts with the casillas around the seat; the town founds its county.
   for (const c of state.geo.counties[county]!.neighbors) if (state.countyOwner[c] === 0) setCountyOwner(state, c, player.id);
-  foundCounty(state, county);
+  // v0.5 (user): the realm's first title bears its name — the County of <realm>.
+  foundCounty(state, county).name = `County of ${player.name}`;
   seedFields(state, county);
   state.counties[county]!.kind = "city";
   state.counties[county]!.development += 5;

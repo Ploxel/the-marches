@@ -24,6 +24,7 @@ import { domainLimit } from "./economy";
 import { charactersOf } from "./characters";
 import type { ShipType, Army, BuildingId, CasusBelli, GameState, Realm, RegimentType } from "./types";
 import { buildRoad, roadCost, roadLevel } from "./roads";
+import { MinHeap } from "./heap";
 
 export const BOT_THINK_INTERVAL = 6; // days
 const WAR_LEVY_READY = 0.5;
@@ -50,7 +51,11 @@ function tryClaim(state: GameState, realm: Realm): boolean {
     for (const nb of state.geo.counties[own]!.neighbors) {
       if (claimBlocker(state, realm, nb)) continue;
       const g = state.geo.counties[nb]!;
-      const score = g.fertility + state.counties[nb]!.development * 2 + (isSite(state, nb) ? 12 : 0) + state.rng() * 5;
+      // v0.5 (user: AI expansion looked erratic): grow compact — land touching much of ours, near the capital.
+      const touching = g.neighbors.filter((x) => state.countyOwner[x] === realm.id).length;
+      const cap = realm.capital >= 0 ? state.geo.counties[realm.capital]! : g;
+      const far = Math.hypot(g.x - cap.x, g.y - cap.y);
+      const score = g.fertility + state.counties[nb]!.development * 2 + (isSite(state, nb) ? 12 : 0) + touching * 5 - far / 8 + state.rng() * 2;
       if (score > bestScore) {
         bestScore = score;
         best = nb;
@@ -455,30 +460,67 @@ function mobilise(state: GameState, realm: Realm): void {
 }
 
 /**
- * v0.2: a kingdom builds roads sparingly — one project at a time, only with
- * gold to spare. Bridges over great rivers inside its land come first (they
- * open the way), then the capital's links and its busiest counties; tracks
- * and dirt roads mostly, paved roads around the capital.
+ * A kingdom builds roads between its towns (user 2026-12-02: roads are for towns, and the
+ * caravans use them) — one stretch at a time, only with gold to spare. It links each town to
+ * its nearest towns through its own land, the capital's links first, and only then upgrades.
  */
 function buildRoads(state: GameState, realm: Realm): void {
   if (state.rng() > 0.3) return;
   if (Object.values(state.roads).some((r) => r.owner === realm.id && r.building)) return;
   const mine = new Set(countiesOfRealm(state, realm.id));
-  let best: { a: number; b: number; score: number } | null = null;
-  for (const a of mine) {
-    for (const l of state.links[a]!) {
-      if (l.sea || !mine.has(l.to) || l.to < a) continue;
-      const level = roadLevel(state, a, l.to);
-      const capital = a === realm.capital || l.to === realm.capital;
-      if (level >= (capital ? 3 : 2)) continue;
-      const cost = roadCost(state, l, a, level + 1);
-      if (realm.gold < Math.max(150, cost.gold * 3)) continue;
-      const people = (state.counties[a]!.population + state.counties[l.to]!.population) / 1000;
-      const score = ((l.river === 3 && !level ? 5 : 0) + (capital ? 2 : 0) + people) / Math.max(0.5, cost.gold / 100);
-      if (!best || score > best.score) best = { a, b: l.to, score };
+  const towns = [...mine].filter((c) => state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle"));
+  if (towns.length < 2) return;
+  const G = state.geo.counties;
+  // Towns by importance: the capital, then the most populous.
+  towns.sort((a, b) => (b === realm.capital ? 1 : 0) - (a === realm.capital ? 1 : 0) || state.counties[b]!.population - state.counties[a]!.population);
+  const ownPath = (from: number, to: number): number[] | null => {
+    const dist = new Map<number, number>([[from, 0]]);
+    const prev = new Map<number, number>();
+    const heap = new MinHeap();
+    heap.push(0, from);
+    while (heap.size) {
+      const c = heap.pop()!;
+      if (c === to) break;
+      for (const l of state.links[c]!) {
+        if (l.sea || !mine.has(l.to)) continue;
+        const d = dist.get(c)! + l.km * (roadLevel(state, c, l.to) ? 0.5 : 1);
+        if (d < (dist.get(l.to) ?? Infinity)) {
+          dist.set(l.to, d);
+          prev.set(l.to, c);
+          heap.push(d, l.to);
+        }
+      }
+    }
+    if (!prev.has(to)) return null;
+    const path = [to];
+    for (let c = to; c !== from; ) path.push((c = prev.get(c)!));
+    return path.reverse();
+  };
+  for (const t of towns.slice(0, 6)) {
+    const near = towns.filter((o) => o !== t).sort((a, b) => Math.hypot(G[a]!.x - G[t]!.x, G[a]!.y - G[t]!.y) - Math.hypot(G[b]!.x - G[t]!.x, G[b]!.y - G[t]!.y)).slice(0, 2);
+    for (const o of near) {
+      const path = ownPath(t, o);
+      if (!path) continue;
+      for (let i = 0; i + 1 < path.length; i++) {
+        const a = path[i]!, b = path[i + 1]!;
+        if (roadLevel(state, a, b)) continue;
+        const link = state.links[a]!.find((l) => l.to === b)!;
+        const cost = roadCost(state, link, a, 1);
+        if (realm.gold < Math.max(150, cost.gold * 3)) return;
+        buildRoad(state, realm, a, b);
+        return;
+      }
     }
   }
-  if (best) buildRoad(state, realm, best.a, best.b);
+  // Every town linked: improve the capital's roads.
+  for (const l of realm.capital >= 0 ? state.links[realm.capital]! : []) {
+    const level = roadLevel(state, realm.capital, l.to);
+    if (!level || level >= 3 || !mine.has(l.to)) continue;
+    const cost = roadCost(state, l, realm.capital, level + 1);
+    if (realm.gold < Math.max(250, cost.gold * 4)) return;
+    buildRoad(state, realm, realm.capital, l.to);
+    return;
+  }
 }
 
 export function botThink(state: GameState, realm: Realm): void {

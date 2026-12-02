@@ -13,7 +13,7 @@ const CLAIM_GROWTH_PER = 3;
 export function maxClaims(state: GameState, realm: number): number {
   let towns = 0;
   for (const c of casillasOf(state, realm)) if (state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle")) towns++;
-  return Math.min(8, 3 + Math.floor(towns / 2));
+  return Math.min(5, 2 + Math.floor(towns / 3)); // v0.5 (user): fewer settlers, more passive spread
 }
 
 export function setCountyOwner(state: GameState, county: number, owner: number): void {
@@ -151,31 +151,65 @@ export function startClaim(state: GameState, realm: Realm, county: number): bool
   return true;
 }
 
-/** v0.5 (user): towns spread on their own — the free land within two casillas of a town slowly becomes its lord's. */
-const TOWN_REACH = 2;
-const TOWN_SPREAD_CHANCE = 1 / 4; // per town per month: about three casillas a year until its reach is full
+/**
+ * v0.5 (user): towns spread on their own — the free land within two cells of a town slowly
+ * becomes its lord's. Each town works on one cell at a time (progress shown on the map: a
+ * green dot), about one every two to three months, faster for bigger, higher-level towns.
+ */
+export const TOWN_REACH = 2;
+export const SPREAD_WEEKS = 12;
+const standingTownAt = (state: GameState, c: number) => state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle");
+
+/** Free cells within reach of a town that touch its lord's land and nobody is settling. */
+export function spreadCandidates(state: GameState, town: number): number[] {
+  const owner = state.countyOwner[town]!;
+  const out: number[] = [];
+  let frontier = [town];
+  const seen = new Set(frontier);
+  for (let d = 0; d < TOWN_REACH; d++) {
+    const next: number[] = [];
+    for (const c of frontier) for (const nb of state.geo.counties[c]!.neighbors) {
+      if (seen.has(nb)) continue;
+      seen.add(nb);
+      next.push(nb);
+      if (!state.countyOwner[nb] && !state.claims.some((x) => x.county === nb) && state.geo.counties[nb]!.neighbors.some((x) => state.countyOwner[x] === owner)) out.push(nb);
+    }
+    frontier = next;
+  }
+  return out;
+}
+
 export function townSpreadTick(state: GameState): void {
-  if (state.tick % 30 !== 9) return;
+  if (state.tick % 7 !== 5) return;
+  const taken = new Set<number>();
+  for (const c of state.counties) if (c.spread) taken.add(c.spread.cell);
   for (let t = 0; t < state.counties.length; t++) {
     const owner = state.countyOwner[t]!;
     const data = state.counties[t]!;
-    if (!owner || data.occupier || !data.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle")) continue;
-    if (state.rng() >= TOWN_SPREAD_CHANCE) continue;
-    // The nearest free casilla in reach that touches the realm (and nobody is settling).
-    let frontier = [t];
-    const seen = new Set(frontier);
-    let pick = -1;
-    for (let d = 0; d < TOWN_REACH && pick < 0; d++) {
-      const next: number[] = [];
-      for (const c of frontier) for (const nb of state.geo.counties[c]!.neighbors) {
-        if (seen.has(nb)) continue;
-        seen.add(nb);
-        next.push(nb);
-        if (pick < 0 && !state.countyOwner[nb] && !state.claims.some((x) => x.county === nb) && state.geo.counties[nb]!.neighbors.some((x) => state.countyOwner[x] === owner)) pick = nb;
-      }
-      frontier = next;
+    if (!owner || data.occupier || !standingTownAt(state, t)) {
+      data.spread = undefined;
+      continue;
     }
-    if (pick >= 0) setCountyOwner(state, pick, owner);
+    let sp = data.spread;
+    if (sp && (state.countyOwner[sp.cell] !== 0 || state.claims.some((x) => x.county === sp!.cell))) {
+      taken.delete(sp.cell);
+      sp = undefined;
+    }
+    if (!sp) {
+      const pick = spreadCandidates(state, t).filter((c) => !taken.has(c)).sort((a, b) => state.geo.counties[b]!.fertility - state.geo.counties[a]!.fertility)[0];
+      if (pick === undefined) {
+        data.spread = undefined;
+        continue;
+      }
+      sp = { cell: pick, progress: 0 };
+      taken.add(pick);
+    }
+    const level = data.holdings.reduce((s, h) => s + (h.daysLeft <= 0 ? (h.level ?? 1) - 1 : 0), 0);
+    sp.progress += (1 + 0.25 * level + Math.min(1, data.population / 4000)) / SPREAD_WEEKS;
+    if (sp.progress >= 1) {
+      setCountyOwner(state, sp.cell, owner);
+      data.spread = undefined;
+    } else data.spread = sp;
   }
 }
 

@@ -24,6 +24,9 @@ describe("kingdoms and empires (v0.5)", () => {
     expect(kings.length).toBeGreaterThan(0);
     for (const k of kings) expect(realmRank(state, k.id)).toBe(3);
     expect(realmRank(state, state.playerId)).toBe(1);
+    // The realm's first title bears its name.
+    const p = state.realms[state.playerId]!;
+    expect(state.countyTitles[state.countyTitle[p.capital]!]!.name).toBe(`County of ${p.name}`);
   });
 
   test("two duchies make a kingdom, two kingdoms an empire; ranks follow", () => {
@@ -39,8 +42,10 @@ describe("kingdoms and empires (v0.5)", () => {
     expect(k1.counties.sort()).toEqual([10, 11, 12, 13]);
     expect(kingdomOf(state, 12)?.id).toBe(k1.id);
     expect(realmRank(state, p.id)).toBe(3);
-    expect(renameTitle(state, p, "kingdom", k1.id, "Sundermark")).toBe(true);
-    expect(k1.name).toBe("Sundermark");
+    expect(p.name).toBe("Tests"); // the realm takes the name of its highest title
+    expect(renameTitle(state, p, "kingdom", k1.id, "Kingdom of Sundermark")).toBe(true);
+    expect(k1.name).toBe("Kingdom of Sundermark");
+    expect(p.name).toBe("Sundermark");
     fakeDuchy(state, p.id, [20]);
     fakeDuchy(state, p.id, [21]);
     createHighTitle(state, p, "kingdom");

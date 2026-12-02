@@ -143,19 +143,51 @@ export function duchyBlocker(state: GameState, realm: Realm, from: number): stri
   return null;
 }
 
+/** "Duchy of Stonehelm" → "Stonehelm". */
+export const titleCore = (name: string) => name.replace(/^(County|Duchy|Kingdom|Empire) of /i, "");
+const TIER_RANK: Record<string, number> = { county: 1, duchy: 2, kingdom: 3, empire: 4 };
+
+/**
+ * v0.5 (user 2026-12-02): a ruler is known by their highest title. The realm's name follows
+ * its primary title — the county first (named after the realm when it is founded), then the
+ * duchy, kingdom or empire it rises to.
+ */
+export function primaryTitle(state: GameState, realm: number): { tier: TitleTier; title: Duchy } | null {
+  const emp = highTitleList(state, "empire").find((t) => t.holder === realm);
+  if (emp) return { tier: "empire", title: emp };
+  const kin = highTitleList(state, "kingdom").find((t) => t.holder === realm);
+  if (kin) return { tier: "kingdom", title: kin };
+  const du = state.duchies.find((d) => d.holder === realm);
+  if (du) return { tier: "duchy", title: du };
+  const cap = state.realms[realm]?.capital ?? -1;
+  const capTitle = cap >= 0 ? countyTitleOf(state, cap) : undefined;
+  if (capTitle && capTitle.holder === realm) return { tier: "county", title: capTitle };
+  const any = state.countyTitles.find((t) => t.holder === realm);
+  return any ? { tier: "county", title: any } : null;
+}
+
+/** A new title: if it outranks the ruler's primary title, the realm takes its name. */
+export function adoptTitleName(_state: GameState, realm: Realm, tier: TitleTier, title: Duchy, before: number): void {
+  if ((TIER_RANK[tier] ?? 0) > before) realm.name = titleCore(title.name) || realm.name;
+}
+export const primaryRank = (state: GameState, realm: number) => TIER_RANK[primaryTitle(state, realm)?.tier ?? ""] ?? 0;
+
 export const cleanTitleName = (name: string) => name.replace(/[<>&"]/g, "").replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_NAME);
 
 /** Form a duchy around county `from`, under a name of the ruler's choosing. */
 export function createDuchy(state: GameState, realm: Realm, from: number, name?: string): Duchy | null {
   if (duchyBlocker(state, realm, from)) return null;
+  const before = primaryRank(state, realm.id);
   realm.gold -= DUCHY_COST;
   const titles = duchyCandidates(state, realm.id, from);
   const seat = state.countyTitles[from]!.seat;
   const clean = cleanTitleName(name ?? "");
-  const d: Duchy = { id: state.duchies.length, name: clean || `Duchy of ${state.geo.counties[seat]!.name}`, seat, counties: [], titles, holder: realm.id };
+  // Named after the realm unless the ruler names it (user: "duke of Stonehelm").
+  const d: Duchy = { id: state.duchies.length, name: clean || `Duchy of ${realm.name}`, seat, counties: [], titles, holder: realm.id };
   state.duchies.push(d);
   syncDuchies(state);
   adoptIntoRealm(state, "duchy", d.id, realm.id);
+  adoptTitleName(state, realm, "duchy", d, before);
   bump(state);
   if (realm.id === state.playerId || realm.kind === "kingdom") {
     state.events.push({ tick: state.tick, kind: "info", text: `${realm.name} forms the ${d.name}.`, realm: realm.id });
@@ -177,8 +209,10 @@ export function claimDuchyBlocker(state: GameState, realm: Realm, d: Duchy): str
 
 export function claimDuchy(state: GameState, realm: Realm, d: Duchy): boolean {
   if (claimDuchyBlocker(state, realm, d)) return false;
+  const before = primaryRank(state, realm.id);
   realm.gold -= DUCHY_COST;
   d.holder = realm.id;
+  adoptTitleName(state, realm, "duchy", d, before);
   if (realm.id === state.playerId || realm.kind === "kingdom") state.events.push({ tick: state.tick, kind: "info", text: `${realm.name} takes the title ${d.name}.`, realm: realm.id });
   return true;
 }
@@ -200,8 +234,16 @@ export function renameBlocker(state: GameState, realm: Realm, tier: TitleTier, i
 export function renameTitle(state: GameState, realm: Realm, tier: TitleTier, id: number, name: string): boolean {
   if (renameBlocker(state, realm, tier, id, name)) return false;
   const clean = cleanTitleName(name);
-  if (tier === "realm") realm.name = clean;
-  else titleAt(state, tier, id)!.name = clean;
+  const primary = primaryTitle(state, realm.id);
+  if (tier === "realm") {
+    // Renaming the realm renames its primary title, and the other way round.
+    realm.name = clean;
+    if (primary) primary.title.name = `${primary.tier[0]!.toUpperCase()}${primary.tier.slice(1)} of ${clean}`;
+  } else {
+    const t = titleAt(state, tier, id)!;
+    t.name = clean;
+    if (primary?.title === t) realm.name = titleCore(clean) || realm.name;
+  }
   return true;
 }
 
