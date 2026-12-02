@@ -315,7 +315,8 @@ export class Markers {
       // Night: a warm glow the size of the town, brighter at its heart.
       this.lights.circle(t.x, t.y, radius * 1.1).fill({ color: LIGHT, alpha: 0.18 });
       this.lights.circle(t.x, t.y, radius * 0.5).fill({ color: LIGHT, alpha: 0.32 });
-      if (capital) ground.circle(t.x, t.y, Math.max(radius * 1.3, 5 / pxPerTile)).stroke({ width: 1.5 / pxPerTile, color: realm.color, alpha: 0.95 });
+      // Only great realms ring their capital from afar (user: minor lords don't need marking).
+      if (capital && realm.kind !== "minor") ground.circle(t.x, t.y, Math.max(radius * 1.3, 5 / pxPerTile)).stroke({ width: 1.5 / pxPerTile, color: realm.color, alpha: 0.95 });
       return;
     }
     if (view && (t.x + 12 < view.x0 || t.x - 12 > view.x1 || t.y + 12 < view.y0 || t.y - 12 > view.y1)) return;

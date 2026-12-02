@@ -40,6 +40,11 @@
   shares (people in the region, towns ×2, development; the market town's holder +50 % of the others') — 80 %
   influence takes 80 % of the profit; shown as a bar. Next: caravans between markets, mints, depletion.
 
+## Expenses (user 2026-12-02, later)
+- More running costs as the game deepens: fortress upkeep rising with level (castles already cost 1.5/month,
+  +50 % per level above 1), roads cost upkeep but bring trade (net effect to watch), garrisons, court, buildings.
+  Balance once the economy is played: costs should make choices bite, not just drain gold.
+
 ## Population limits (user 2026-12-02, to do later — realistic, after Malthus)
 - Today hunger comes only from war, sieges and cold winters. Later: **Malthusian checks** — growth presses on
   food; crowding, poor harvests and trade links breed **disease and plague** (worse in dense, hungry, connected

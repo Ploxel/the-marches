@@ -243,6 +243,9 @@ function onAction(act: string, arg: string): void {
     case "openWin":
       openWindow(arg);
       return;
+    case "ctab":
+      countyTab = arg as CountyTab;
+      break;
     case "selectArmy":
       selectArmyHook(Number(arg));
       return;
@@ -364,8 +367,6 @@ function renderCounty(state: GameState, id: number): string {
   if (county.devastation && county.devastation > 0.02) land += `<div class="spRow"><span>War damage</span>${bar(county.devastation * 100, "#d0573f")}<b>${Math.round(county.devastation * 100)}%</b></div>`;
   land += `<div class="spRow"><span>Area</span><b>${formatCount(km2)} km²</b></div>`;
   html += fold("land", "Land", land, true);
-  html += fold("titles", "Titles", duchySection(state, id), true, countyTitleOf(state, id)?.name ?? "frontier");
-  html += fold("settlement", "Settlement", holdingView(state, id, mine || owner.kind !== "minor"), true);
   // v0.2 living towns: who lives here and what they do (from the population alone).
   let life = "";
   if (county.population > 0) {
@@ -389,6 +390,8 @@ function renderCounty(state: GameState, id: number): string {
     });
   }
   html += fold("life", "Life", life, false, `${formatCount(county.population / PEOPLE_PER_HOUSEHOLD)} households`);
+  // v0.5 design pass (user): the cell window in tabs — overview, settlement, titles, orders.
+  const overview = html;
   // Roads and the shipyard, then orders: each in its own fold.
   let mark = html.length;
   // Roads (v0.2): one per neighbouring county; they carry bridges, speed armies and bring trade.
@@ -454,7 +457,26 @@ function renderCounty(state: GameState, id: number): string {
     html += `<button class="spBtn wide danger" data-act="revoke" ${why ? "disabled" : ""} title="${why ?? "Every vassal will resent it (tyranny −40)."}">Revoke this county<small>tyranny with all your vassals</small></button>`;
   }
   html = html.slice(0, mark) + fold("orders", "Orders", html.slice(mark), true);
-  return html;
+  const orders = html.slice(overview.length);
+  const tabs: [CountyTab, string][] = [["overview", "Overview"], ["settlement", "Settlement"], ["titles", "Titles"], ["orders", "Orders"]];
+  const bodies: Record<CountyTab, string> = {
+    overview: overview.slice(headerEnd(overview)),
+    settlement: holdingView(state, id, mine || owner.kind !== "minor"),
+    titles: duchySection(state, id),
+    orders: orders || `<div class="spSub">Nothing to order here.</div>`,
+  };
+  return overview.slice(0, headerEnd(overview))
+    + `<div class="cTabs">${tabs.map(([k, label]) => `<button class="cTab${k === countyTab ? " on" : ""}" data-act="ctab" data-arg="${k}">${label}</button>`).join("")}</div>`
+    + bodies[countyTab];
+}
+
+type CountyTab = "overview" | "settlement" | "titles" | "orders";
+let countyTab: CountyTab = "overview";
+/** End of the window's header block (the tabs go right under it). */
+function headerEnd(html: string): number {
+  const i = html.indexOf('<button class="spClose"');
+  const j = html.indexOf("</div>", i);
+  return j < 0 ? 0 : j + 6;
 }
 
 const DISTRICT_EFFECT: Record<BuildingId, (w: number, level: number) => string> = {

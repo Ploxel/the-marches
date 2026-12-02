@@ -2,6 +2,7 @@
 // needs watching — your armies, wars, works under way, settlers, roads being
 // laid. Sections fold; clicking an entry selects or opens it.
 import type { GameState } from "../sim/game/types";
+import { isMinimized } from "./minimize";
 import { armiesOf } from "../sim/game/armies";
 import { countyName } from "../sim/game/counties";
 import { cbLabel, sideOf, warscore, warsOf } from "../sim/game/diplomacy";
@@ -36,6 +37,10 @@ export function initOutliner(h: OutlinerHooks): void {
   const el = document.getElementById("outliner")!;
   el.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
+    if (t.closest("[data-min]")) {
+      last = "";
+      return;
+    }
     const sec = t.closest<HTMLElement>("[data-fold]");
     if (sec) {
       const k = sec.dataset.fold!;
@@ -86,7 +91,7 @@ export function renderOutliner(state: GameState, selected: number): void {
   }
   for (const c of state.claims) if (c.realm === p.id) works.push(`<button type="button" class="olItem" data-go="county:${c.county}">Settlers → ${countyName(state, c.county)}<span>${c.daysLeft}d</span></button>`);
   sections.push(["works", "Works and settlers", works]);
-  const html = sections
+  const html = `<button type="button" class="olTop" data-min="outliner"><span>OUTLINER</span><span class="minGlyph">${isMinimized("outliner") ? "+" : "–"}</span></button>` + sections
     .map(([k, title, items]) => `<div class="olSec"><button type="button" class="olHead" data-fold="${k}">${ICON[k] ?? ""}<em>${title}</em><span class="olCount">${items.length}</span><span class="olArrow">${folded.has(k) ? "▸" : "▾"}</span></button>${folded.has(k) ? "" : items.join("") || `<div class="olEmpty">None</div>`}</div>`)
     .join("");
   if (html !== last) {

@@ -11,8 +11,8 @@ import { BATTLE_VIEW_FROM } from "./battleView";
 
 const INK = 0x1d150d;
 const PARCHMENT = 0xf3e9d2;
-const CHIT_W = 30;
-const CHIT_H = 22;
+const CHIT_W = 22;
+const CHIT_H = 30;
 
 const sizeStyle = new TextStyle({
   fontFamily: "Marcellus SC",
@@ -95,11 +95,12 @@ export class ArmyLayer {
       const root = new Container();
       const body = new Graphics();
       const color = this.state.realms[army.owner]!.color;
-      body.roundRect(-CHIT_W / 2, -CHIT_H / 2, CHIT_W, CHIT_H, 3).fill(color).stroke({ width: 2, color: INK });
-      // Pennant stripe and a simple sword glyph.
-      body.rect(-CHIT_W / 2 + 2, -CHIT_H / 2 + 2, 5, CHIT_H - 4).fill({ color: INK, alpha: 0.35 });
-      body.moveTo(-3, 6).lineTo(8, -6).stroke({ width: 2.2, color: PARCHMENT });
-      body.moveTo(-1, 0).lineTo(4, 4).stroke({ width: 2, color: PARCHMENT });
+      // v0.5 (user): the army is its realm's standard — the banner of the realm card, on a staff.
+      const w = CHIT_W, h = CHIT_H, x0 = -w / 2, y0 = -h / 2;
+      body.moveTo(x0 - 3, y0 - 4).lineTo(x0 + w + 3, y0 - 4).stroke({ width: 2.4, color: 0x6b4a22 }); // crossbar
+      body.circle(x0 - 3, y0 - 4, 1.8).circle(x0 + w + 3, y0 - 4, 1.8).fill(0xe2b04a);
+      body.poly([x0, y0, x0 + w, y0, x0 + w, y0 + h * 0.78, 0, y0 + h, x0, y0 + h * 0.78]).fill(color).stroke({ width: 2, color: INK, join: "round" });
+      body.poly([x0 + 2.5, y0 + 2.5, x0 + w - 2.5, y0 + 2.5, x0 + w - 2.5, y0 + h * 0.76, 0, y0 + h - 3, x0 + 2.5, y0 + h * 0.76]).stroke({ width: 1, color: PARCHMENT, alpha: 0.35, join: "round" });
       const overlay = new Graphics();
       const label = new Text({ text: "", style: sizeStyle, resolution: 2 });
       label.anchor.set(0.5, 0);

@@ -7,6 +7,7 @@ import { Application, Container, Sprite, Texture } from "pixi.js";
 import { createGame, spawnBlocker } from "./sim/game/createGame";
 import { applyCommands, step, stepHour } from "./sim/game/step";
 import { settings } from "./ui/settings";
+import { initMinimize } from "./ui/minimize";
 import { ResourceIcons } from "./render/resourceIcons";
 import { writeAutosave } from "./ui/autosave";
 import { dateOf } from "./sim/game/calendar";
@@ -152,6 +153,7 @@ async function bootstrap(): Promise<void> {
     },
   );
 
+  initMinimize();
   initHud({
     onSpeed: (s) => (speed = s),
     onRaise: () => openRaiseNear(-1),

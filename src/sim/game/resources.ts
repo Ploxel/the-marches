@@ -119,6 +119,7 @@ export const GROUP_COLORS: Record<ResourceGroup, [number, number, number]> = {
  * count — staples in the thousands, metals in the hundreds, precious and arcane goods in the dozens.
  */
 const BOOST: Record<string, number> = {
+  sheep: 0.4, // user 2026-12-02: far too many goats in the hills
   vines: 6, mushrooms: 4, hemp: 5, pitch: 2, iron: 3, tin: 4, copper: 6, silver: 10, gold: 5,
   salt: 6, silk: 5, spices: 2, incense: 2, amber: 5, pearls: 5, gems: 14, marble: 16, ivory: 2,
   mithril: 60, star_iron: 3, mana_crystals: 2, elderwood: 8, moonsilver: 14, runestone: 14, obsidian: 14, spirit_herbs: 2,

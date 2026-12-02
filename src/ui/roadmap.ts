@@ -27,7 +27,7 @@ export const ROADMAP: Step[] = [
     items: [
       ["33,000 cells (one per map cell), counties born with towns, duchies you name", true],
       ["Towns spaced apart, castles that shield land, worked land by hand", true],
-      ["Levies vs professional troops, navy, CK3-style sieges, hourly battles", true],
+      ["Levies vs professional troops, navy, sieges, hourly battles", true],
     ],
   },
   {

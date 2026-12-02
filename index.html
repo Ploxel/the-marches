@@ -109,7 +109,7 @@
 
 
       /* ---------- HUD layout (v0.3: Victoria 3 layout, CK3 look) ---------- */
-      #topBar { top: 12px; left: 12px; right: 300px; padding: 6px 12px 6px 8px; display: flex; align-items: center; gap: 14px; min-height: 48px; box-sizing: border-box; }
+      #topBar { top: 12px; left: 12px; right: auto; max-width: calc(100vw - 330px); padding: 6px 12px 6px 8px; display: flex; align-items: center; gap: 14px; min-height: 48px; box-sizing: border-box; }
       #realmCard { flex: none; padding-right: 14px; border-right: 1px solid var(--panel-edge); }
       #realmHead { display: flex; gap: 8px; align-items: center; }
       #realmBanner { border: none; cursor: pointer; padding: 0; }
@@ -120,7 +120,10 @@
       #tbChips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-width: 0; }
       .chip { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 9px 5px 7px; border-radius: 4px; background: rgba(255,255,255,0.04); border: 1px solid rgba(214,178,110,0.16); font-size: 13px; white-space: nowrap; }
       .chip svg { width: 16px; height: 16px; fill: none; stroke: var(--gold); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-      .chip b { font-weight: 600; }
+      .chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+      /* Fixed widths so the bar doesn't shift as numbers change (v0.5 design pass). */
+      #goldStat { min-width: 118px; } #popStat { min-width: 150px; } #foodStat { min-width: 128px; } #matStat, #manaStat { min-width: 74px; }
+      .chip .rate { font-variant-numeric: tabular-nums; }
       .chip .rate { font-size: 11px; }
       .chip.soon { opacity: 0.45; }
       .chip.soon svg { stroke: var(--muted); }
@@ -239,6 +242,11 @@
       .infLegend div { display: flex; justify-content: space-between; gap: 8px; }
       .infLegend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .infLegend .me { color: var(--gold); font-weight: 600; }
+      /* Cell window tabs (v0.5 design pass) */
+      .cTabs { display: flex; gap: 2px; flex: none; border-bottom: 1px solid rgba(226,176,74,0.25); margin: 0 0 4px; }
+      .cTab { flex: 1; background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted); font-family: var(--serif); font-size: 13px; letter-spacing: 0.04em; padding: 6px 2px 5px; cursor: pointer; }
+      .cTab:hover { color: var(--ink); }
+      .cTab.on { color: var(--gold); border-bottom-color: var(--gold); }
       /* Folding sections (v0.5 design pass) */
       details.fold { flex: none; border-top: 1px solid rgba(226,176,74,0.16); padding-top: 4px; }
       details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); user-select: none; }
@@ -444,6 +452,14 @@
       #feedHead button { background: none; border: none; color: var(--muted); font: 600 11px/1 "Segoe UI", sans-serif; letter-spacing: 0.08em; padding: 3px 0; cursor: pointer; }
       #feedScope { letter-spacing: 0 !important; font-weight: 400 !important; text-decoration: underline dotted; }
       #feedList { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow: hidden; }
+      #feedHead > span { display: flex; gap: 10px; align-items: center; }
+      .minBtn { background: none !important; border: 1px solid var(--panel-edge) !important; color: var(--muted) !important; border-radius: 3px; width: 18px; height: 18px; padding: 0 !important; font: 700 12px/16px "Segoe UI", sans-serif !important; cursor: pointer; flex: none; }
+      .minBtn:hover { color: var(--gold) !important; border-color: var(--gold) !important; }
+      #feed.min #feedList { display: none; }
+      #mapModes.min .modeBtn:not(.on) { display: none; }
+      #mapModes.min #modeLegend { display: none !important; }
+      #outliner.min .olSec { display: none; }
+      .olTop { display: flex; justify-content: space-between; align-items: center; background: none; border: none; color: var(--muted); font: 600 10.5px/1 "Segoe UI", sans-serif; letter-spacing: 0.1em; padding: 2px 2px 4px; cursor: pointer; width: 100%; }
       #feed.open { width: 340px; }
       #feed.open #feedList { max-height: 45vh; overflow-y: auto; }
       .evDate { display: block; color: var(--muted); font-size: 10px; }
@@ -514,7 +530,7 @@
 
 
     <div id="mapModes" class="panel">
-      <div id="modeBtns"></div>
+      <div id="modeBtns"><button class="minBtn" data-min="mapModes" type="button" title="Hide / show the map modes">◂</button></div>
       <div id="modeLegend" class="hidden"><span>0</span><div id="modeRamp"></div><span id="modeMax"></span></div>
     </div>
 
@@ -570,7 +586,7 @@
     <div id="battleReport" class="panel hidden"></div>
 
     <div id="feed" class="panel hidden">
-      <div id="feedHead"><button id="feedToggle" type="button" title="Expand the chronicle (L)">CHRONICLE ▸</button><button id="feedScope" type="button" title="Show events of all realms">My realm</button></div>
+      <div id="feedHead"><button id="feedToggle" type="button" title="Expand the chronicle (L)">CHRONICLE ▸</button><span><button id="feedScope" type="button" title="Show events of all realms">My realm</button><button class="minBtn" data-min="feed" type="button" title="Hide / show the chronicle">–</button></span></div>
       <div id="feedList"></div>
     </div>
     <div id="spawnToast" class="panel serif">Choose your starting county<small>Click an unclaimed county with room around it. Scroll to zoom, drag to pan.</small></div>

@@ -131,11 +131,11 @@ export function renderWindow(state: GameState, id: string): string {
       if (acc) h += row("Last month", `grown ${formatCount(acc.grown)} · eaten ${formatCount(acc.eaten)}${acc.missing ? ` · <span style="color:var(--red)">missing ${formatCount(acc.missing)}</span>` : ""}`);
       h += `<button class="spBtn wide" data-act="openWin" data-arg="markets">Markets and prices</button>`;
       h += section("Later");
-      h += soonBox("Caravans between markets, minting coin from copper, silver and gold (with inflation), mines that run out, and a Victoria-style budget.");
+      h += soonBox("Caravans between markets, minting coin from copper, silver and gold (with inflation), mines that run out, and a budget with tax and spending levels.");
       return h;
     }
     case "markets": {
-      let h = head("Markets", "Prices by scarcity · EU5 style");
+      let h = head("Markets", "Trade, influence and prices");
       h += marketsWindow(state, p.id, row, section);
       return h;
     }
@@ -157,7 +157,7 @@ export function renderWindow(state: GameState, id: string): string {
         h += regs.map((r) => row(UNITS[r.type].label, `${Math.round(r.size)} men · exp ${Math.round((r.experience ?? 0) * 100)} %${r.army ? " · in the field" : " · at home"}`)).join("");
       }
       h += section("Sieges and supply");
-      h += soonBox("Siege engines, breaches and assaults (CK3), food carried by armies and supply depots (EU5).");
+      h += soonBox("Siege engines, breaches and assaults; food carried by armies and supply depots.");
       return h;
     }
     case "vassals": {
