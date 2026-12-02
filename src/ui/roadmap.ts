@@ -51,16 +51,16 @@ export const ROADMAP: Step[] = [
   {
     version: "v0.4.2",
     title: "Your world, your size",
-    status: "now",
+    status: "done",
     items: [
-      ["Choose how many kingdoms (0–24) and minor lords (0–400) a new game has", false],
-      ["Names and colours for any number of realms", false],
+      ["Choose how many kingdoms (0–24) and minor lords (0–400) a new game has", true],
+      ["Names and colours for any number of realms", true],
     ],
   },
   {
     version: "v0.5",
     title: "Economy and logistics",
-    status: "next",
+    status: "now",
     items: [
       ["Resources per cell — scarce and unequal, the root of trade", false],
       ["Weather you can see: moving clouds, storms, snow", false],

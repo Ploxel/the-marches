@@ -8,6 +8,7 @@ import { initSettings, toggleMusicSetting } from "./settings";
 import { readAutosave } from "./autosave";
 import { roadmapHtml } from "./roadmap";
 import type { GameState } from "../sim/game/types";
+import { MAX_KINGDOMS, MAX_MINORS, WORLD_PRESETS } from "../sim/game/createGame";
 import { formatDate } from "../sim/game/calendar";
 import { saveGame, type SaveFile } from "../sim/game/save";
 import { blocArea } from "../sim/game/territory";
@@ -36,7 +37,7 @@ const NAMES = ["Valmarch", "Ashenreach", "Corwynne", "Highmere", "Duncairn", "Ea
 
 export interface MenuHandlers {
   /** Start a new match with this kingdom; the player then picks a starting county. */
-  onNewKingdom(name: string, color: number): void;
+  onNewKingdom(name: string, color: number, world: { kingdoms: number; minors: number }): void;
   /** A save file was chosen (main menu or game menu). Returns why it can't load, or null. */
   onLoad(file: unknown): string | null;
   /** The game menu opened or closed (the match pauses while it is open). */
@@ -48,6 +49,15 @@ export interface MenuHandlers {
 
 let handlers: MenuHandlers;
 let chosen = TINCTURES[0]!.color;
+/** v0.4.2: how many kingdoms and minor lords the new world gets (remembered between games). */
+const WORLD_KEY = "marches.world";
+let world: { kingdoms: number; minors: number } = (() => {
+  try {
+    const w = JSON.parse(localStorage.getItem(WORLD_KEY) ?? "null") as { kingdoms: number; minors: number } | null;
+    if (w && Number.isFinite(w.kingdoms) && Number.isFinite(w.minors)) return { kingdoms: Math.min(MAX_KINGDOMS, Math.max(0, w.kingdoms)), minors: Math.min(MAX_MINORS, Math.max(0, w.minors)) };
+  } catch { /* private window or blocked storage: defaults */ }
+  return { kingdoms: WORLD_PRESETS.normal.kingdoms, minors: WORLD_PRESETS.normal.minors };
+})();
 
 /** Music (v0.5 music.ts): the menu theme here; the game plays peace or war playlists. Sound starts on the first click. */
 function playMusic(): void {
@@ -111,12 +121,35 @@ export function initMenus(h: MenuHandlers): void {
     sw.appendChild(b);
   }
   $<HTMLInputElement>("kingdomName").addEventListener("input", refreshSetup);
+  // v0.4.2: world size — presets and two sliders.
+  const presets = $("worldPresets");
+  for (const [id, p] of Object.entries(WORLD_PRESETS)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.preset = id;
+    b.textContent = p.label;
+    b.title = `${p.kingdoms} kingdoms, ${p.minors} minor lords`;
+    b.addEventListener("click", () => {
+      world = { kingdoms: p.kingdoms, minors: p.minors };
+      refreshSetup();
+    });
+    presets.appendChild(b);
+  }
+  $<HTMLInputElement>("kingdomsRange").addEventListener("input", (e) => {
+    world.kingdoms = Number((e.target as HTMLInputElement).value);
+    refreshSetup();
+  });
+  $<HTMLInputElement>("minorsRange").addEventListener("input", (e) => {
+    world.minors = Number((e.target as HTMLInputElement).value);
+    refreshSetup();
+  });
   $("setupBack").addEventListener("click", () => closeModal("setupModal"));
   $("setupStart").addEventListener("click", () => {
     const name = $<HTMLInputElement>("kingdomName").value.trim() || "Your Realm";
     closeModal("setupModal");
     hideMainMenu();
-    handlers.onNewKingdom(name, chosen);
+    try { localStorage.setItem(WORLD_KEY, JSON.stringify(world)); } catch { /* not kept: fine */ }
+    handlers.onNewKingdom(name, chosen, { ...world });
   });
   // Game menu
   $("menuBtn").addEventListener("click", () => toggleGameMenu());
@@ -196,6 +229,18 @@ function refreshSetup(): void {
   const t = TINCTURES.find((x) => x.color === chosen);
   $("setupTincture").textContent = t ? `${t.name} banner` : "";
   document.querySelectorAll<HTMLElement>(".tincture").forEach((b, k) => b.classList.toggle("on", TINCTURES[k]!.color === chosen));
+  $<HTMLInputElement>("kingdomsRange").value = String(world.kingdoms);
+  $<HTMLInputElement>("minorsRange").value = String(world.minors);
+  $("kingdomsVal").textContent = String(world.kingdoms);
+  $("minorsVal").textContent = String(world.minors);
+  document.querySelectorAll<HTMLElement>("#worldPresets button").forEach((b) => {
+    const p = WORLD_PRESETS[b.dataset.preset as keyof typeof WORLD_PRESETS];
+    b.classList.toggle("on", !!p && p.kingdoms === world.kingdoms && p.minors === world.minors);
+  });
+  $("worldNote").textContent =
+    world.kingdoms === 0 && world.minors === 0 ? "An empty continent: no one but you." :
+    world.kingdoms >= 16 || world.minors >= 300 ? "A crowded continent: borders meet early and wars come sooner. Large worlds run slower." :
+    world.kingdoms <= 2 && world.minors <= 40 ? "A quiet continent: room to grow before you meet anyone." : "";
 }
 
 export function openModal(id: string): void {

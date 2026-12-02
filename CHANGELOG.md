@@ -2,6 +2,20 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
+## [0.4.2] — 2026-12-02 — your world, your size
+
+### Added
+
+- **Choose the size of your world** on the new-game screen: **Kingdoms 0–24** and **Minor lords 0–400** with two sliders, or the presets *Empty* (2 / 30), *Normal* (8 / 140) and *Crowded* (16 / 300). A note says what to expect (a quiet or a crowded continent; large worlds run slower). Your choice is remembered for the next game, and saved with the match.
+- Kingdoms past the ten hand-made ones take **generated names** (from the name generators, a different culture for each) and **colours** spread around the colour wheel, away from your banner and from each other. Minor lords take generated names when the old name pieces run out.
+
+### Fixed
+
+- No more than 10 kingdoms could exist (the name list ran out) (B5).
+- Minor lords left out when the good sites ran out: they now settle any open land, so all of them appear (even in a normal world about 20 used to be missing).
+- A world set up with no kingdoms ended at once in a "victory".
+- A crowded world was slowed by every war's score being worked out every day; it is checked every three days. Measured: 24 kingdoms and 400 lords run about 3× slower than a normal world.
+
 ## [0.4.1] — 2026-12-02 — food, markets, caravans, army supply, coin, a bolder AI, new windows and names, plus bug fixes
 
 > Everything built after v0.4.0 ships here (user, 2026-12-02), with the fixes from the debug session (`.planning/BUGS-0.4.1.md`).

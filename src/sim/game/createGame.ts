@@ -18,6 +18,7 @@ import { foundCounty, organizeStartingCounties } from "./titles";
 import { seedKingdoms } from "./highTitles";
 import { generateMarkets } from "./markets";
 import { seedFields } from "./fields";
+import { nameSeed, placeName } from "../names/names";
 
 const START_POPULATION = 1500;
 /** v0.5 casillas: AI kingdoms start with about a duchy (~30 casillas), minors with a county or two. */
@@ -42,6 +43,42 @@ const KINGDOMS: Array<{ name: string; color: number }> = [
 const MINOR_PRE = ["Hol", "Wy", "Mar", "Gris", "Tam", "Oak", "Red", "Salt", "Fen", "Ash", "Dun", "Kes", "Mor", "Rav", "Thorn", "Low", "Bryn", "Cael", "Dor", "Esk"];
 const MINOR_SUF = ["lin", "ke", "row", "dale", "ford", "hurst", "march", "by", "wick", "combe", "mere", "trel", "sby", "wick", "moor"];
 export const MINOR_COLOR = 0xd8c8a0;
+
+/** v0.4.2: limits of the new-game sliders. */
+export const MAX_KINGDOMS = 24;
+export const MAX_MINORS = 400;
+/** v0.4.2: presets on the new-game screen. */
+export const WORLD_PRESETS = {
+  empty: { kingdoms: 2, minors: 30, label: "Empty" },
+  normal: { kingdoms: 8, minors: 140, label: "Normal" },
+  crowded: { kingdoms: 16, minors: 300, label: "Crowded" },
+} as const;
+/** Cultures that name the kingdoms past the hand-made list, in turn. */
+const KINGDOM_CULTURES = ["marcher", "northfolk", "highland", "southron", "fenfolk", "rusk", "imperial", "saltborn", "woodfolk", "crag", "steppe", "sandborn"];
+
+/** A colour for the n-th kingdom past the hand-made list: hues spread by the golden ratio, away from the player's blue. */
+function kingdomColor(n: number, taken: number[]): number {
+  const hueOf = (c: number) => {
+    const r = ((c >> 16) & 255) / 255, g = ((c >> 8) & 255) / 255, b = (c & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (!d) return 0;
+    const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return ((h * 60) + 360) % 360;
+  };
+  const avoid = [hueOf(PLAYER_COLOR), ...taken.map(hueOf)];
+  let best = 0, bestGap = -1;
+  for (let t = 0; t < 24; t++) {
+    const hue = ((n + t) * 137.508) % 360;
+    const gap = Math.min(...avoid.map((a) => Math.min(Math.abs(hue - a), 360 - Math.abs(hue - a))));
+    if (gap > bestGap) { bestGap = gap; best = hue; }
+    if (gap > 22) break;
+  }
+  // HSL → RGB with moderate saturation and lightness, like the hand-made banners.
+  const s = 0.55 + ((n * 0.37) % 1) * 0.2, l = 0.36 + ((n * 0.61) % 1) * 0.12;
+  const k = (m: number) => (m + best / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (m: number) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(m) - 3, 9 - k(m), 1))));
+  return (f(0) << 16) | (f(8) << 8) | f(4);
+}
 
 export interface GameOptions {
   seed: number;
@@ -154,11 +191,11 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
   const taken: number[] = [];
   const farFrom = (county: number, minDist: number) =>
     taken.every((t) => Math.hypot(geo.counties[t]!.x - geo.counties[county]!.x, geo.counties[t]!.y - geo.counties[county]!.y) >= minDist);
-  const pick = (minDist: number): number => {
+  const pick = (minDist: number, needSite = true): number => {
     for (let attempt = 0; attempt < 3000; attempt++) {
       const c = Math.floor(rng() * geo.count);
       const relaxed = minDist * (1 - attempt / 3000);
-      if (state.countyOwner[c] !== 0 || world.terrain[geo.counties[c]!.seat] === Terrain.Mountains || !(state.sites[c]! & SITE)) continue;
+      if (state.countyOwner[c] !== 0 || world.terrain[geo.counties[c]!.seat] === Terrain.Mountains || (needSite && !(state.sites[c]! & SITE))) continue;
       if (geo.counties[c]!.neighbors.length < 2) continue;
       if (farFrom(c, relaxed)) return c;
     }
@@ -178,8 +215,20 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     }
   };
 
-  for (let k = 0; k < opts.kingdoms && k < KINGDOMS.length; k++) {
-    const def = KINGDOMS[k]!;
+  const kingdomCount = Math.max(0, Math.min(MAX_KINGDOMS, Math.round(opts.kingdoms)));
+  const minorCount = Math.max(0, Math.min(MAX_MINORS, Math.round(opts.minors)));
+  const usedNames = new Set<string>([opts.playerName]);
+  const colors: number[] = [];
+  for (let k = 0; k < kingdomCount; k++) {
+    // v0.4.2: past the hand-made ten, kingdoms take generated names and colours.
+    let def: { name: string; color: number } | undefined = KINGDOMS[k];
+    if (!def) {
+      let name = "";
+      for (let t = 0; t < 40 && (!name || usedNames.has(name)); t++) name = placeName(KINGDOM_CULTURES[(k + t) % KINGDOM_CULTURES.length]!, nameSeed(opts.seed, "kingdom", k, t)).name;
+      def = { name, color: kingdomColor(k, colors) };
+    }
+    usedNames.add(def.name);
+    colors.push(def.color);
     const realm = makeRealm(state.realms.length, def.name, def.color, "kingdom");
     state.realms.push(realm);
     const spot = pick(130);
@@ -210,17 +259,20 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     }
     return -1;
   };
-  const usedNames = new Set<string>();
-  for (let k = 0; k < opts.minors; k++) {
+  for (let k = 0; k < minorCount; k++) {
     let name = "";
     for (let t = 0; t < 30 && (!name || usedNames.has(name)); t++) {
       name = MINOR_PRE[Math.floor(rng() * MINOR_PRE.length)]! + MINOR_SUF[Math.floor(rng() * MINOR_SUF.length)]!;
     }
+    // v0.4.2: when the old pieces run out (300 pairs), the Marcher name generator takes over.
+    for (let t = 0; t < 40 && usedNames.has(name); t++) name = placeName("marcher", nameSeed(opts.seed, "minor", k, t)).name;
     usedNames.add(name);
     const realm = makeRealm(state.realms.length, name, MINOR_COLOR, "minor");
     state.realms.push(realm);
     const ring = k < kingdomSpots.length * MINORS_PER_KINGDOM ? kingdomSpots[k % kingdomSpots.length]! : -1;
-    const spot = ring >= 0 ? near(ring) : pick(45);
+    // v0.4.2: in a crowded world the spacing relaxes before a lord is left out.
+    let spot = ring >= 0 ? near(ring) : pick(45);
+    if (spot < 0) spot = pick(20, false); // good sites ran out: any open land
     if (spot < 0) {
       realm.alive = false;
       continue;
@@ -232,6 +284,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     setupCharacters(state, realm.id, 0);
   }
 
+  state.setup = { kingdoms: kingdomCount, minors: minorCount };
   organizeStartingCounties(state); // v0.5: each starting town founds its county
   seedKingdoms(state); // v0.5: AI kingdoms start as kings
   generateMarkets(state); // v0.5: market regions around the greatest towns

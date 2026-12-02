@@ -100,14 +100,14 @@ async function bootstrap(): Promise<void> {
   let session: Session;
 
   /** A new match (kingdom from the main menu, or a backdrop behind it) or a loaded one. */
-  function newSession(from: { seed: number; name?: string; color?: number } | GameState, w: World, t: WorldTiles): Session {
+  function newSession(from: { seed: number; name?: string; color?: number; kingdoms?: number; minors?: number } | GameState, w: World, t: WorldTiles): Session {
     if (session) {
       app.stage.removeChild(session.world);
       session.world.destroy({ children: true });
     }
     const state = "tick" in from
       ? from
-      : createGame(w, { seed: from.seed, tiles: t, ...(from.name ? { playerName: from.name } : {}), ...(from.color !== undefined ? { playerColor: from.color } : {}) });
+      : createGame(w, { seed: from.seed, tiles: t, ...(from.name ? { playerName: from.name } : {}), ...(from.color !== undefined ? { playerColor: from.color } : {}), ...(from.kingdoms !== undefined ? { kingdoms: from.kingdoms } : {}), ...(from.minors !== undefined ? { minors: from.minors } : {}) });
     const container = new Container();
     const terrain = new Sprite(terrainTex);
     const overlay = new TerritoryOverlay(state, t);
@@ -237,9 +237,9 @@ async function bootstrap(): Promise<void> {
   let speedBeforeMenu = 0;
   initMenus({
     state: () => session.state,
-    onNewKingdom: (name, color) => {
+    onNewKingdom: (name, color, size) => {
       closePanel();
-      session = newSession({ seed: randomSeed(), name, color }, world, tiles);
+      session = newSession({ seed: randomSeed(), name, color, ...size }, world, tiles);
       speed = settings.startSpeed;
       setSpeedDisplay(speed);
     },

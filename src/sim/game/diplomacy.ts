@@ -454,10 +454,13 @@ export function breakPact(state: GameState, from: number, to: number): boolean {
 
 // ---------- monthly tick ----------
 
+const WAR_CHECK_DAYS = 3;
+
 export function diplomacyTick(state: GameState): void {
   bindLieges(state);
-  // A side at ±100 wins at once; everything else is reviewed monthly.
-  for (const war of [...state.wars]) {
+  // A side at ±100 wins: checked every few days (v0.4.2 — warscore walks the war goal and armies; daily
+  // for 30 wars was the slowest part of a crowded world); everything else is reviewed monthly.
+  if (state.tick % WAR_CHECK_DAYS === 0) for (const war of [...state.wars]) {
     const ws = warscore(state, war);
     if (ws >= AUTO_ENFORCE_AT) endWar(state, war, 0);
     else if (ws <= -AUTO_ENFORCE_AT) endWar(state, war, 1);

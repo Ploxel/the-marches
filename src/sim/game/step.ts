@@ -210,7 +210,8 @@ function checkEnd(state: GameState): void {
       return;
     }
   }
-  if (state.realms.filter((r) => r?.alive && r.kind === "kingdom").length === 0) {
+  // v0.4.2: a world set up with no kingdoms has none to eliminate.
+  if ((state.setup?.kingdoms ?? 1) > 0 && state.realms.filter((r) => r?.alive && r.kind === "kingdom").length === 0) {
     state.result = { winner: player.id, playerWon: true, reason: "elimination" };
     state.phase = "over";
   }
