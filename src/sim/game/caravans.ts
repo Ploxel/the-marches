@@ -2,21 +2,23 @@
 // and by sea. Each month, along every open route, goods flow from the market where they are
 // cheap to the one where they are dear — evening out prices — and grain is shipped to where
 // food is short. The trade counts toward both markets' profit (shared by influence). A route
-// is closed while its way is occupied or an army at war stands on it. On the map, wagons and
-// ships move along the routes.
+// is closed while its way is occupied or an army at war stands on it. Land routes follow the land
+// (roads first, never open water); sea routes run between the markets' ports. On the map
+// (caravanLayer.ts), wagons and ships come and go between towns when you zoom in.
 import { MinHeap } from "./heap";
 import { atWar } from "./diplomacy";
 import type { GameState } from "./types";
 
 export interface TradeRoute {
   id: number;
+  /** "land": wagons along the land between the two market towns (roads preferred, no open water);
+   *  "sea": ships between the two markets' ports. */
+  kind: "land" | "sea";
   /** Market ids at each end (a < b). */
   a: number;
   b: number;
-  /** Cells from a's market town to b's. */
+  /** Land: cells from a's market town to b's. Sea: the two ports. */
   path: number[];
-  /** 1 where the step path[i] → path[i+1] is by sea. */
-  sea: number[];
   km: number;
   open: boolean;
   /** Last month: gold of trade carried, goods moved (from = market id they left) and food shipped. */
@@ -34,10 +36,66 @@ const SEA_FACTOR = 1.5;
 /** Goods only move when the dear market pays this much more. */
 const GAP = 1.15;
 
-export const routeCapacity = (r: TradeRoute) => (r.sea.some((s) => s) ? SEA_FACTOR : 1);
+export const routeCapacity = (r: TradeRoute) => (r.kind === "sea" ? SEA_FACTOR : 1);
 export const routesOfMarket = (state: GameState, m: number) => (state.tradeRoutes ?? []).filter((r) => r.a === m || r.b === m);
 
-/** Routes between markets that touch (over land or sea), along the shortest way through the two regions. */
+const standingTown = (state: GameState, c: number) => state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle");
+const isPortCell = (state: GameState, c: number) => (state.links[c] ?? []).some((l) => l.sea);
+
+/** A market's port: its market town if it is on the sea, else its nearest town that is (−1 none). */
+export function marketPort(state: GameState, m: number): number {
+  const market = state.markets![m]!;
+  if (isPortCell(state, market.centre)) return market.centre;
+  const C = state.geo.counties[market.centre]!;
+  let best = -1, bd = Infinity;
+  for (let c = 0; c < state.geo.count; c++) {
+    if (state.cellMarket![c] !== m || !standingTown(state, c) || !isPortCell(state, c)) continue;
+    const g = state.geo.counties[c]!;
+    const d = Math.hypot(g.x - C.x, g.y - C.y);
+    if (d < bd) [bd, best] = [d, c];
+  }
+  return best;
+}
+
+/**
+ * Shortest way over land between two cells, through the given markets' regions only: roads are
+ * quicker, rivers slower, open water is never crossed. Returns the cells, or null.
+ */
+export function landPath(state: GameState, from: number, to: number, allowed: (m: number) => boolean): { path: number[]; km: number } | null {
+  const cm = state.cellMarket!;
+  const dist = new Map<number, number>([[from, 0]]);
+  const prev = new Map<number, number>();
+  const heap = new MinHeap();
+  heap.push(0, from);
+  while (heap.size) {
+    const c = heap.pop()!;
+    if (c === to) break;
+    const dc = dist.get(c)!;
+    for (const l of state.links[c] ?? []) {
+      if (l.sea || !allowed(cm[l.to]!)) continue;
+      const road = state.roads[c < l.to ? `${c}-${l.to}` : `${l.to}-${c}`]?.level ?? 0;
+      const cost = l.km * (road ? 0.5 : 1) * (l.river >= 2 && !road ? 2 : l.river || l.water ? 1.3 : 1);
+      const d = dc + cost;
+      if (d < (dist.get(l.to) ?? Infinity)) {
+        dist.set(l.to, d);
+        prev.set(l.to, c);
+        heap.push(d, l.to);
+      }
+    }
+  }
+  if (from !== to && !prev.has(to)) return null;
+  const path = [to];
+  for (let c = to; c !== from; ) {
+    c = prev.get(c)!;
+    path.push(c);
+  }
+  path.reverse();
+  let km = 0;
+  for (let i = 0; i + 1 < path.length; i++) km += state.links[path[i]!]!.find((l) => l.to === path[i + 1])?.km ?? 0;
+  return { path, km };
+}
+
+/** Land routes between markets whose regions touch by land; sea routes between markets with ports linked by sea. */
 export function buildTradeRoutes(state: GameState): void {
   const cm = state.cellMarket;
   const markets = state.markets ?? [];
@@ -45,50 +103,28 @@ export function buildTradeRoutes(state: GameState): void {
     state.tradeRoutes = [];
     return;
   }
-  const pairs = new Set<string>();
+  const landPairs = new Set<string>(), seaPairs = new Set<string>();
   for (let c = 0; c < state.geo.count; c++) {
     for (const l of state.links[c] ?? []) {
       const a = cm[c]!, b = cm[l.to]!;
-      if (a >= 0 && b >= 0 && a !== b) pairs.add(a < b ? `${a}-${b}` : `${b}-${a}`);
+      if (a < 0 || b < 0 || a === b) continue;
+      (l.sea ? seaPairs : landPairs).add(a < b ? `${a}-${b}` : `${b}-${a}`);
     }
   }
   const routes: TradeRoute[] = [];
-  for (const key of [...pairs].sort()) {
+  const blank = { open: true, value: 0, goods: [], food: 0, foodFrom: -1 };
+  for (const key of [...landPairs].sort()) {
     const [a, b] = key.split("-").map(Number) as [number, number];
-    const from = markets[a]!.centre, to = markets[b]!.centre;
-    const dist = new Map<number, number>([[from, 0]]);
-    const prev = new Map<number, { c: number; sea: boolean }>();
-    const heap = new MinHeap();
-    heap.push(0, from);
-    while (heap.size) {
-      const c = heap.pop()!;
-      if (c === to) break;
-      const dc = dist.get(c)!;
-      for (const l of state.links[c] ?? []) {
-        const m = cm[l.to]!;
-        if (m !== a && m !== b) continue;
-        const d = dc + l.km * (l.sea ? 0.8 : 1); // ships are cheaper per km
-        if (d < (dist.get(l.to) ?? Infinity)) {
-          dist.set(l.to, d);
-          prev.set(l.to, { c, sea: l.sea });
-          heap.push(d, l.to);
-        }
-      }
-    }
-    if (!prev.has(to)) continue;
-    const path = [to];
-    const sea: number[] = [];
-    for (let c = to; c !== from; ) {
-      const p = prev.get(c)!;
-      path.push(p.c);
-      sea.push(p.sea ? 1 : 0);
-      c = p.c;
-    }
-    path.reverse();
-    sea.reverse();
-    let km = 0;
-    for (let i = 0; i + 1 < path.length; i++) km += state.links[path[i]!]!.find((l) => l.to === path[i + 1])?.km ?? 0;
-    routes.push({ id: routes.length, a, b, path, sea, km, open: true, value: 0, goods: [], food: 0, foodFrom: -1 });
+    const way = landPath(state, markets[a]!.centre, markets[b]!.centre, (m) => m === a || m === b);
+    if (way) routes.push({ id: routes.length, kind: "land", a, b, path: way.path, km: way.km, ...blank, goods: [] });
+  }
+  const ports = markets.map((_, m) => marketPort(state, m));
+  for (const key of [...seaPairs].sort()) {
+    const [a, b] = key.split("-").map(Number) as [number, number];
+    const pa = ports[a]!, pb = ports[b]!;
+    if (pa < 0 || pb < 0) continue;
+    const A = state.geo.counties[pa]!, B = state.geo.counties[pb]!;
+    routes.push({ id: routes.length, kind: "sea", a, b, path: [pa, pb], km: Math.hypot(A.x - B.x, A.y - B.y) * state.world.kmPerTile * 1.3, ...blank, goods: [] });
   }
   state.tradeRoutes = routes;
 }
@@ -111,7 +147,7 @@ function hostileCells(state: GameState): Set<number> {
 
 /** Monthly, before prices: open or close routes, and move goods from cheap to dear (adjusting supply). */
 export function flowGoods(state: GameState, supply: Map<string, Float64Array>, rawPrice: (good: string, m: number) => number, basePrice: (good: string) => number): void {
-  if (!state.tradeRoutes) buildTradeRoutes(state);
+  if (!state.tradeRoutes || state.tradeRoutes.some((r) => !r.kind)) buildTradeRoutes(state);
   const hostile = hostileCells(state);
   for (const r of state.tradeRoutes!) {
     r.open = routeOpen(state, r, hostile);

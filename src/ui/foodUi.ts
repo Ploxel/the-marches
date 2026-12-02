@@ -96,11 +96,11 @@ export function marketsWindow(state: GameState, realm: number, row: (l: string, 
     const name = (id: string) => RESOURCES.find((x) => x.id === id)?.name ?? id;
     const rows = routes.map((r) => {
       const other = state.markets![r.a === m.id ? r.b : r.a]!;
-      const bySea = r.sea.some((x) => x);
+      const bySea = r.kind === "sea";
       const out = r.goods.filter((g) => g.from === m.id).sort((a, b) => b.amount - a.amount).slice(0, 3).map((g) => resIcon(g.id, "tinyRes")).join("");
       const inn = r.goods.filter((g) => g.from !== m.id).sort((a, b) => b.amount - a.amount).slice(0, 3).map((g) => resIcon(g.id, "tinyRes")).join("");
       const food = r.food > 0 ? (r.foodFrom === m.id ? " · grain out" : " · grain in") : "";
-      const tip = `<div class="tipTitle">${m.name} ⇄ ${other.name}</div>${bySea ? "By land and sea" : "By land"} · ${Math.round(r.km)} km.<br>`
+      const tip = `<div class="tipTitle">${m.name} ⇄ ${other.name}</div>${bySea ? "By sea, port to port" : "By land"} · ${Math.round(r.km)} km.<br>`
         + (r.open ? `Last month: ${formatCount(r.value)} gold of trade.<br>Sent: ${r.goods.filter((g) => g.from === m.id).map((g) => name(g.id)).join(", ") || "nothing"}<br>Brought: ${r.goods.filter((g) => g.from !== m.id).map((g) => name(g.id)).join(", ") || "nothing"}${r.food ? `<br>Grain: ${formatCount(r.food)} ${r.foodFrom === m.id ? "sent" : "brought"}` : ""}` : "<b>Closed</b>: occupied land or an army at war stands on the way.");
       return `<div class="spRow routeRow"${tipAttr(tip)}><span><img class="tinyRes" src="${BASE}icons/${bySea ? "holdings/port" : "units/supply_wagon"}.png" alt="" /> ${other.name.replace(" market", "")}</span><b>${r.open ? `<span class="rOut">${out}</span><span class="rArrow">⇄</span><span class="rIn">${inn}</span> ${formatCount(r.value)}g${food}` : `<span style="color:var(--red)">closed by war</span>`}</b></div>`;
     }).join("");

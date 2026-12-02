@@ -126,7 +126,7 @@ async function bootstrap(): Promise<void> {
     const borders = new BorderLayer(state, edges);
     const titleHighlight = new TitleHighlight(state, edges);
     const resIcons = new ResourceIcons(state);
-    const caravans = new CaravanLayer(state);
+    const caravans = new CaravanLayer(state, t);
     container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, titleHighlight.container, decor.over, roads.container, caravans.container, markers.settlements, weather.over, sun.sprite, markers.lights, resIcons.container, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
@@ -733,7 +733,7 @@ async function bootstrap(): Promise<void> {
     const view = { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };
     session.rivers.update(camera.scale, view);
     session.resIcons.update(overlay.mapMode === "resources", camera.scale, view);
-    session.caravans.update(camera.scale, day, view, overlay.mapMode === "markets");
+    session.caravans.update(camera.scale, day, view);
     // Mountains step back while resource icons are shown, so the icons read.
     session.decor.over.alpha = session.resIcons.container.visible ? 0.3 : 1;
     if (frame % 10 === 0 || zoomed) session.roads.update(camera.scale, view);

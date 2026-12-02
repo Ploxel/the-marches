@@ -89,12 +89,14 @@ describe("v0.5 caravans", () => {
     buildTradeRoutes(state);
     const routes = state.tradeRoutes!;
     expect(routes.length).toBeGreaterThanOrEqual(state.markets!.length - 1);
-    for (const r of routes) {
+    for (const r of routes.filter((x) => x.kind === "land")) {
       expect(r.path[0]).toBe(state.markets![r.a]!.centre);
       expect(r.path[r.path.length - 1]).toBe(state.markets![r.b]!.centre);
-      expect(r.sea.length).toBe(r.path.length - 1);
+      // Land routes never take ship.
+      for (let i = 0; i + 1 < r.path.length; i++) expect(state.links[r.path[i]!]!.some((l) => l.to === r.path[i + 1] && !l.sea)).toBe(true);
     }
-    expect(routes.some((r) => r.sea.some((s) => s))).toBe(true);
+    expect(routes.some((r) => r.kind === "sea")).toBe(true);
+    expect(routes.some((r) => r.kind === "land")).toBe(true);
     for (let d = 0; d < 200; d++) step(state);
     const busy = routes.filter((r) => r.goods.length);
     expect(busy.length).toBeGreaterThan(0);
@@ -112,7 +114,7 @@ describe("v0.5 caravans", () => {
     const { buildTradeRoutes } = await import("../../src/sim/game/caravans");
     const state = started(27, true);
     buildTradeRoutes(state);
-    const r = state.tradeRoutes!.find((x) => x.path.length > 2)!;
+    const r = state.tradeRoutes!.find((x) => x.kind === "land" && x.path.length > 2)!;
     state.counties[r.path[1]!]!.occupier = state.playerId;
     updatePrices(state);
     expect(r.open).toBe(false);
