@@ -2,9 +2,9 @@
 
 All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WEB.md`.
 
-## [Unreleased] — v0.4.1 — food, markets, caravans, army supply, coin, a bolder AI, new windows and names, plus bug fixes (branch `ccr-f3e2828c-qrt4h4`)
+## [0.4.1] — 2026-12-02 — food, markets, caravans, army supply, coin, a bolder AI, new windows and names, plus bug fixes
 
-> Everything below was built after v0.4.0 and ships in **v0.4.1** (user, 2026-12-02), together with the fixes listed in `.planning/BUGS-0.4.1.md` (B1–B9).
+> Everything built after v0.4.0 ships here (user, 2026-12-02), with the fixes from the debug session (`.planning/BUGS-0.4.1.md`).
 
 ### Added
 
@@ -74,8 +74,21 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 - Far out, only kingdoms are named on the map; minor lords' names appear as you zoom in.
 - **Land use map mode** (Land): towns, castles, worked fields, fields being cleared, unworked land, unclaimed.
 
+### Fixed
+
+- **Army size went stale** when its regiments reinforced in the field: the map, outliner, supply, upkeep and the AI's strength estimates counted fewer men than the army had (B1).
+- **A town counted as besieged by any foreign army**, even an ally or one at peace passing through: it lost its realm's stores and the market and could starve. Only an enemy at war besieges now (B2).
+- **Army provisions** are paid when the food is bought, not a month later with the upkeep (a realm could keep buying and fall into debt weeks after) (B8).
+- Armies no longer draw grain from a **capital that is occupied or under siege** (B9).
+- The cell window no longer writes a mine's vein into the game state when you look at it (B6); the AI's memory of unreachable targets is tidied every week (B7).
+- Declaring a war for frontier land with no county (*march* claims) sent a broken claim and did nothing.
+- A men-at-arms regiment bought with no manpower to fill it (0 men) was deleted at once; it now waits for its recruits.
+- **Speed**: the simulation runs about **twice as fast** (6 years: 26 s → 14 s in tests). AI realms work out their income and upkeep weekly instead of daily (yours stays daily), and AI marches use a quicker path search that gives up on unreachable targets instead of searching the whole map (a failed search cost ~120 ms); a failed march is not retried for 60 days (B4).
+- `npm test` no longer runs the long probe files (B3). Debug tools (consistency checks over years, long save/load, data growth, profiling) live in `tools/debug/` (`npx vitest run --config vitest.debug.config.ts`), and a two-year consistency test runs with the suite.
+
 ### Known
 
+- The kingdom count is still capped at 10 by the list of names (B5) — lifted in v0.4.2.
 - The economy is now much smaller than in v0.4.0 (AI income ~100–300 gold/month after 20 years instead of ~3,000): it needs playing to tune.
 
 ## [0.4.0] — 2026-12-01 — cells, settlements and the army rework
@@ -196,9 +209,6 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Fixed
 
-- Declaring a war for frontier land with no county (*march* claims) sent a broken claim and did nothing.
-- AI armies retried impossible marches every few days, each search walking the whole map (a six-year match ran 4× slower once wars reached further); a failed march is now not retried for 60 days.
-- A men-at-arms regiment bought with no manpower to fill it (0 men) was deleted at once; it now waits for its recruits.
 - Granted counties no longer lose their population.
 - Vassal colours are a different hue from the liege, with hatching over vassal land.
 - Event feed shows only events touching your realm and vassals (plus fallen kingdoms).

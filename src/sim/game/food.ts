@@ -8,6 +8,7 @@
 //   die, and the town stops growing.
 // - A besieged town is cut off: it lives on its granary and what little it grows inside.
 import { harvestFactors } from "./climate";
+import { atWar } from "./diplomacy";
 import { addCountyPop, countyPopCap } from "./counties";
 import { holdingLevelBonus } from "./districts";
 import { fieldsOf } from "./fields";
@@ -114,7 +115,8 @@ export function foodTick(state: GameState): void {
   const besieged = new Set<number>();
   for (const a of state.armies) {
     const owner = state.countyOwner[a.county]!;
-    if (owner && a.owner !== owner && standing(state.counties[a.county]!)) besieged.add(a.county);
+    // B2 (v0.4.1): only an enemy at war besieges; allies and armies passing through do not.
+    if (owner && a.owner !== owner && a.state !== "routed" && standing(state.counties[a.county]!) && atWar(state, a.owner, owner)) besieged.add(a.county);
   }
   for (const cells of catchments(state)) {
     const seat = cells[0]!;

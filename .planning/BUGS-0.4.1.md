@@ -18,7 +18,7 @@ Severity: **High** wrong results players will see · **Medium** wrong in some ca
 
 ---
 
-## Bugs (fix in 0.4.1)
+## Bugs (fix in 0.4.1) — **fixed in v0.4.1** except B5 (v0.4.2)
 
 ### B1 — High — Army size goes stale when regiments reinforce in the field
 - **Seen:** the invariant "army size = levies + regiments" failed ~200 times per 8-year run, on every seed. Example: army size 374, but levies 254 + regiments 139 = 393.

@@ -3,7 +3,7 @@ import { step } from "../../src/sim/game/step";
 import { foodTick, foodStored } from "../../src/sim/game/food";
 import { marketHolder, marketOf, updatePrices, PRICE_MAX } from "../../src/sim/game/markets";
 import { RESOURCES } from "../../src/sim/game/resources";
-import { started } from "./helpers";
+import { forceWar, started } from "./helpers";
 import { raiseArmy } from "../../src/sim/game/armies";
 import { countyPopCap } from "../../src/sim/game/counties";
 import type { GameState } from "../../src/sim/game/types";
@@ -34,6 +34,7 @@ describe("v0.5 food in three layers", () => {
     state.counties[enemy.capital]!.levies = 2000;
     const army = raiseArmy(state, enemy.id, enemy.capital, { levyShare: 1, regiments: [], commander: 0 })!;
     army.county = p.capital;
+    forceWar(state, enemy.id, p.id); // v0.4.1: only an enemy at war besieges (B2)
     town.food = 0;
     const before = town.population;
     nextMonth(state);

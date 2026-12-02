@@ -33,7 +33,7 @@ export const ROADMAP: Step[] = [
   {
     version: "v0.4.1",
     title: "Food, trade and supply — and bug fixes",
-    status: "now",
+    status: "done",
     items: [
       ["Slow realistic growth, war damage, refugees, siege hunger", true],
       ["Markets and prices by scarcity; food in granaries, realm stores and the market, with famine", true],
@@ -45,13 +45,13 @@ export const ROADMAP: Step[] = [
       ["Kingdom and empire titles; vassals on the map; alerts; redesigned windows", true],
       ["Settings: music volume, interface scale, autosave, edge pan", true],
       ["Names for 23 peoples: people, families, places, mottos, arms", true],
-      ["Bug fixes from the debug session", false],
+      ["Bug fixes from the debug session; the simulation runs about twice as fast", true],
     ],
   },
   {
     version: "v0.4.2",
     title: "Your world, your size",
-    status: "next",
+    status: "now",
     items: [
       ["Choose how many kingdoms (0–24) and minor lords (0–400) a new game has", false],
       ["Names and colours for any number of realms", false],

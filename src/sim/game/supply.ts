@@ -49,7 +49,8 @@ function draw(state: GameState, a: Army, want: number, spend: Map<number, number
     realm.food -= t;
     got += t;
   }
-  const cap = realm.capital >= 0 ? state.counties[realm.capital]! : null;
+  // B9 (v0.4.1): a capital that is occupied or under siege can't send its grain out.
+  const cap = realm.capital >= 0 && !capitalCutOff(state, realm.capital, a.owner) ? state.counties[realm.capital]! : null;
   if (got < want && cap?.food) {
     const t = take(cap.food);
     cap.food -= t;
@@ -62,9 +63,15 @@ function draw(state: GameState, a: Army, want: number, spend: Map<number, number
     const t = Math.min(want - got, realm.gold / price);
     m.stock = Math.max(0, m.stock - t);
     spend.set(a.owner, (spend.get(a.owner) ?? 0) + t * price);
+    realm.gold -= t * price; // B8 (v0.4.1): paid when bought, not a month later
     got += t;
   }
   return got;
+}
+
+function capitalCutOff(state: GameState, cell: number, owner: number): boolean {
+  if (state.counties[cell]!.occupier) return true;
+  return state.armies.some((e) => e.county === cell && e.owner !== owner && e.state !== "routed" && atWar(state, e.owner, owner));
 }
 
 /** Steps from `from` to the nearest cell of the bloc through cells with no enemy army (≤ max), or −1. */
@@ -136,7 +143,7 @@ export function supplyTick(state: GameState): void {
     }
     a.supplyState = st;
   }
-  // Provisions bought: a running month's average, paid with the rest of the upkeep.
+  // Provisions bought: a running month's average, shown with the upkeep (already paid when bought).
   for (const r of state.realms) {
     if (!r?.alive) continue;
     const day = spend.get(r.id) ?? 0;

@@ -410,15 +410,25 @@ function warTargets(state: GameState, realm: Realm): { county: number; weight: n
 
 /** Targets an army found no way to (a failed search walks the whole map): skipped for a while. */
 const NO_WAY_DAYS = 60;
+/** Weighted A* for AI marches: the heuristic assumes ship speed, so plain A* searched almost the whole map. */
+const AI_PATH_GREED = 3;
+/** …and gives up after this many cells searched: a failed search walked the whole reachable map (~120 ms). */
+const AI_PATH_NODES = 5000;
 function moveTo(state: GameState, army: Army, county: number): boolean {
   const m = (state.aiNoWay ??= {}); // in the state, so a loaded game decides the same
   const key = `${army.id}:${county}`;
   const t = m[key];
   if (t !== undefined && state.tick - t < NO_WAY_DAYS) return false;
-  if (orderMove(state, army, county)) return true;
+  if (orderMove(state, army, county, AI_PATH_GREED, AI_PATH_NODES)) return true;
   if (army.state !== "routed" && !army.battle) m[key] = state.tick;
-  if (state.tick % 90 === 0) for (const k of Object.keys(m)) if (state.tick - m[k]! >= NO_WAY_DAYS) delete m[k];
   return false;
+}
+
+/** B7 (v0.4.1): forget old "no way there" notes once a week. */
+function tidyNoWay(state: GameState): void {
+  const m = state.aiNoWay;
+  if (!m || state.tick % 7 !== 0) return;
+  for (const k of Object.keys(m)) if (state.tick - m[k]! >= NO_WAY_DAYS) delete m[k];
 }
 
 function commandArmies(state: GameState, realm: Realm): void {
@@ -584,6 +594,7 @@ export function botThink(state: GameState, realm: Realm): void {
 }
 
 export function botsTick(state: GameState): void {
+  tidyNoWay(state);
   for (const realm of state.realms) {
     if (!realm || !realm.alive || realm.id === state.playerId || realm.id === 0) continue;
     if (state.tick < realm.nextThinkTick) continue;

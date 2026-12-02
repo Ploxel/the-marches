@@ -67,7 +67,7 @@ export function linkDays(state: GameState, link: Link, from?: number): number {
 }
 
 /** A* over the county graph. With a realm id, only counties it may enter are used (D-55). */
-export function findPath(state: GameState, from: number, to: number, realm = 0): number[] | null {
+export function findPath(state: GameState, from: number, to: number, realm = 0, greed = 1, maxNodes = Infinity): number[] | null {
   if (from === to) return [];
   if (realm && !canEnter(state, realm, to)) return null;
   const n = state.geo.count;
@@ -80,10 +80,12 @@ export function findPath(state: GameState, from: number, to: number, realm = 0):
     return (Math.hypot(g2.x - target.x, g2.y - target.y) * state.world.kmPerTile) / SAIL_KM_PER_DAY; // admissible: ships are fastest
   };
   g[from] = 0;
-  open.push(h(from), from);
+  open.push(h(from) * greed, from);
+  let expanded = 0;
   while (open.size) {
     const cur = open.pop()!;
     if (cur === to) break;
+    if (++expanded > maxNodes) return null; // the AI gives up on far or unreachable targets
     for (const link of state.links[cur]!) {
       const nb = link.to;
       if (realm && !canEnter(state, realm, nb)) continue;
@@ -93,7 +95,7 @@ export function findPath(state: GameState, from: number, to: number, realm = 0):
       if (cost < g[nb]!) {
         g[nb] = cost;
         came[nb] = cur;
-        open.push(cost + h(nb), nb);
+        open.push(cost + h(nb) * greed, nb);
       }
     }
   }
@@ -189,9 +191,10 @@ export function raiseArmy(state: GameState, realmId: number, rally: number, opts
   return army;
 }
 
-export function orderMove(state: GameState, army: Army, county: number): boolean {
+/** `greed` > 1 trades a little path quality for a much faster search (the AI uses it; v0.4.1). */
+export function orderMove(state: GameState, army: Army, county: number, greed = 1, maxNodes = Infinity): boolean {
   if (army.state === "routed" || army.battle) return false;
-  const path = findPath(state, army.county, county, army.owner);
+  const path = findPath(state, army.county, county, army.owner, greed, maxNodes);
   if (!path) return false;
   army.path = path;
   army.progress = 0;

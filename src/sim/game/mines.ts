@@ -28,6 +28,12 @@ const hash01 = (a: number, b: number) => ((Math.imul(a + 1, 2654435761) ^ Math.i
 
 export const isMine = (state: GameState, casilla: number) => resourceOf(state, casilla)?.work === "mine";
 
+/** Units left in a vein, without recording it (for the interface; B6 v0.4.1). */
+export function veinPeek(state: GameState, casilla: number): number {
+  if (!isMine(state, casilla)) return 0;
+  return state.veins?.[casilla] ?? Math.round(80 + hash01(casilla, state.seed) * 160);
+}
+
 /** Units left in a mine's vein (about months of work at 1 unit a month). */
 export function veinLeft(state: GameState, casilla: number): number {
   if (!isMine(state, casilla)) return 0;

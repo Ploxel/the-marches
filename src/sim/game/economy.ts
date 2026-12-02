@@ -263,10 +263,14 @@ export function economyTick(state: GameState): void {
   for (const realm of state.realms) {
     if (!realm || !realm.alive || realm.id === 0) continue;
     // Rates are kept current every day (HUD, AI); the treasury is paid once a week.
-    realm.income = grossIncome(state, realm);
-    realm.upkeep = realmUpkeep(state, realm);
+    // v0.4.1 (B4): the player's rates every day (the top bar), the AI's once a week, staggered by realm.
+    if (realm.id === state.playerId || (state.tick + realm.id) % DAYS_PER_WEEK === 0 || !Number.isFinite(realm.income) || state.tick < DAYS_PER_WEEK) {
+      realm.income = grossIncome(state, realm);
+      realm.upkeep = realmUpkeep(state, realm);
+    }
     if (week) {
-      realm.gold += ((realm.income - realm.upkeep) * DAYS_PER_WEEK) / DAYS_PER_MONTH;
+      // Army provisions are paid when bought (supply.ts); they are in the upkeep only to be shown.
+      realm.gold += ((realm.income - (realm.upkeep - (realm.provisions ?? 0))) * DAYS_PER_WEEK) / DAYS_PER_MONTH;
       const debtLimit = -Math.max(200, realm.income * DEBT_LIMIT_MONTHS);
       if (realm.gold < debtLimit) realm.gold = debtLimit;
     }

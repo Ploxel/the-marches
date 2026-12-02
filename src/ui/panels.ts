@@ -11,7 +11,7 @@ import { charactersOf } from "../sim/game/characters";
 import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
 import { SITE_TAGS, isSite, siteTags } from "../sim/game/sites";
 import { Terrain } from "../sim/world/terrain";
-import { PROSPECT_CHANCE, PROSPECT_COST, PROSPECT_DAYS, prospectBlocker, veinLeft } from "../sim/game/mines";
+import { PROSPECT_CHANCE, PROSPECT_COST, PROSPECT_DAYS, prospectBlocker, veinPeek } from "../sim/game/mines";
 import { DERIVED, FOOD_RESOURCE_BONUS, GROUP_COLORS, GROUP_NAMES, SALE_SHARE, casillaOutput, resourceKnown, resourceOf } from "../sim/game/resources";
 import { CASTLE_COST, CASTLE_RANGE, CASTLE_UPKEEP, castleCover } from "../sim/game/castles";
 import { PEOPLE_PER_HOUSEHOLD, TIER_POP, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
@@ -571,7 +571,7 @@ function resourceRow(state: GameState, id: number): string {
   const units = casillaOutput(state, id);
   const derived = Object.values(DERIVED).filter((d) => d.from === r.id).map((d) => d.name.toLowerCase());
   const use = r.group === "food" ? `Food: worked, it feeds its town ${Math.round((FOOD_RESOURCE_BONUS - 1) * 100)} % more.` : `Sold to traders at ${Math.round(SALE_SHARE * 100)} % of its price until markets exist.`;
-  const vein = r.work === "mine" ? veinLeft(state, id) : 0;
+  const vein = r.work === "mine" ? veinPeek(state, id) : 0;
   const veinNote = vein ? `<br>The vein holds about ${Math.round(vein)} more units${units ? ` — ${Math.round(vein / units / 12)} years at this pace` : ""}. When it runs out, the mine is gone.` : "";
   const tip = `<div class="tipTitle">${r.name}</div>${GROUP_NAMES[r.group]} · base price ${r.price} gold${derived.length ? ` · also gives ${derived.join(", ")}` : ""}<br>${r.group === "coin" ? `Coin metal: it piles up as bullion, to mint or sell (Economy window).` : use}<br>${units ? `Yields ${units.toFixed(2)} a month.` : "Not worked yet: found a town here or work the land."}${veinNote}`;
   const [cr, cg, cb] = GROUP_COLORS[r.group];

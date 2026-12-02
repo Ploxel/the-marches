@@ -7,7 +7,8 @@ import { CASTLE_COST, isTownHolding } from "./castles";
 import { casillasOf } from "./ownership";
 import { foundCounty } from "./titles";
 import { addCountyPop } from "./counties";
-import type { BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType, Regiment } from "./types";
+import type { Army, BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType, Regiment } from "./types";
+import { recountArmy } from "./armyUnits";
 import { titlesOf } from "./duchies";
 
 const REGIMENT_REFILL_PER_DAY = 1;
@@ -163,6 +164,7 @@ export function convertHolding(state: GameState, realm: Realm, county: number, h
 export function militaryTick(state: GameState): void {
   // v0.5: manpower is derived (a fifth of the people less the men serving); each realm's is worked out once.
   const reserve = new Map<number, number>();
+  const grown = new Set<Army>();
   for (const r of state.regiments) {
     const full = regimentFull(r);
     if (r.size >= full) continue;
@@ -188,7 +190,10 @@ export function militaryTick(state: GameState): void {
     }
     r.experience = ((r.experience ?? 0) * r.size) / (r.size + add);
     r.size += add;
+    if (army) grown.add(army);
   }
+  // B1 (v0.4.1): an army whose regiments grew in the field counts its new men.
+  for (const a of grown) recountArmy(state, a);
 }
 
 // ---------- holdings: settlements founded at a chosen spot ----------
