@@ -4,6 +4,7 @@
 // and non-aggression pacts forbid wars; allies join them. Opinion between
 // realms is a sum of named factors so the UI can explain it.
 import { blocArea, blocOf, countiesOfRealm, eliminate, sameRealm, setCountyOwner, topLiege } from "./territory";
+import { foreignInReach } from "./ownership";
 import { duchyOf } from "./duchies";
 import type { AdvantageFactor, CasusBelli, GameState, PactKind, PeaceKind, Realm, War } from "./types";
 
@@ -146,6 +147,9 @@ export const opinion = (state: GameState, of: number, toward: number) => opinion
 // ---------- war ----------
 
 /** D-56: the casus belli `attacker` holds against `target`. */
+/** v0.5: a realm can make war on land up to this many cells away across unclaimed land. */
+export const WAR_REACH = 10;
+
 export function casusBelli(state: GameState, attacker: number, target: number): CasusBelli[] {
   const out: CasusBelli[] = [];
   const t = state.realms[target];
@@ -157,24 +161,22 @@ export function casusBelli(state: GameState, attacker: number, target: number): 
   const border: CasusBelli[] = [];
   const titles = new Set<number>();
   const marched = new Set<number>();
-  for (let c = 0; c < state.countyOwner.length; c++) {
-    if (!mine.has(state.countyOwner[c]!)) continue;
-    for (const nb of state.geo.counties[c]!.neighbors) {
-      if (theirs.has(state.countyOwner[nb]!) && !seen.has(nb)) {
-        seen.add(nb);
-        const t = state.countyTitle[nb]!;
-        if (t < 0) {
-          // v0.5: frontier land with no county — a war for the marches around it.
-          if (!marched.has(nb)) {
-            const cb: CasusBelli = { kind: "march", casilla: nb };
-            for (const c of cbGoal(state, target, cb)) marched.add(c);
-            border.push(cb);
-          }
-        } else if (!titles.has(t)) {
-          titles.add(t);
-          border.push({ kind: "county", title: t });
-        }
+  // v0.5: their land bordering ours, or across a few cells of wild land (WAR_REACH).
+  const near = [...foreignInReach(state, [...mine], WAR_REACH)].filter(([c]) => theirs.has(state.countyOwner[c]!)).sort((x, y) => x[1] - y[1] || x[0] - y[0]);
+  for (const [nb] of near) {
+    if (seen.has(nb)) continue;
+    seen.add(nb);
+    const t = state.countyTitle[nb]!;
+    if (t < 0) {
+      // v0.5: frontier land with no county — a war for the marches around it.
+      if (!marched.has(nb)) {
+        const cb: CasusBelli = { kind: "march", casilla: nb };
+        for (const c of cbGoal(state, target, cb)) marched.add(c);
+        border.push(cb);
       }
+    } else if (!titles.has(t)) {
+      titles.add(t);
+      border.push({ kind: "county", title: t });
     }
   }
   // D-64: duchy claims on titles we hold where they hold land.
@@ -198,7 +200,7 @@ export function declareBlocker(state: GameState, attacker: number, target: numbe
   if (truceBetween(state, attacker, target)) return "A truce binds you — wait for it to end.";
   if (pactBetween(state, attacker, target, "nap")) return "You have a non-aggression pact — break it first.";
   if (pactBetween(state, attacker, target, "alliance")) return "They are your ally.";
-  if (!casusBelli(state, attacker, target).length) return "No casus belli: you must border them.";
+  if (!casusBelli(state, attacker, target).length) return `No casus belli: their land must lie within ${WAR_REACH} cells of yours.`;
   return null;
 }
 

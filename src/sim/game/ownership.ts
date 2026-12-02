@@ -30,3 +30,41 @@ export function casillasOf(state: GameState, realmId: number): readonly number[]
   return hit.lists.get(realmId) ?? EMPTY;
 }
 const EMPTY: readonly number[] = [];
+
+export const ownershipVersion = (state: GameState) => version.get(state.countyOwner) ?? 0;
+
+const reachCache = new WeakMap<Uint16Array, { ver: number; by: Map<string, Map<number, number>> }>();
+/**
+ * v0.5 AI ambition: cells of other realms within `reach` steps of the `bloc`'s land, crossing only
+ * unclaimed land (1 = bordering), with their depth. Realms across a strip of wild land can fight.
+ */
+export function foreignInReach(state: GameState, bloc: readonly number[], reach: number): Map<number, number> {
+  const o = state.countyOwner;
+  const ver = version.get(o) ?? 0;
+  let hit = reachCache.get(o);
+  if (!hit || hit.ver !== ver) reachCache.set(o, (hit = { ver, by: new Map() }));
+  const key = `${reach}:${bloc.join(",")}`;
+  const done = hit.by.get(key);
+  if (done) return done;
+  const mine = new Set(bloc);
+  const out = new Map<number, number>();
+  const seen = new Set<number>();
+  let frontier: number[] = [];
+  for (const r of bloc) for (const c of casillasOf(state, r)) {
+    seen.add(c);
+    frontier.push(c);
+  }
+  for (let d = 1; d <= reach && frontier.length; d++) {
+    const next: number[] = [];
+    for (const c of frontier) for (const nb of state.geo.counties[c]!.neighbors) {
+      if (seen.has(nb)) continue;
+      seen.add(nb);
+      const w = o[nb]!;
+      if (!w) next.push(nb); // wild land: keep walking
+      else if (!mine.has(w)) out.set(nb, d);
+    }
+    frontier = next;
+  }
+  hit.by.set(key, out);
+  return out;
+}

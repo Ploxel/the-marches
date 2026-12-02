@@ -6,6 +6,11 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Added
 
+- **A more ambitious AI**: realms can now make war on land up to **10 cells away across unclaimed land**, not only on their direct neighbours (in a world where only a few % of the land is settled, kingdoms almost never touched). The AI weighs a stronger ambition, and **opportunism**: a rival already at war (its levies count half), in debt or starving is a better target; far land is a little less tempting. It won't start a war in debt, and an army starving or cut off far from home falls back to refill. Measured: 5–8 wars and 16–29 vassals in six years across three seeds (was 0–3 wars and 6–7 vassals). Your casus belli reach the same 10 cells.
+- **Coin and mines**: copper, silver and gold are no longer sold with your other goods — they pile up as **bullion**. In the Economy window you **mint** it (×1.5 its worth in gold, but inflation rises: about +2 % for each month's income minted) or **sell** it at the market (its worth, no inflation). **Inflation** costs that share of your income every month and fades slowly (about a third every year and a half). AI rulers mint while inflation is low and sell after.
+- **Veins run out**: every mine (iron, tin, copper, silver, gold, gems and the arcane ores) works a vein of 80–240 units (about 7–20 years). The resource row shows what is left, in red under three years; when it is worked out the resource is gone.
+- **Prospecting**: in your hills and mountains with no resource, *Prospect for ore* (60 gold, 45 days) finds a new vein about 40 % of the time — what the rock and the region hold. AI kingdoms prospect too.
+
 - **Army supply**: every army carries wagons with about **60 days of food**. On your land they refill from the town it stands in, your stores and the capital's granary — food your people then lack — or with food **bought at the market** when the stores are empty (shown as *Army provisions* in upkeep). Within **5 cells of your land**, through land with no enemy army, a **supply line** refills them at half pace; an enemy army across the line cuts it. In **enemy land** an army low on food **forages**: it feeds itself but **burns the land** (devastation), and burned land feeds less, so it must move on. With empty wagons it **starves**: 1.5 % of its men a day and morale fall. The army panel shows food, days left and how it is fed; an alert warns when an army is low or starving.
 - **New upkeep that follows your choices**: a **court** by rank (count 2, duke 5, king 12, emperor 24 gold/month, plus 0.05 per cell), **garrisons** for every town by its fort level (castle, walls, capital), and the **keep of buildings** (0.3 per district level, 0.6 per settlement level above the first). AI realms now spend about a third of their income on upkeep.
 
@@ -185,6 +190,7 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Fixed
 
+- AI armies retried impossible marches every few days, each search walking the whole map (a six-year match ran 4× slower once wars reached further); a failed march is now not retried for 60 days.
 - A men-at-arms regiment bought with no manpower to fill it (0 men) was deleted at once; it now waits for its recruits.
 - Granted counties no longer lose their population.
 - Vassal colours are a different hue from the liege, with hatching over vassal land.

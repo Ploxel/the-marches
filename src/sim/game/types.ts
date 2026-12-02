@@ -50,6 +50,9 @@ export interface Realm {
   marketDues?: number;
   /** v0.5: gold/month spent buying food for armies (a running average). */
   provisions?: number;
+  /** v0.5 coin: unminted copper, silver and gold (worth in gold), and inflation (share of income lost each month). */
+  bullion?: number;
+  inflation?: number;
 }
 
 /** D-63: a group of counties (CK3 duchy), generated per match. */
@@ -307,6 +310,9 @@ export type Command =
   | { kind: "disband"; army: number }
   | { kind: "buyRegiment"; type: RegimentType }
   | { kind: "upgradeRegiment"; regiment: number }
+  | { kind: "mint" }
+  | { kind: "sellBullion" }
+  | { kind: "prospect"; casilla: number }
   | { kind: "buildShip"; county: number; ship: ShipType }
   | { kind: "moveFleet"; fleet: number; county: number }
   | { kind: "boardFleet"; army: number; fleet: number }
@@ -419,6 +425,12 @@ export interface GameState {
   characters: Character[];
   nextCharacterId: number;
   commands: Command[];
+  /** v0.5 mines: units left in each mine's vein (by casilla; filled lazily), the last month mined, prospectors at work. */
+  veins?: Record<number, number>;
+  mineMonth?: number;
+  prospects?: { casilla: number; realm: number; done: number }[];
+  /** v0.5 AI: "army:target" → tick an army found no way there (searched again after 60 days). */
+  aiNoWay?: Record<string, number>;
   /** Counties whose owner changed since the renderer last drained this list. */
   changed: number[];
   events: GameEvent[];

@@ -168,6 +168,29 @@ export function generateResources(state: GameState): Uint8Array {
   return out;
 }
 
+/** v0.5 prospecting: the odds of each mined resource in a casilla's rock (index + 1, weight), by geology and region. */
+export function mineOdds(state: GameState, casilla: number): { id: number; w: number }[] {
+  const g = state.geo.counties[casilla]!;
+  const { world } = state;
+  const c = g.seat;
+  const spot: Spot = { biome: world.biome[c]!, terrain: world.terrain[c]!, h: world.h[c]!, coast: g.coastal, river: !!world.river[c], fert: g.fertility };
+  const sx = ((state.seed * 7919) % 10007) * 3.1;
+  const sy = ((state.seed * 104729) % 10009) * 2.7;
+  const out: { id: number; w: number }[] = [];
+  RESOURCES.forEach((r, k) => {
+    if (r.work !== "mine") return;
+    let w = r.weight(spot);
+    if (w <= 0) return;
+    if (r.region > 0) {
+      const cut = Math.max(0, r.scarcity - SCARCITY_EASE);
+      const n = valueNoise((g.x + sx + k * 977) / r.region, (g.y + sy + k * 613) / r.region);
+      w *= Math.max(0.15, (n - cut) / (1 - cut)); // prospectors find a little even outside the rich regions
+    }
+    out.push({ id: k + 1, w: w * (BOOST[r.id] ?? 1) });
+  });
+  return out;
+}
+
 export const resourceOf = (state: GameState, casilla: number): ResourceDef | undefined => {
   const k = state.resources?.[casilla] ?? 0;
   return k ? RESOURCES[k - 1] : undefined;
@@ -199,7 +222,8 @@ export function goodsIncome(state: GameState, realmCasillas: readonly number[]):
     if (!units) continue;
     const r = resourceOf(state, c)!;
     const mul = priceAt(state, c, r.id); // v0.5: the market's price for it
-    if (r.group !== "food") byName.set(r.name, (byName.get(r.name) ?? 0) + units * r.price * mul * SALE_SHARE);
+    // v0.5: coin metals become bullion (mines.ts), not sales.
+    if (r.group !== "food" && r.group !== "coin") byName.set(r.name, (byName.get(r.name) ?? 0) + units * r.price * mul * SALE_SHARE);
     for (const d of Object.values(DERIVED)) if (d.from === r.id) byName.set(d.name, (byName.get(d.name) ?? 0) + units * d.share * d.price * mul * SALE_SHARE);
   }
   const parts = [...byName.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));

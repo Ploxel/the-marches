@@ -123,7 +123,7 @@ describe("diplomacy", () => {
   });
 
   test("AI kingdoms declare wars, make peace and take vassals on their own", () => {
-    const state = started(5); // wars are rare early and seed-dependent (0–2 in six years)
+    const state = started(5); // v0.5: realms within 10 cells of wild land can fight (5–8 wars in six years)
     let declared = 0;
     let peaces = 0;
     for (let t = 0; t < 365 * 6; t++) {
@@ -136,7 +136,7 @@ describe("diplomacy", () => {
     console.log(`6y: ${declared} wars declared, ${peaces} ended, ${state.wars.length} ongoing, ${state.pacts.length} pacts`);
     const vassals = state.realms.filter((r) => r?.alive && r.liege).length;
     console.log(`6y: ${vassals} vassals, ${state.duchies.filter((d) => d.holder).length} duchy titles`);
-    expect(declared).toBeGreaterThanOrEqual(1); // v0.5: a vast world, fewer early wars
+    expect(declared).toBeGreaterThanOrEqual(3);
     expect(peaces).toBeGreaterThan(0);
     expect(vassals).toBeGreaterThanOrEqual(1); // v0.5: minors are met later in a vaster world
   });

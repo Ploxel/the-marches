@@ -15,7 +15,9 @@ import { isSite } from "./sites";
 import { FIELD_COST, fieldBlocker, startFields } from "./fields";
 import { CASTLE_COST, castlesOf, shieldedCasillas, standingCastle } from "./castles";
 import { HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtsOf, levelOf } from "./districts";
-import { allies, casusBelli, cbGoal, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
+import { allies, casusBelli, cbGoal, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, WAR_REACH, warsOf } from "./diplomacy";
+import { foreignInReach } from "./ownership";
+import { supplyDays } from "./supply";
 import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
 import { DUCHY_COST, createDuchy, duchyBlocker } from "./titles";
 import { EMPIRE_COST, KINGDOM_COST, claimHighBlocker, claimHighTitle, createHighTitle, highBlocker, highTitleList } from "./highTitles";
@@ -220,9 +222,9 @@ function minorDefend(state: GameState, realm: Realm): void {
   }
   for (const army of mine) {
     if (army.state !== "idle") continue;
-    if (invader && armyPower(state, army) >= armyPower(state, invader) * 0.7) orderMove(state, army, invader.county);
+    if (invader && armyPower(state, army) >= armyPower(state, invader) * 0.7) moveTo(state, army, invader.county);
     else if (invader) continue; // outmatched: hold where we are
-    else if (!disbandArmy(state, army) && realm.capital >= 0) orderMove(state, army, realm.capital);
+    else if (!disbandArmy(state, army) && realm.capital >= 0) moveTo(state, army, realm.capital);
   }
 }
 
@@ -236,33 +238,38 @@ const expansionism = (id: number) => 0.3 + 0.7 * ((id * 0.6180339887) % 1);
  */
 function considerWar(state: GameState, realm: Realm): void {
   if (warsOf(state, realm.id).length || maxPopulation(realm, state) <= 0) return;
-  if (state.rng() > 0.2) return; // roughly monthly, staggered
+  if (state.rng() > 0.3) return; // a few times a season, staggered
+  if (realm.gold < -50) return; // no new wars in debt
   const mine = Math.max(100, realmStrength(state, realm.id) + availableLevies(state, realm.id));
+  const ambition = expansionism(realm.id);
   let best: { target: number; cb: CasusBelli; score: number } | null = null;
-  for (const id of neighbourRealms(state, realm.id)) {
+  for (const [id, dist] of neighbourRealms(state, realm.id)) {
     if (id === state.playerId && state.tick < PLAYER_GRACE_DAYS) continue;
     if (declareBlocker(state, realm.id, id)) continue;
     // D-69: a weak minor may swear fealty without a fight.
     const t = state.realms[id]!;
-    if (t.kind === "minor" && state.rng() < 0.5 && !offerVassalageBlocker(state, realm, t)) {
+    if (t.kind === "minor" && state.rng() < 0.4 && !offerVassalageBlocker(state, realm, t)) {
       offerVassalage(state, realm, t);
       return;
     }
+    const busy = warsOf(state, id).length > 0;
     const theirs = Math.max(
       100,
-      realmStrength(state, id) + availableLevies(state, id) + allies(state, id).reduce((s, a) => s + realmStrength(state, a), 0),
+      realmStrength(state, id) + availableLevies(state, id) * (busy ? 0.5 : 1) + allies(state, id).reduce((s, a) => s + realmStrength(state, a), 0),
     );
-    const military = Math.max(0, Math.min(1, (mine / theirs - 0.8) / 1.7));
+    const military = Math.max(0, Math.min(1, (mine / theirs - 0.7) / 1.5));
     const hostility = Math.max(0, Math.min(1, -opinion(state, realm.id, id) / 60));
-    const score = 0.45 * military + 0.3 * hostility + 0.25 * expansionism(realm.id);
-    if (score <= 0.55 || (best && score <= best.score)) continue;
+    // v0.5 opportunism: a rival already at war, in debt or starving is a target; far land less so.
+    const weak = (busy ? 0.15 : 0) + (t.gold < 0 ? 0.1 : 0) + ((t.foodAcc?.missing ?? 0) > 0 ? 0.05 : 0);
+    const score = 0.4 * military + 0.25 * hostility + 0.3 * ambition + weak - 0.03 * (dist - 1) + (t.kind === "minor" ? 0.05 : 0);
+    if (military <= 0.05 || score <= 0.45 || (best && score <= best.score)) continue;
     const cbs = casusBelli(state, realm.id, id);
     let cb: CasusBelli | undefined = cbs.find((c) => c.kind === "duchy") ?? cbs.find((c) => c.kind === "subjugate");
     if (!cb) {
       let bestF = -Infinity;
       for (const c of cbs) {
-        if (c.kind !== "county") continue;
-        let f = 0;
+        if (c.kind !== "county" && c.kind !== "march") continue;
+        let f = c.kind === "march" ? -20 : 0;
         for (const cas of cbGoal(state, id, c)) {
           const k = state.counties[cas]!;
           f += state.geo.counties[cas]!.fertility * 10 + k.development * 0.5 + k.holdings.length * 30;
@@ -278,18 +285,13 @@ function considerWar(state: GameState, realm: Realm): void {
   if (best) declareWar(state, realm.id, best.target, best.cb);
 }
 
-/** Independent realms bordering our realm (us and our vassals). */
-function neighbourRealms(state: GameState, id: number): Set<number> {
-  const mine = new Set(blocOf(state, id));
-  const out = new Set<number>();
-  for (let c = 0; c < state.countyOwner.length; c++) {
-    if (!mine.has(state.countyOwner[c]!)) continue;
-    for (const nb of state.geo.counties[c]!.neighbors) {
-      const o = state.countyOwner[nb]!;
-      if (o && !mine.has(o)) out.add(topLiege(state, o));
-    }
+/** Independent realms whose land lies within reach of ours (bordering or across a little wild land), by distance. */
+function neighbourRealms(state: GameState, id: number): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const [c, d] of foreignInReach(state, blocOf(state, id), WAR_REACH)) {
+    const top = topLiege(state, state.countyOwner[c]!);
+    if (top !== id && (out.get(top) ?? Infinity) > d) out.set(top, d);
   }
-  out.delete(id);
   return out;
 }
 
@@ -406,6 +408,19 @@ function warTargets(state: GameState, realm: Realm): { county: number; weight: n
   return out;
 }
 
+/** Targets an army found no way to (a failed search walks the whole map): skipped for a while. */
+const NO_WAY_DAYS = 60;
+function moveTo(state: GameState, army: Army, county: number): boolean {
+  const m = (state.aiNoWay ??= {}); // in the state, so a loaded game decides the same
+  const key = `${army.id}:${county}`;
+  const t = m[key];
+  if (t !== undefined && state.tick - t < NO_WAY_DAYS) return false;
+  if (orderMove(state, army, county)) return true;
+  if (army.state !== "routed" && !army.battle) m[key] = state.tick;
+  if (state.tick % 90 === 0) for (const k of Object.keys(m)) if (state.tick - m[k]! >= NO_WAY_DAYS) delete m[k];
+  return false;
+}
+
 function commandArmies(state: GameState, realm: Realm): void {
   // D-54: merge idle armies standing together; storm sieges when overwhelming.
   for (const a of armiesOf(state, realm.id)) {
@@ -429,10 +444,15 @@ function commandArmies(state: GameState, realm: Realm): void {
     if (!free.length) break;
     free.sort((a, b) => countyDistance(state, a.county, threat.county) - countyDistance(state, b.county, threat.county));
     const army = free.shift()!;
-    if (armyPower(state, army) > armyPower(state, threat) * 0.9) orderMove(state, army, threat.county);
+    if (armyPower(state, army) > armyPower(state, threat) * 0.9) moveTo(state, army, threat.county);
   }
   const targets = warTargets(state, realm);
   for (const army of free) {
+    // v0.5 supply: an army starving or nearly out of food, and not foraging, falls back home to refill.
+    if ((army.supplyState === "starving" || (supplyDays(army) < 8 && army.supplyState === "cut")) && realm.capital >= 0 && state.countyOwner[army.county] !== realm.id) {
+      if (army.path[army.path.length - 1] !== realm.capital) moveTo(state, army, realm.capital);
+      continue;
+    }
     if (army.state !== "idle") continue;
     if (targets.length) {
       const ranked = targets
@@ -443,10 +463,10 @@ function commandArmies(state: GameState, realm: Realm): void {
         // v0.4: never walk into a stronger host; pick another target or wait.
         const there = state.armies.filter((e) => enemies.has(e.owner) && e.county === t.c && e.state !== "routed").reduce((s, e) => s + armyPower(state, e), 0);
         if (there > armyPower(state, army) * 0.8) continue;
-        if (orderMove(state, army, t.c)) break;
+        if (moveTo(state, army, t.c)) break;
       }
     } else if (state.countyOwner[army.county] !== realm.id && realm.capital >= 0) {
-      orderMove(state, army, realm.capital);
+      moveTo(state, army, realm.capital);
     } else if (!enemies.size && !army.regiments.length && state.rng() < 0.15) {
       disbandArmy(state, army); // peace: send the levies home now and then
     }

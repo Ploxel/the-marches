@@ -10,6 +10,8 @@ import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, TOWN_SPACING, buildBlocker, hold
 import { charactersOf } from "../sim/game/characters";
 import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
 import { SITE_TAGS, isSite, siteTags } from "../sim/game/sites";
+import { Terrain } from "../sim/world/terrain";
+import { PROSPECT_CHANCE, PROSPECT_COST, PROSPECT_DAYS, prospectBlocker, veinLeft } from "../sim/game/mines";
 import { DERIVED, FOOD_RESOURCE_BONUS, GROUP_COLORS, GROUP_NAMES, SALE_SHARE, casillaOutput, resourceKnown, resourceOf } from "../sim/game/resources";
 import { CASTLE_COST, CASTLE_RANGE, CASTLE_UPKEEP, castleCover } from "../sim/game/castles";
 import { PEOPLE_PER_HOUSEHOLD, TIER_POP, tierName, townPopulations, townProfile, townSite } from "../sim/game/towns";
@@ -250,6 +252,15 @@ function onAction(act: string, arg: string): void {
     case "winMaa":
       openMenAtArms();
       return;
+    case "mint":
+      issue({ kind: "mint" });
+      break;
+    case "sellBullion":
+      issue({ kind: "sellBullion" });
+      break;
+    case "prospect":
+      if (mode?.kind === "county") issue({ kind: "prospect", casilla: mode.county });
+      break;
     case "openWin":
       openWindow(arg);
       return;
@@ -468,6 +479,15 @@ function renderCounty(state: GameState, id: number): string {
     html += `</div>`;
     }
     html += `<button class="spBtn wide" data-act="raiseHere">Raise army here</button>`;
+    // v0.5 mines: send prospectors into hills and mountains with nothing found yet.
+    const t = state.world.terrain[state.geo.counties[id]!.seat]!;
+    const busy = (state.prospects ?? []).find((p) => p.casilla === id);
+    if ((t === Terrain.Hills || t === Terrain.Mountains) && !resourceOf(state, id)) {
+      const why = prospectBlocker(state, player, id);
+      html += busy
+        ? `<div class="spRow"><span>${icon("buildings/prospect")} Prospectors at work</span><b>${Math.max(0, busy.done - state.tick)} days</b></div>`
+        : `<button class="spBtn wide" data-act="prospect" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">Prospect</div>Send prospectors into the rock for ${PROSPECT_DAYS} days. About ${Math.round(PROSPECT_CHANCE * 100)} % of the time they strike a vein — iron, tin, copper, silver, gold or rarer, by what the rock here holds.${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${icon("buildings/prospect")}Prospect for ore<small>${PROSPECT_COST}g · ${PROSPECT_DAYS}d</small></button>`;
+    }
     // D-66: grant the county to a knight, who becomes your vassal.
     if (!capital) {
       const knights = charactersOf(state, player.id).filter((c) => c.role === "knight");
@@ -544,13 +564,15 @@ const iconImg = (group: string, id: string) => `<img src="${import.meta.env.BASE
 function resourceRow(state: GameState, id: number): string {
   const r = resourceOf(state, id);
   if (!r) return `<div class="spRow"><span>Resource</span><b class="spSub">none</b></div>`;
-  if (!resourceKnown(state, id)) return `<div class="spRow"${tipAttr(`<div class="tipTitle">Unknown</div>Something may lie here. Settle the cell to find out (prospecting comes later).`)}><span>Resource</span><b class="spSub">unknown</b></div>`;
+  if (!resourceKnown(state, id)) return `<div class="spRow"${tipAttr(`<div class="tipTitle">Unknown</div>Something may lie here. Settle the cell to find out.`)}><span>Resource</span><b class="spSub">unknown</b></div>`;
   const units = casillaOutput(state, id);
   const derived = Object.values(DERIVED).filter((d) => d.from === r.id).map((d) => d.name.toLowerCase());
   const use = r.group === "food" ? `Food: worked, it feeds its town ${Math.round((FOOD_RESOURCE_BONUS - 1) * 100)} % more.` : `Sold to traders at ${Math.round(SALE_SHARE * 100)} % of its price until markets exist.`;
-  const tip = `<div class="tipTitle">${r.name}</div>${GROUP_NAMES[r.group]} · base price ${r.price} gold${derived.length ? ` · also gives ${derived.join(", ")}` : ""}<br>${use}<br>${units ? `Yields ${units.toFixed(2)} a month.` : "Not worked yet: found a town here or work the land."}`;
+  const vein = r.work === "mine" ? veinLeft(state, id) : 0;
+  const veinNote = vein ? `<br>The vein holds about ${Math.round(vein)} more units${units ? ` — ${Math.round(vein / units / 12)} years at this pace` : ""}. When it runs out, the mine is gone.` : "";
+  const tip = `<div class="tipTitle">${r.name}</div>${GROUP_NAMES[r.group]} · base price ${r.price} gold${derived.length ? ` · also gives ${derived.join(", ")}` : ""}<br>${r.group === "coin" ? `Coin metal: it piles up as bullion, to mint or sell (Economy window).` : use}<br>${units ? `Yields ${units.toFixed(2)} a month.` : "Not worked yet: found a town here or work the land."}${veinNote}`;
   const [cr, cg, cb] = GROUP_COLORS[r.group];
-  return `<div class="spRow resRow"${tipAttr(tip)}><span>Resource</span><b><img class="resIcon" src="${import.meta.env.BASE_URL}icons/resources/${r.id}.png" alt="" style="border-color:rgb(${cr},${cg},${cb})" />${r.name}${units ? ` <span class="spSub">${units.toFixed(1)}/mo</span>` : ""}</b></div>`;
+  return `<div class="spRow resRow"${tipAttr(tip)}><span>Resource</span><b><img class="resIcon" src="${import.meta.env.BASE_URL}icons/resources/${r.id}.png" alt="" style="border-color:rgb(${cr},${cg},${cb})" />${r.name}${units ? ` <span class="spSub">${units.toFixed(1)}/mo</span>` : ""}${vein && units && vein / units < 36 ? ` <span class="spSub" style="color:var(--red)">vein ${Math.round(vein / units)} mo</span>` : ""}</b></div>`;
 }
 
 /** v0.5: a settlement's granary and last month's food, and its market. */

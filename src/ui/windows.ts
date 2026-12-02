@@ -9,6 +9,7 @@ import { regimentFull, manpowerOf, maxManpower, regimentCap, regimentCapParts, r
 import { charactersOf, rulerOf } from "../sim/game/characters";
 import { countiesOf, countyName, levyCap } from "../sim/game/counties";
 import { countyTax, domainLimit, incomeParts, upkeepParts, TAX_SHARE } from "../sim/game/economy";
+import { MAX_INFLATION, MINT_GAIN, MINT_INFLATION, inflationCost, mintInflation } from "../sim/game/mines";
 import { DAYS_PER_WEEK, formatDate } from "../sim/game/calendar";
 import { harvestFactors } from "../sim/game/climate";
 import { titlesOf } from "../sim/game/duchies";
@@ -135,6 +136,19 @@ export function renderWindow(state: GameState, id: string): string {
       const costParts = costs.map((x, i) => ({ ...x, color: RED[i % RED.length] }));
       h += section(`Income <span class="spSub">+${g1(gainSum)} / month</span>`) + stackBar(gains, scale) + fold("ecoIncome", "Income by source", legend(gains, (v) => `+${g1(v)}`), false);
       h += section(`Expenses <span class="spSub">−${g1(costSum)} / month</span>`) + stackBar(costParts, scale) + (costs.length ? fold("ecoCosts", "Expenses by kind", legend(costParts, (v) => `−${g1(v)}`), false) : `<div class="spSub">No expenses.</div>`);
+      // v0.5 coin: bullion from copper, silver and gold — mint it (more gold, inflation) or sell it.
+      const bull = p.bullion ?? 0;
+      const infl = p.inflation ?? 0;
+      if (bull > 0.5 || infl > 0.001) {
+        h += section(`${icon("economy/mint")} Coin`);
+        h += bigStat("Bullion", formatCount(bull), `worth ${formatCount(bull * MINT_GAIN)} minted · ${formatCount(bull)} sold`, null, "",
+          tipAttr(`<div class="tipTitle">Bullion</div>Copper, silver and gold from your mines are not sold with your other goods: they pile up here. <b>Mint</b> them into coin for ×${MINT_GAIN} their worth — but every minting stokes inflation. <b>Sell</b> them at the market for their worth, with no inflation.`));
+        h += `<div class="spRow"${tipAttr(`<div class="tipTitle">Inflation</div>Each month it eats this share of your income (−${g1(inflationCost(p))} gold now). It fades by itself, slowly: about a third gone each year and a half. Minting a month's income worth of coin adds about ${Math.round(MINT_INFLATION * 100)} %.`)}><span>${icon("economy/inflation")} Inflation</span>${meter(infl, MAX_INFLATION, infl > 0.15 ? "#d0573f" : "#d9a441")}<b>${(infl * 100).toFixed(1)} %</b></div>`;
+        if (bull > 0.5) {
+          const add = mintInflation(p);
+          h += `<div class="actions"><button class="spBtn primary" data-act="mint"${tipAttr(`Mint ${formatCount(bull)} of bullion: +${formatCount(bull * MINT_GAIN)} gold, inflation +${(add * 100).toFixed(1)} %.`)}>${icon("economy/mint")}Mint<small>+${formatCount(bull * MINT_GAIN)}g · +${(add * 100).toFixed(1)} % infl.</small></button><button class="spBtn" data-act="sellBullion"${tipAttr(`Sell it at the market: +${formatCount(bull)} gold, no inflation.`)}>${icon("economy/trade")}Sell<small>+${formatCount(bull)}g</small></button></div>`;
+        }
+      }
       // Food.
       const acc = p.foodAcc;
       const fnet = acc ? acc.grown - acc.eaten : 0;
@@ -145,7 +159,7 @@ export function renderWindow(state: GameState, id: string): string {
         const hv = harvestFactors(state, c.id);
         return row(countyName(state, c.id), `${g1(tax)} <span class="dim">· harvest ×${(hv.season * hv.weather).toFixed(2)} · ${SKY_NAMES[hv.w.sky].toLowerCase()}</span>`);
       }).join(""), false);
-      h += fold("ecoSoon", "Coming", soonBox("Caravans between markets, minting coin from copper, silver and gold (with inflation), mines that run out, and a budget with tax and spending levels."), false);
+      h += fold("ecoSoon", "Coming", soonBox("A budget with tax and spending levels."), false);
       h += `<div class="actions"><button class="spBtn" data-act="openWin" data-arg="markets">Markets and prices</button></div>`;
       return h;
     }

@@ -7,6 +7,7 @@
 // Simulator's province economy and CK3; constants our own.
 import { castleUpkeep, isTownHolding } from "./castles";
 import { courtUpkeep, holdingsUpkeep } from "./expenses";
+import { inflationCost } from "./mines";
 import { goodsIncome } from "./resources";
 import { COUNTY_TITLE_TAX, countyTitleOf } from "./titles";
 import { highTitleTax } from "./highTitles";
@@ -231,6 +232,8 @@ export function upkeepParts(state: GameState, realm: Realm): Part[] {
     if (h.buildings) parts.push({ label: "Buildings", value: h.buildings });
   }
   if ((realm.provisions ?? 0) > 0.05) parts.push({ label: "Army provisions", value: realm.provisions! });
+  const infl = inflationCost(realm);
+  if (infl > 0.05) parts.push({ label: `Inflation (${Math.round((realm.inflation ?? 0) * 100)} %)`, value: infl });
   return parts;
 }
 

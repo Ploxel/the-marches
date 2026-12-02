@@ -3,6 +3,7 @@
 // Each grows with something the ruler chose — a title, walls, a district, an army in the field.
 import { MAX_LEVEL, districtLevel, levelOf } from "./districts";
 import { realmRank } from "./highTitles";
+import { casillasOf } from "./ownership";
 import type { GameState } from "./types";
 
 /** Court by rank (count, duke, king, emperor), gold/month, plus a little per cell ruled directly. */
@@ -15,16 +16,13 @@ export const DISTRICT_UPKEEP = 0.3;
 export const HOLDING_UPKEEP = 0.6;
 
 export function courtUpkeep(state: GameState, realm: number): number {
-  let cells = 0;
-  for (let c = 0; c < state.geo.count; c++) if (state.countyOwner[c] === realm) cells++;
-  return COURT_BY_RANK[realmRank(state, realm)] + cells * COURT_PER_CELL;
+  return COURT_BY_RANK[realmRank(state, realm)] + casillasOf(state, realm).length * COURT_PER_CELL;
 }
 
 /** Garrisons and the keep of buildings, in one pass over the realm's cells. */
 export function holdingsUpkeep(state: GameState, realm: number): { garrisons: number; buildings: number } {
   let garrisons = 0, buildings = 0;
-  for (let c = 0; c < state.geo.count; c++) {
-    if (state.countyOwner[c] !== realm) continue;
+  for (const c of casillasOf(state, realm)) {
     const k = state.counties[c]!;
     if (!k.holdings.length) continue;
     garrisons += fortLevel(state, c) * GARRISON_PER_FORT;
