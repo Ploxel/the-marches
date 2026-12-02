@@ -100,3 +100,13 @@ answered in later sessions and moved up into "Decided".
   Limits on killing new players (rank, zone, reputation).
 - **Debug mode** in Settings now; removed before release.
 - Festivals tied to real weeks; island continent → ships and sea trade matter early.
+
+## Platform (decided 2026-12-02)
+
+- **Single player first**, in the browser (this TS prototype): the conquest game.
+- **Multiplayer comes with the Steam release**, as a desktop game — not in the
+  browser. Anti-cheat and server authority belong to that build.
+- **Server: Rust.** **Godot is ruled out** as the client. The client engine for
+  the Steam build is still open (options: Bevy or another Rust engine, or this
+  TS/Pixi renderer wrapped as a desktop app, e.g. Tauri).
+- In-game wording: the map's smallest unit is a **cell** (was "casilla").

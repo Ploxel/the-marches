@@ -555,7 +555,7 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
       state.counties[c]!.occupier = 0;
       freed++;
     }
-    if (army.owner === state.playerId) state.events.push({ tick: state.tick, kind: "conquest", text: `${countyName(state, county)} is liberated from ${was}${freed ? ` with ${freed} casillas around it` : ""}.`, realm: army.owner });
+    if (army.owner === state.playerId) state.events.push({ tick: state.tick, kind: "conquest", text: `${countyName(state, county)} is liberated from ${was}${freed ? ` with ${freed} cells around it` : ""}.`, realm: army.owner });
     return;
   }
   const defenderId = state.countyOwner[county]!;
@@ -582,7 +582,7 @@ function captureCounty(state: GameState, army: Army, verb = "occupies"): void {
   if (army.owner === state.playerId || defenderId === state.playerId) state.events.push({
     tick: state.tick,
     kind: army.owner === state.playerId ? "conquest" : defenderId === state.playerId ? "attacked" : "info",
-    text: `${attacker.name} ${verb} ${countyName(state, county)} from ${defender.name}${around ? `, and ${around} casillas around it` : ""}.`,
+    text: `${attacker.name} ${verb} ${countyName(state, county)} from ${defender.name}${around ? `, and ${around} cells around it` : ""}.`,
     realm: army.owner,
     about: [defenderId],
   });

@@ -20,7 +20,7 @@ export function regimentCapParts(state: GameState, realm: Realm): { label: strin
   for (let c = 0; c < state.countyOwner.length; c++) if (state.countyOwner[c] === realm.id && hasDistrict(state.counties[c]!, "barracks")) barracks++;
   return [
     { label: "Crown", value: 2 },
-    { label: `Casillas (${realm.counties}, one per 12)`, value: Math.ceil(realm.counties / 12) },
+    { label: `Cells (${realm.counties}, one per 12)`, value: Math.ceil(realm.counties / 12) },
     { label: `Barracks (${barracks})`, value: barracks },
     { label: "Duchy titles", value: titlesOf(state, realm.id).length },
   ];
@@ -230,14 +230,14 @@ export function nearestHoldingDistance(state: GameState, cell: number): number {
 }
 
 export function holdingBlocker(state: GameState, realm: Realm, county: number, cell: number, kind: HoldingKind = "city"): string | null {
-  if (state.countyOwner[county] !== realm.id) return "You can only found settlements in your own casillas.";
-  if (state.geo.cellCounty[cell] !== county || state.world.water[cell]) return "Pick a spot on land inside this casilla.";
-  if (state.counties[county]!.holdings.length >= MAX_HOLDINGS_PER_COUNTY) return "This casilla already has its settlement.";
+  if (state.countyOwner[county] !== realm.id) return "You can only found settlements in your own cells.";
+  if (state.geo.cellCounty[cell] !== county || state.world.water[cell]) return "Pick a spot on land inside this cell.";
+  if (state.counties[county]!.holdings.length >= MAX_HOLDINGS_PER_COUNTY) return "This cell already has its settlement.";
   if (kind === "castle") {
     // v0.5: castles go anywhere, even beside a town — just not next to another castle.
     if (state.geo.counties[county]!.neighbors.some((nb) => state.counties[nb]!.holdings.some((h) => h.kind === "castle"))) return "Another castle stands next to it.";
   } else if (townWithin(state, county, TOWN_SPACING)) {
-    return `Too close to another town or temple — keep ${TOWN_SPACING} casillas between them.`;
+    return `Too close to another town or temple — keep ${TOWN_SPACING} cells between them.`;
   }
   const cost = holdingCost(state, realm, kind);
   if (realm.gold < cost) return `Not enough gold — need ${cost}.`;

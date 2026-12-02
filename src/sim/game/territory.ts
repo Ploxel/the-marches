@@ -131,12 +131,12 @@ export function claimCost(realm: Realm): number {
 }
 
 export function claimBlocker(state: GameState, realm: Realm, county: number): string | null {
-  if (state.countyOwner[county] !== 0) return "This casilla already has a lord.";
-  if (state.claims.some((c) => c.county === county)) return "Someone is already settling this casilla.";
+  if (state.countyOwner[county] !== 0) return "This cell already has a lord.";
+  if (state.claims.some((c) => c.county === county)) return "Someone is already settling this cell.";
   const max = maxClaims(state, realm.id);
   if (state.claims.filter((c) => c.realm === realm.id).length >= max) return `At most ${max} settler bands at a time (more with more towns).`;
   if (!state.geo.counties[county]!.neighbors.some((nb) => state.countyOwner[nb] === realm.id)) {
-    return "You can only settle casillas next to your own.";
+    return "You can only settle cells next to your own.";
   }
   if (realm.gold < claimCost(realm)) return `Not enough gold — need ${claimCost(realm)}.`;
 

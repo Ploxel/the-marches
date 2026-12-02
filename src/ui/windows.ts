@@ -66,7 +66,7 @@ export function renderWindow(state: GameState, id: string): string {
       const ruler = rulerOf(state, p.id);
       const titles = titlesOf(state, p.id);
       const held = countiesOf(state, p.id).reduce((s, c) => s + c.holdings.length, 0);
-      let h = head(p.name, `Kingdom · ${p.counties} casillas`, p.color);
+      let h = head(p.name, `Kingdom · ${p.counties} cells`, p.color);
       h += `<button class="spBtn wide" data-act="rename" data-arg="realm:${p.id}">✎ Rename your realm</button>`;
       h += row("Ruler", ruler ? ruler.name : "—");
       h += row("Capital", p.capital >= 0 ? countyName(state, p.capital) : "—");
@@ -76,7 +76,7 @@ export function renderWindow(state: GameState, id: string): string {
       h += section(`Titles (${titles.length})`);
       const ct = countyTitlesOf(state, p.id);
       if (ct.length) h += `<div class="spSub">${ct.length} county titles: ${ct.slice(0, 6).map((t) => t.name.replace("County of ", "")).join(", ")}${ct.length > 6 ? "…" : ""}</div>`;
-      h += titles.length ? titles.map((d) => row(d.name, "Duchy")).join("") : `<div class="spSub">No duchy titles yet: hold most of a duchy's casillas to create one (casilla window).</div>`;
+      h += titles.length ? titles.map((d) => row(d.name, "Duchy")).join("") : `<div class="spSub">No duchy titles yet: hold most of a duchy's cells to create one (cell window).</div>`;
       h += section("Laws and succession");
       h += soonBox("Crown authority, succession (partition, primogeniture, elective) and realm laws.");
       h += section("Dynasty");

@@ -740,7 +740,7 @@ async function bootstrap(): Promise<void> {
       if (settings.debug) {
         const c = openCountyId();
         const t = c >= 0 ? state.realms[state.countyOwner[c]!] : undefined;
-        $dbg.textContent = t && t.id ? `Target: ${t.name}` : "Open a casilla to target its realm";
+        $dbg.textContent = t && t.id ? `Target: ${t.name}` : "Open a cell to target its realm";
       }
       renderRail();
       renderOutliner(state, session.armies.selected);

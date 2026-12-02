@@ -336,7 +336,7 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
         if (loser.alive && loser.counties === 0) eliminate(state, loser, war.attacker);
       }
     }
-    text = `${a.name} wins the war against ${d.name}${war.cb.kind === "county" ? ` and takes ${taken} casillas of the ${state.countyTitles[war.cb.title]!.name}` : war.cb.kind === "march" ? ` and takes ${taken} casillas of the marches` : ` and takes ${taken} casillas of the ${duchyOf(state, war.goal[0] ?? 0)?.name ?? "duchy"}`}.`;
+    text = `${a.name} wins the war against ${d.name}${war.cb.kind === "county" ? ` and takes ${taken} cells of the ${state.countyTitles[war.cb.title]!.name}` : war.cb.kind === "march" ? ` and takes ${taken} cells of the marches` : ` and takes ${taken} cells of the ${duchyOf(state, war.goal[0] ?? 0)?.name ?? "duchy"}`}.`;
     // v0.5 (user): a realm left without a single town has nothing left to hold it together — the victor takes it all.
     for (const id of war.defenders) {
       const loser = state.realms[id];

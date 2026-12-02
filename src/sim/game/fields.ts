@@ -69,7 +69,7 @@ export function fieldBlocker(state: GameState, realm: Realm, casilla: number): s
   if (c.holdings.length) return "A settlement stands here.";
   if (c.occupier) return "Occupied.";
   const town = fieldTown(state, casilla);
-  if (town < 0) return "No town of yours within two casillas to work it.";
+  if (town < 0) return "No town of yours within two cells to work it.";
   const n = fieldsOf(state, town, true).length;
   if (n >= fieldsAllowed(state, town)) return `${state.geo.counties[town]!.name} already works ${n} fields — raise its level for more.`;
   if (realm.gold < FIELD_COST) return `Needs ${FIELD_COST} gold.`;

@@ -252,7 +252,7 @@ export function renderLeaderboard(state: GameState): void {
   const player = state.realms[state.playerId]!;
   const pct = (a: number) => `${((a / state.world.landArea) * 100).toFixed(1)}%`;
   $("leaderboardBody").innerHTML =
-    `<tr><th class="num">#</th><th>Realm</th><th class="num">Land</th><th class="num">People</th><th class="num">Casillas</th></tr>` +
+    `<tr><th class="num">#</th><th>Realm</th><th class="num">Land</th><th class="num">People</th><th class="num">Cells</th></tr>` +
     all.slice(0, 30)
       .map((r, k) => `<tr class="${r.id === player.id ? "me" : ""}"><td class="num">${k + 1}</td><td><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}${r.kind === "minor" ? ' <span class="dim">minor</span>' : ""}</td><td class="num">${pct(size(r.id))}</td><td class="num">${formatCount(r.population)}</td><td class="num">${r.counties}</td></tr>`)
       .join("") +

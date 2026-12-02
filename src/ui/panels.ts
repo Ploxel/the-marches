@@ -312,7 +312,7 @@ function renderCounty(state: GameState, id: number): string {
   const km2 = Math.round(geo.area * state.world.kmPerTile ** 2);
   if (!owner) {
     const claim = state.claims.find((c) => c.county === id);
-    let html = header(geo.name, `Unclaimed casilla · ${terrain} · ${formatCount(km2)} km²`);
+    let html = header(geo.name, `Unclaimed cell · ${terrain} · ${formatCount(km2)} km²`);
     html += resourceRow(state, id);
     html += siteRow(state, id);
     html += duchySection(state, id);
@@ -396,7 +396,7 @@ function renderCounty(state: GameState, id: number): string {
     }
     const land = state.links[id]!.filter((l) => !l.sea);
     if (land.length) {
-      html += `<div class="spSection">Roads <span class="spSub">— to the neighbouring casillas</span></div>`;
+      html += `<div class="spSection">Roads <span class="spSub">— to the neighbouring cells</span></div>`;
       for (const l of land) {
         const road = roadBetween(state, id, l.to);
         const level = road?.level ?? 0;
@@ -460,14 +460,14 @@ function landRow(state: GameState, id: number, mine: boolean): string {
   const p = state.realms[state.playerId]!;
   if (c.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle")) {
     const n = fieldsOf(state, id).length;
-    return `<div class="spRow"${tipAttr(`<div class="tipTitle">Worked fields</div>A town grows on the land it works. Clear fields on your land within two casillas of it; more with each level of the town.`)}><span>Land</span><b>works ${n}/${fieldsAllowed(state, id)} fields</b></div>`;
+    return `<div class="spRow"${tipAttr(`<div class="tipTitle">Worked fields</div>A town grows on the land it works. Clear fields on your land within two cells of it; more with each level of the town.`)}><span>Land</span><b>works ${n}/${fieldsAllowed(state, id)} fields</b></div>`;
   }
   if (c.holdings.length) return "";
   const town = fieldTown(state, id);
   let html = "";
   if (c.worked) html += `<div class="spRow"><span>Land</span><b>Fields of ${town >= 0 ? countyName(state, town) : "—"}</b></div>`;
   else if (c.fieldWorks) html += `<div class="spRow"><span>Land</span><b>Clearing fields · ${c.fieldWorks.daysLeft}d</b></div>`;
-  else html += `<div class="spRow"${tipAttr(`<div class="tipTitle">Unworked land</div>Yours, but nobody lives or farms here. Found a town, or clear fields for a town of yours within two casillas.`)}><span>Land</span><b class="spSub">unworked</b></div>`;
+  else html += `<div class="spRow"${tipAttr(`<div class="tipTitle">Unworked land</div>Yours, but nobody lives or farms here. Found a town, or clear fields for a town of yours within two cells.`)}><span>Land</span><b class="spSub">unworked</b></div>`;
   if (!mine) return html;
   if (c.worked || c.fieldWorks) return html + `<button class="spBtn wide" data-act="abandonFields">Let the fields go wild<small>the town loses them</small></button>`;
   const why = fieldBlocker(state, p, id);
@@ -481,7 +481,7 @@ const iconImg = (group: string, id: string) => `<img src="${import.meta.env.BASE
 function resourceRow(state: GameState, id: number): string {
   const r = resourceOf(state, id);
   if (!r) return `<div class="spRow"><span>Resource</span><b class="spSub">none</b></div>`;
-  if (!resourceKnown(state, id)) return `<div class="spRow"${tipAttr(`<div class="tipTitle">Unknown</div>Something may lie here. Settle the casilla to find out (prospecting comes later).`)}><span>Resource</span><b class="spSub">unknown</b></div>`;
+  if (!resourceKnown(state, id)) return `<div class="spRow"${tipAttr(`<div class="tipTitle">Unknown</div>Something may lie here. Settle the cell to find out (prospecting comes later).`)}><span>Resource</span><b class="spSub">unknown</b></div>`;
   const units = casillaOutput(state, id);
   const derived = Object.values(DERIVED).filter((d) => d.from === r.id).map((d) => d.name.toLowerCase());
   const use = r.group === "food" ? `Food: worked, it feeds its town ${Math.round((FOOD_RESOURCE_BONUS - 1) * 100)} % more.` : `Sold to traders at ${Math.round(SALE_SHARE * 100)} % of its price until markets exist.`;
@@ -530,7 +530,7 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
   for (let k = list.length + (canFound ? 1 : 0); k < MAX_HOLDINGS_PER_COUNTY; k++) html += `<span class="hTab empty">${EMPTY_ICON}</span>`;
   html += `</div>`;
   if (!sel) {
-    html += `<div class="spSub">${list.length ? "" : "Rural land — no town, castle or temple yet. It yields little until you found one. "}Towns and temples keep two casillas apart; a castle can stand anywhere but next to another castle.</div>`;
+    html += `<div class="spSub">${list.length ? "" : "Rural land — no town, castle or temple yet. It yields little until you found one. "}Towns and temples keep two cells apart; a castle can stand anywhere but next to another castle.</div>`;
     if (canFound) {
       html += `<div class="spGrid three">`;
       const seat = state.geo.counties[id]!.seat;
@@ -538,8 +538,8 @@ function holdingView(state: GameState, id: number, numbers: boolean): string {
         const cost = holdingCost(state, player, k);
         const why = holdingBlocker(state, player, id, seat, k);
         const what = k === "castle"
-          ? `A fortress, not a town: ${CASTLE_COST} gold and ${CASTLE_UPKEEP} gold/month upkeep. Few people live there, but enemies can't take your casillas within ${CASTLE_RANGE} steps (3 from level 3) until it falls — and when it falls, they go with it. Not next to another castle; doesn't count toward the domain limit.`
-          : `A town: people settle and trade here (tax ×${HOLDINGS[k].tax}, levies ×${HOLDINGS[k].levy}). Keeps ${TOWN_SPACING} casillas from other towns and temples; each one costs more and counts toward the domain limit.`;
+          ? `A fortress, not a town: ${CASTLE_COST} gold and ${CASTLE_UPKEEP} gold/month upkeep. Few people live there, but enemies can't take your cells within ${CASTLE_RANGE} steps (3 from level 3) until it falls — and when it falls, they go with it. Not next to another castle; doesn't count toward the domain limit.`
+          : `A town: people settle and trade here (tax ×${HOLDINGS[k].tax}, levies ×${HOLDINGS[k].levy}). Keeps ${TOWN_SPACING} cells from other towns and temples; each one costs more and counts toward the domain limit.`;
         html += `<button class="spBtn" data-act="place" data-arg="${k}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">${HOLDINGS[k].label}</div>${what}${why ? `<div class="tipNote">${why}</div>` : ""}`)}>${iconImg("holdings", k)}${HOLDINGS[k].label}<small>${cost}g · ${HOLDING_DAYS}d</small></button>`;
       }
       html += `</div>`;
@@ -625,10 +625,10 @@ function duchySection(state: GameState, county: number): string {
   const who = (id: number) => (id ? `<span style="color:${readable(state.realms[id]!.color)}">${state.realms[id]!.name}</span>` : "untitled");
   const pen = (tier: string, id: number) => `<button class="penBtn" data-act="rename" data-arg="${tier}:${id}" title="Rename this title">✎</button>`;
   if (!t) {
-    return `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">Frontier</div>No county reaches this casilla yet. A county is born when a town or temple stands: it takes the casillas within ${COUNTY_RADIUS} steps that no other county holds.`)}><span>Frontier — no county</span><b class="spSub">unorganised</b></div></div>`;
+    return `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">Frontier</div>No county reaches this cell yet. A county is born when a town or temple stands: it takes the cells within ${COUNTY_RADIUS} steps that no other county holds.`)}><span>Frontier — no county</span><b class="spSub">unorganised</b></div></div>`;
   }
   const tHeld = p.alive ? titleHeld(state, t, p.id) : 0;
-  let out = `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>Born with the town of ${countyName(state, t.seat)}: ${t.counties.length} casillas. Its holder is whoever holds the town (+5 % tax in the casillas they hold). A war for this county takes every casilla of it the enemy holds. On the map, gold marks are yours, red crosses are not.`)}><span>${t.name}${t.holder === p.id ? pen("county", t.id) : ""}</span><b>${who(t.holder)}</b></div>`;
+  let out = `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>Born with the town of ${countyName(state, t.seat)}: ${t.counties.length} cells. Its holder is whoever holds the town (+5 % tax in the cells they hold). A war for this county takes every cell of it the enemy holds. On the map, gold marks are yours, red crosses are not.`)}><span>${t.name}${t.holder === p.id ? pen("county", t.id) : ""}</span><b>${who(t.holder)}</b></div>`;
   out += `<div class="casPips">${t.counties.map((c) => `<i class="${state.countyOwner[c] === p.id ? "mine" : state.countyOwner[c] ? "theirs" : ""}${c === county ? " here" : ""}" title="${countyName(state, c)}${c === t.seat ? " (seat)" : ""}"></i>`).join("")}<span class="spSub">you hold ${tHeld}/${t.counties.length}</span></div>`;
   out += `</div>`;
   const d = duchyOf(state, county);
@@ -793,7 +793,7 @@ function renderRealm(state: GameState, id: number): string {
   const realm = state.realms[id];
   if (!realm?.alive) return header("Fallen realm", "This realm is no more.");
   const p = state.playerId;
-  let html = header(realm.name, `${RANK_TITLE[realmRank(state, id)]} · ${KIND_TEXT[realm.kind]} · ${realm.counties} casillas · ${relationText(state, id)}`, realm.color);
+  let html = header(realm.name, `${RANK_TITLE[realmRank(state, id)]} · ${KIND_TEXT[realm.kind]} · ${realm.counties} cells · ${relationText(state, id)}`, realm.color);
   html += `<div class="spRow"><span>Strength</span><b>${formatCount(realmStrength(state, id))}</b><span class="spSub">you ${formatCount(realmStrength(state, p))}</span></div>`;
   const al = allies(state, id);
   if (al.length) html += `<div class="spRow"><span>Allies</span><b>${sideNames(state, al)}</b></div>`;
@@ -837,7 +837,7 @@ function renderRealm(state: GameState, id: number): string {
     .slice(0, 6)
     .map((cb) => {
       const arg = cb.kind === "county" ? String(cb.title) : cb.kind === "duchy" ? `duchy:${cb.duchy}` : cb.kind;
-      const goal = cb.kind === "subjugate" ? "they become your vassal" : cb.kind === "duchy" ? "their casillas in the duchy" : `${cbGoal(state, id, cb).length} casillas`;
+      const goal = cb.kind === "subjugate" ? "they become your vassal" : cb.kind === "duchy" ? "their cells in the duchy" : `${cbGoal(state, id, cb).length} cells`;
       return `<button class="spBtn wide danger" data-act="declare" data-arg="${arg}" title="Aggression costs opinion with everyone.">${cbLabel(state, cb)}<small>goal: ${goal}</small></button>`;
     })
     .join("");
@@ -916,7 +916,7 @@ function renderDiplomacy(state: GameState): string {
         .map((v) => {
           const r = state.realms[v]!;
           const op = opinionFactors(state, v, p).reduce((s, f) => s + f.value, 0);
-          return `<button class="spBtn wide realmRow" data-act="realm" data-arg="${v}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${OBLIGATION_TEXT[r.obligation]} obligations · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} casillas</small></button>`;
+          return `<button class="spBtn wide realmRow" data-act="realm" data-arg="${v}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${OBLIGATION_TEXT[r.obligation]} obligations · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} cells</small></button>`;
         })
         .join("")
     : `<div class="spSub">None yet — grant counties to your knights, offer vassalage to minors, or win a subjugation war.</div>`;
@@ -938,7 +938,7 @@ function renderDiplomacy(state: GameState): string {
   html += rows
     .map(
       ({ r, op }) =>
-        `<button class="spBtn wide realmRow" data-act="realm" data-arg="${r.id}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${relationText(state, r.id)} · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} casillas</small></button>`,
+        `<button class="spBtn wide realmRow" data-act="realm" data-arg="${r.id}"><span><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</span><small>${relationText(state, r.id)} · opinion <span style="color:${opColor(op)}">${sign(op)}</span> · ${r.counties} cells</small></button>`,
     )
     .join("");
   return html;

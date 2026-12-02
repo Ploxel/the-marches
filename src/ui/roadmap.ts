@@ -22,10 +22,10 @@ export const ROADMAP: Step[] = [
   },
   {
     version: "v0.4",
-    title: "Casillas and the army",
+    title: "Cells and the army",
     status: "done",
     items: [
-      ["33,000 casillas (one per map cell), counties born with towns, duchies you name", true],
+      ["33,000 cells (one per map cell), counties born with towns, duchies you name", true],
       ["Towns spaced apart, castles that shield land, worked land by hand", true],
       ["Levies vs professional troops, navy, CK3-style sieges, hourly battles", true],
     ],
@@ -36,7 +36,7 @@ export const ROADMAP: Step[] = [
     status: "now",
     items: [
       ["Slow realistic growth, war damage, refugees, siege hunger", true],
-      ["Resources per casilla — scarce and unequal, the root of trade", false],
+      ["Resources per cell — scarce and unequal, the root of trade", false],
       ["Goods, markets and prices by scarcity; food in local, regional and market stores", false],
       ["Caravans along roads; armies fed from the land and their supply lines", false],
       ["Weather you can see: moving clouds, storms, snow", false],
@@ -50,7 +50,7 @@ export const ROADMAP: Step[] = [
     title: "Land and buildings",
     status: "next",
     items: [
-      ["One building per casilla, cities spreading over casillas", false],
+      ["One building per cell, cities spreading over cells", false],
       ["Organic borders: influence of towns and castles, not only settlers", false],
       ["Colonist ships", false],
       ["\"Kingdoms\" scenario: fixed realms with dukes and counts — play at any rank, vassal wars and independence", false],

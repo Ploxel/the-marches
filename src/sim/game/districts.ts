@@ -29,7 +29,7 @@ export const FUTURE_DISTRICTS = [
   { label: "Guild quarter", note: "Crafts and goods — with the economy rework." },
   { label: "Religious community", note: "Faith and learning — with the faith system." },
   { label: "Manor houses", note: "Estates and nobles — with the laws and estates." },
-  { label: "Mines and quarries", note: "Resource districts — with resources per casilla." },
+  { label: "Mines and quarries", note: "Resource districts — with resources per cell." },
 ];
 
 export const levelOf = (h: Holding) => h.level ?? 1;

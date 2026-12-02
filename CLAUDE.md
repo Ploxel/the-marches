@@ -13,6 +13,8 @@ If everything else fails, this must work: the simulation must scale, persistence
 
 > **Repo state (2026-11-30):** `main` is the v2.0 browser sandbox (TS + Vite + PixiJS/WebGL). The v1.0 Rust/Godot code was removed from `main` and is preserved at git tag `v1.0-rust-godot`; its planning lives in `.planning/archive/v1.0-rust-godot-paused/`. Design references: `.planning/reference/`. Release plan: `.planning/VERSIONS-WEB.md`.
 >
+> **Platform (user, 2026-12-02):** single player ships first in the browser; multiplayer comes with a Steam desktop release. Server stays Rust; **Godot is ruled out** as the client (engine TBD). In-game text calls the smallest map unit a **cell** (not "casilla"). See `.planning/RANKS-MMO-NOTES.md`.
+>
 > **v2.0 Browser Sandbox override:** the constraints below describe the paused v1.0 production architecture. For the current milestone, they are superseded as follows: tech stack is browser-only TS/JS (PixiJS/Canvas, no Rust server, no Godot client), world topology is a square/hex tile grid (not Voronoi), and the millions-of-entities scale target is deferred. These overrides apply to v2.0 only; they do not retroactively invalidate the v1.0 decisions, which remain the plan for the production rebuild if this milestone validates the design.
 
 - **Tech stack — server**: Rust with reactive microservices, thread-isolated network + physics simulation — chosen for memory safety without GC, borrow-checker-enforced parallelism, zero runtime sync overhead.
