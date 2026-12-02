@@ -3,10 +3,12 @@
 // settlers in progress above it, event feed (bottom-right), toasts and end
 // screen.
 import { RANK_TITLE, realmRank } from "../sim/game/highTitles";
+import { MOON_ICONS, SEASON_ICONS, icon } from "./icon";
+import { seasonOfMonth } from "../sim/world/weather";
 import { topBarGoods } from "./foodUi";
 import { armyUpkeep, atWar, incomeParts, maxPopulation, populationGrowth, upkeepParts } from "../sim/game/economy";
 import type { GameEvent, GameState } from "../sim/game/types";
-import { DAYS_PER_MONTH, activeCalendar, formatDate, formatLongDate, formatTime } from "../sim/game/calendar";
+import { DAYS_PER_MONTH, activeCalendar, dateOf, formatDate, formatLongDate, formatTime } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
 import { advantage, assaultBlocker, dailySiege, fortLevel, siegeDaysNeeded, assaultCost, countyTerrain, garrison, menIn, supplyLimit } from "../sim/game/armies";
 import { regimentsOf } from "../sim/game/armyUnits";
@@ -135,15 +137,9 @@ export function renderMoon(day: number): void {
   const step = Math.round(p * 32);
   if (step === lastMoon) return;
   lastMoon = step;
-  const r = 6;
-  const k = Math.cos(p * Math.PI * 2); // 1 new .. -1 full
-  const waxing = p < 0.5;
-  const rx = Math.abs(k) * r;
-  const lit = waxing ? 1 : 0;
-  const term = waxing ? (k > 0 ? 0 : 1) : k > 0 ? 1 : 0;
+  // v0.5: the user's painted phases (eight of them).
   const el = $("moon");
-  el.innerHTML = `<svg viewBox="-7 -7 14 14" width="14" height="14" aria-hidden="true"><circle r="${r}" fill="#2a2f3d" stroke="#8a8f9e" stroke-width="0.6"/>` +
-    `<path d="M0,${-r} A${r},${r} 0 0 ${lit} 0,${r} A${rx},${r} 0 0 ${term} 0,${-r}Z" fill="#efe6c8"/></svg>`;
+  el.innerHTML = icon(`moon/${MOON_ICONS[Math.round(p * 8) % 8]}`, "", moonPhaseName(day));
   el.title = moonPhaseName(day);
 }
 
@@ -154,6 +150,13 @@ export function renderClock(state: GameState, dayFrac: number, showTime: boolean
   if (text === lastClock) return;
   lastClock = text;
   $("clock").textContent = text;
+  // v0.5: the season's icon (from the month).
+  const season = SEASON_ICONS[seasonOfMonth(dateOf(state.tick).month)]!;
+  if ($("season").dataset.s !== season) {
+    $("season").dataset.s = season;
+    $("season").innerHTML = icon(`weather/${season}`, "", season.replace("season_", ""));
+    $("season").title = season.replace("season_", "").replace(/^./, (c) => c.toUpperCase());
+  }
   $("clock").title = `Years counted ${activeCalendar().eraName} (${activeCalendar().era}).`;
 }
 
@@ -282,7 +285,7 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
     boardBtn.classList.toggle("hidden", !docked.length || !!army.fleet);
     boardBtn.disabled = army.owner !== state.playerId || !canBoard;
     boardBtn.title = canBoard ? "Board the fleet in this port; it carries the army and lands it where it sails" : docked[0] ? boardBlocker(state, army, docked[0]) ?? "" : "";
-    $("armyWeather").textContent = weatherLine(state, army.county);
+    $("armyWeather").innerHTML = weatherLine(state, army.county);
     $("armyWeatherRow").dataset.tip = weatherTip(state, army.county, army.owner);
     const sieging = army.state === "siege";
     $("armySiegeRow").classList.toggle("hidden", !sieging);

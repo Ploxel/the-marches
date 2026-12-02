@@ -61,7 +61,7 @@ export function computeAlerts(state: GameState): Alert[] {
 
   // Famine.
   const hungry = mine.filter((c) => (state.counties[c]!.hunger ?? 0) > 0.05 && state.counties[c]!.foodAcc);
-  if (hungry.length) out.push({ id: "famine", level: "red", icon: "economy/food", count: hungry.length, title: "Famine",
+  if (hungry.length) out.push({ id: "famine", level: "red", icon: "war/starvation", count: hungry.length, title: "Famine",
     text: `${hungry.map((c) => countyName(state, c)).slice(0, 4).join(", ")}${hungry.length > 4 ? "…" : ""}: granaries empty, people dying. Buy food (keep gold), lift sieges, bring levies home.`, go: { county: hungry[0]! } });
   // Sieges of our towns, and enemies on our land.
   const sieges: number[] = [], enemies: number[] = [];
@@ -71,9 +71,9 @@ export function computeAlerts(state: GameState): Alert[] {
     if (state.counties[a.county]!.holdings.some((h) => h.daysLeft <= 0)) sieges.push(a.county);
     else enemies.push(a.county);
   }
-  if (sieges.length) out.push({ id: "siege", level: "red", icon: "army/army_sieging", count: sieges.length, title: "Under siege",
+  if (sieges.length) out.push({ id: "siege", level: "red", icon: "war/siege", count: sieges.length, title: "Under siege",
     text: `${sieges.map((c) => countyName(state, c)).slice(0, 4).join(", ")} besieged. A besieged town lives on its granary; relieve it before it falls.`, go: { county: sieges[0]! } });
-  if (enemies.length) out.push({ id: "enemies", level: "red", icon: "army/army_moving", count: enemies.length, title: "Enemies in your land",
+  if (enemies.length) out.push({ id: "enemies", level: "red", icon: "war/occupation", count: enemies.length, title: "Enemies in your land",
     text: `Enemy armies at ${enemies.map((c) => countyName(state, c)).slice(0, 4).join(", ")}: they burn the fields they occupy.`, go: { county: enemies[0]! } });
   // Money.
   const net = p.income - p.upkeep;
@@ -100,13 +100,13 @@ export function computeAlerts(state: GameState): Alert[] {
   // Opportunities.
   for (const tier of ["empire", "kingdom"] as const) {
     if (!highBlocker(state, p, tier)) {
-      out.push({ id: tier, level: "green", icon: "windows/decisions", title: `Proclaim ${tier === "kingdom" ? "a kingdom" : "an empire"}`,
+      out.push({ id: tier, level: "green", icon: tier === "kingdom" ? "diplomacy/kingdom_crown" : "diplomacy/empire_crown", title: `Proclaim ${tier === "kingdom" ? "a kingdom" : "an empire"}`,
         text: `You hold enough ${tier === "kingdom" ? "duchies" : "kingdoms"} and gold: your rank would rise.`, go: { county: p.capital, tab: "titles" } });
       break;
     }
   }
   const duchyFrom = state.countyTitles.find((t) => t.holder === p.id && !duchyBlocker(state, p, t.id));
-  if (duchyFrom) out.push({ id: "duchy", level: "green", icon: "windows/realm", title: "Form a duchy",
+  if (duchyFrom) out.push({ id: "duchy", level: "green", icon: "diplomacy/duchy_coronet", title: "Form a duchy",
     text: `Your counties around ${countyName(state, duchyFrom.seat)} can be united into a duchy (+10 % tax).`, go: { county: duchyFrom.seat, tab: "titles" } });
   if (p.gold >= FIELD_COST * 2) {
     const towns = mine.filter((c) => state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle") && fieldsOf(state, c, true).length < fieldsAllowed(state, c));

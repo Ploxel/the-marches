@@ -3,11 +3,12 @@
 import { countyWeather, exposureLoss, harvestFactors, homeClimate, marchWeather, siegeWeather, supplyWeather } from "../sim/game/climate";
 import { dateOf } from "../sim/game/calendar";
 import type { GameState } from "../sim/game/types";
+import { SKY_ICONS, icon } from "./icon";
 import { CLIMATE_NAMES, SKY_NAMES, seasonLabel } from "../sim/world/weather";
 
 export function weatherLine(state: GameState, county: number): string {
   const w = countyWeather(state, county);
-  return `${SKY_NAMES[w.sky]} · ${Math.round(w.temp)} °C`;
+  return `${icon(`weather/${SKY_ICONS[w.sky]}`, "skyIcon")}${SKY_NAMES[w.sky]} · ${Math.round(w.temp)} °C`;
 }
 
 const pct = (f: number) => (Math.abs(f - 1) < 0.005 ? "—" : `×${f.toFixed(2)}`);

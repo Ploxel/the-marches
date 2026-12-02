@@ -23,6 +23,7 @@ import { partsTip, tipAttr } from "./tooltip";
 import { bigStat, legend, meter, sparkline, stackBar } from "./charts";
 import { history } from "./history";
 import { fold } from "./fold";
+import { TIER_ICONS, icon } from "./icon";
 import { RANK_REALM, RANK_TITLE, empiresOf, kingdomsOf, realmRank } from "../sim/game/highTitles";
 import { warsOf } from "../sim/game/diplomacy";
 
@@ -60,7 +61,7 @@ export const WINDOWS: WindowDef[] = [
 function head(title: string, sub: string, color?: number): string {
   return `<div class="spHead">${color !== undefined ? `<div class="banner" style="background:${hex(color)}"></div>` : ""}
     <div><div class="spTitle serif">${title}</div><div class="spSub">${sub}</div></div>
-    <button class="spClose" data-act="close" title="Close (Esc)">✕</button></div>`;
+    <button class="spClose" data-act="close" title="Close (Esc)"><img src="${import.meta.env.BASE_URL}icons/ui/close.png" alt="✕" /></button></div>`;
 }
 const row = (label: string, value: string, tip = "") => `<div class="spRow"${tip ? tipAttr(tip) : ""}><span>${label}</span><b>${value}</b></div>`;
 const section = (t: string) => `<div class="spSection">${t}</div>`;
@@ -86,7 +87,7 @@ export function renderWindow(state: GameState, id: string): string {
       h += `<div class="meterRow"${tipAttr(partsTip("Domain limit", [], lim, "settlements", "Settlements you hold yourself. Above the limit, income falls 4 % per settlement. Stewardship and titles raise it."))}><span>Domain</span>${meter(held, lim, held > lim ? "#d0573f" : "#d9a441")}<b>${held} / ${lim}</b></div>`;
       h += row("Capital", p.capital >= 0 ? countyName(state, p.capital) : "—");
       const emp = empiresOf(state, p.id), kin = kingdomsOf(state, p.id), duc = titlesOf(state, p.id), ct = countyTitlesOf(state, p.id);
-      const tline = (tier: string, list: { name: string }[]) => list.map((t) => `<div class="spRow"><span>${t.name}</span><b class="spSub">${tier}</b></div>`).join("");
+      const tline = (tier: string, list: { name: string }[]) => list.map((t) => `<div class="spRow"><span>${icon(TIER_ICONS[tier.toLowerCase()]!, "tierIcon")}${t.name}</span><b class="spSub">${tier}</b></div>`).join("");
       h += fold("realmTitles", "Titles", tline("Empire", emp) + tline("Kingdom", kin) + tline("Duchy", duc) + (ct.length ? `<div class="spSub">${ct.length} county titles: ${ct.slice(0, 8).map((t) => t.name.replace("County of ", "")).join(", ")}${ct.length > 8 ? "…" : ""}</div>` : ""), true, `${emp.length + kin.length + duc.length + ct.length}`);
       h += fold("realmSoon", "Laws, succession and dynasty", soonBox("Crown authority, succession (partition, primogeniture, elective), realm laws; house, heirs, marriages and legacies."), false);
       h += `<div class="actions"><button class="spBtn" data-act="rename" data-arg="realm:${p.id}">✎ Rename realm</button><button class="spBtn" data-act="openWin" data-arg="vassals">Vassals</button></div>`;
@@ -95,15 +96,16 @@ export function renderWindow(state: GameState, id: string): string {
     case "character": {
       const ruler = rulerOf(state, p.id);
       let h = head(ruler?.name ?? "Your ruler", `Ruler of ${p.name}`, p.color);
-      h += `<div class="portraitBig" aria-hidden="true">${PORTRAIT_SVG}</div>`;
+      h += `<div class="portraitBig framed" aria-hidden="true">${PORTRAIT_SVG}${icon("characters/portrait_frame", "pFrame")}</div>`;
+      const traitIcon = (t: string) => icon(`characters/${t.toLowerCase().replace(/ /g, "_")}`, "tierIcon");
       if (ruler) {
-        h += row("Martial", String(ruler.martial), "Leads armies: each point is a point of battle advantage.");
-        h += row("Stewardship", String(ruler.stewardship), "Raises the domain limit (one settlement per 3 points).");
-        h += row("Trait", ruler.trait, TRAITS[ruler.trait]);
+        h += row(`${icon("characters/martial", "tierIcon")}Martial`, String(ruler.martial), "Leads armies: each point is a point of battle advantage.");
+        h += row(`${icon("characters/stewardship", "tierIcon")}Stewardship`, String(ruler.stewardship), "Raises the domain limit (one settlement per 3 points).");
+        h += row(`${traitIcon(ruler.trait)}Trait`, ruler.trait, TRAITS[ruler.trait]);
       }
       const knights = charactersOf(state, p.id).filter((c) => c.role === "knight" && c.alive);
       h += section(`Knights and commanders (${knights.length})`);
-      h += knights.slice(0, 12).map((k) => row(k.name, `martial ${k.martial} · ${k.trait}`, TRAITS[k.trait])).join("") || `<div class="spSub">None yet.</div>`;
+      h += knights.slice(0, 12).map((k) => row(`${icon("characters/knight", "tierIcon")}${k.name}`, `${traitIcon(k.trait)}martial ${k.martial}`, `<div class="tipTitle">${k.trait}</div>${TRAITS[k.trait]}`)).join("") || `<div class="spSub">None yet.</div>`;
       h += section("Portrait, age, health, lifestyle");
       h += soonBox("A portrait you choose, age and health, lifestyle and education, stress. In multiplayer, the character sheet others see when they click you.");
       return h;

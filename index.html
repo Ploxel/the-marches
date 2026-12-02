@@ -64,7 +64,19 @@
       #clockTop { display: flex; gap: 6px; align-items: center; justify-content: center; }
       #clockBtns { display: flex; gap: 4px; justify-content: space-between; }
       #clockBtns .speedBtn { flex: 1; text-align: center; }
-      #moon { display: inline-flex; width: 14px; height: 14px; }
+      #moon, #season { display: inline-flex; width: 18px; height: 18px; flex: none; }
+      #moon img, #season img { width: 18px; height: 18px; }
+      .speedBtn img { width: 18px; height: 18px; display: block; margin: auto; }
+      .speedBtn.on img { filter: drop-shadow(0 0 2px rgba(255,255,255,0.5)); }
+      #musicToggle img { width: 16px; height: 16px; vertical-align: -3px; margin-right: 5px; }
+      .btnIcon { width: 20px; height: 20px; vertical-align: -5px; margin-right: 8px; }
+      .uiIcon { width: 16px; height: 16px; vertical-align: -3px; }
+      .tierIcon { width: 18px; height: 18px; vertical-align: -4px; margin-right: 5px; }
+      .skyIcon { width: 18px; height: 18px; vertical-align: -4px; margin-right: 4px; }
+      .spClose img, .penBtn img { width: 14px; height: 14px; display: block; }
+      .shipIcon { width: 28px; height: 28px; display: block; margin: 0 auto 2px; }
+      .portraitBig.framed { position: relative; }
+      .pFrame { position: absolute; inset: -8%; width: 116%; height: 116%; pointer-events: none; }
       #clock { font-size: 12.5px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
       #clockTop { min-width: 0; }
       .speedBtn {
@@ -554,15 +566,15 @@
     </div>
 
     <div id="clockPanel" class="panel">
-      <div id="clockTop"><span id="moon"></span><span id="clock" class="serif">Hearthday, 1 Deepfrost 100 AS</span></div>
+      <div id="clockTop"><span id="season"></span><span id="moon"></span><span id="clock" class="serif">Hearthday, 1 Deepfrost 100 AS</span></div>
       <div id="clockBtns">
-        <button class="speedBtn" data-speed="0" type="button" title="Pause (Space)">❚❚</button>
-        <button class="speedBtn" data-speed="1" type="button" title="Speed 1: an hour per second (key 1)">1</button>
-        <button class="speedBtn on" data-speed="2" type="button" title="Speed 2: three hours per second (key 2)">2</button>
-        <button class="speedBtn" data-speed="3" type="button" title="Speed 3: a day every three seconds (key 3)">3</button>
-        <button class="speedBtn" data-speed="4" type="button" title="Speed 4: three days per second, no day and night (key 4)">4</button>
-        <button class="speedBtn" data-speed="5" type="button" title="Speed 5: a month per second, no day and night (key 5)">5</button>
-        <button id="menuBtn" class="speedBtn" type="button" title="Game menu (Esc)" aria-label="Game menu">☰</button>
+        <button class="speedBtn" data-speed="0" type="button" title="Pause (Space)"><img src="icons/ui/pause.png" alt="pause" /></button>
+        <button class="speedBtn" data-speed="1" type="button" title="Speed 1: an hour per second (key 1)"><img src="icons/ui/speed_1.png" alt="1" /></button>
+        <button class="speedBtn on" data-speed="2" type="button" title="Speed 2: three hours per second (key 2)"><img src="icons/ui/speed_2.png" alt="2" /></button>
+        <button class="speedBtn" data-speed="3" type="button" title="Speed 3: a day every three seconds (key 3)"><img src="icons/ui/speed_3.png" alt="3" /></button>
+        <button class="speedBtn" data-speed="4" type="button" title="Speed 4: three days per second, no day and night (key 4)"><img src="icons/ui/speed_4.png" alt="4" /></button>
+        <button class="speedBtn" data-speed="5" type="button" title="Speed 5: a month per second, no day and night (key 5)"><img src="icons/ui/speed_5.png" alt="5" /></button>
+        <button id="menuBtn" class="speedBtn" type="button" title="Game menu (Esc)" aria-label="Game menu"><img src="icons/ui/menu.png" alt="menu" /></button>
       </div>
     </div>
 
@@ -663,7 +675,7 @@
           <button class="mmBtn" id="mmSettings" type="button">Settings</button>
           <button class="mmBtn" id="mmCredits" type="button">Credits</button>
         </div>
-        <div id="mmFoot"><span id="versionTag"></span><button id="musicToggle" type="button">Music: on</button></div>
+        <div id="mmFoot"><span id="versionTag"></span><button id="musicToggle" type="button"><img src="icons/ui/music_on.png" alt="" />Music: on</button></div>
       </div>
       <div></div>
     </div>
@@ -695,12 +707,12 @@
         <div id="gmHead"><h2 id="gmTitle"></h2><span id="gmDate"></span></div>
         <div class="rule"></div>
         <button class="btn wide" id="gmResume" type="button">Resume</button>
-        <button class="btn wide" id="gmSave" type="button">Save game to file</button>
-        <button class="btn wide" id="gmLoad" type="button">Load game from file</button>
+        <button class="btn wide" id="gmSave" type="button"><img class="btnIcon" src="icons/ui/save.png" alt="" />Save game to file</button>
+        <button class="btn wide" id="gmLoad" type="button"><img class="btnIcon" src="icons/ui/load.png" alt="" />Load game from file</button>
         <button class="btn wide" id="gmLeaderboard" type="button">Leaderboard</button>
         <button class="btn wide" id="gmNews" type="button">What's new</button>
         <button class="btn wide" id="gmRoadmap" type="button">Roadmap</button>
-        <button class="btn wide" id="gmSettings" type="button">Settings</button>
+        <button class="btn wide" id="gmSettings" type="button"><img class="btnIcon" src="icons/ui/settings.png" alt="" />Settings</button>
         <button class="btn wide danger" id="gmExit" type="button">Exit to main menu</button>
         <div id="gmExitConfirm" class="hidden row"><span class="dim">Unsaved progress is lost.</span><button class="btn danger" id="gmExitYes" type="button">Exit</button></div>
         <div id="gmSaved"></div>

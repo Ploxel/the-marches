@@ -57,7 +57,7 @@ export function applySettings(): void {
   for (const el of document.querySelectorAll<HTMLElement>(".modalBox")) el.style.setProperty("zoom", z);
   document.getElementById("debugPanel")?.classList.toggle("off", !settings.debug);
   const t = document.getElementById("musicToggle");
-  if (t) t.textContent = settings.musicOn ? "Music: on" : "Music: off";
+  if (t) t.innerHTML = `<img src="${import.meta.env.BASE_URL}icons/ui/${settings.musicOn ? "music_on" : "music_off"}.png" alt="" />${settings.musicOn ? "Music: on" : "Music: off"}`;
   for (const fn of listeners) fn();
 }
 

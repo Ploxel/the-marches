@@ -31,6 +31,7 @@ import { BUILDINGS, BUILDING_IDS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, 
 import { titlesOf } from "../sim/game/duchies";
 import { COUNTY_RADIUS, DUCHY_COST, DUCHY_MAX_COUNTIES, claimDuchyBlocker, countyTitleOf, duchyBlocker, duchyCandidates, duchyCountiesHeld, duchyOf, titleHeld } from "../sim/game/titles";
 import { askName } from "./nameDialog";
+import { TIER_ICONS, icon } from "./icon";
 import { fold, initFolds } from "./fold";
 import { FAMINE_DEATHS, GRANARY_MONTHS, granaryCap } from "../sim/game/food";
 import { FOOD_PRICE, MARKET_PROFIT, marketHolder, marketOf } from "../sim/game/markets";
@@ -309,7 +310,7 @@ const bar = (pct: number, color: string) =>
 function header(title: string, sub: string, color?: number): string {
   return `<div class="spHead">${color !== undefined ? `<div class="banner" style="background:${hex(color)}"></div>` : ""}
     <div><div class="spTitle serif">${title}</div><div class="spSub">${sub}</div></div>
-    <button class="spClose" data-act="close" title="Close (Esc)">✕</button></div>`;
+    <button class="spClose" data-act="close" title="Close (Esc)"><img src="${import.meta.env.BASE_URL}icons/ui/close.png" alt="✕" /></button></div>`;
 }
 
 function renderCounty(state: GameState, id: number): string {
@@ -405,7 +406,7 @@ function renderCounty(state: GameState, id: number): string {
         const why = shipBlocker(state, player, id, t);
         const st = SHIPS[t];
         const tip = `<div class="tipTitle">${st.label}</div>${st.blurb}<table><tr><td>Attack</td><td>${st.attack}</td></tr><tr><td>Hull</td><td>${st.hull}</td></tr><tr><td>Speed</td><td>${st.speed} km/day</td></tr><tr><td>Carries</td><td>${st.capacity} men</td></tr><tr><td>Upkeep</td><td>${st.upkeep}/mo</td></tr></table>`;
-        return `<button class="spBtn" data-act="ship" data-arg="${t}" ${why ? "disabled" : ""}${tipAttr(tip + (why ? `<div class="tipNote">${why}</div>` : ""))}>${st.label}<small>${st.cost}g · ${st.days}d</small></button>`;
+        return `<button class="spBtn" data-act="ship" data-arg="${t}" ${why ? "disabled" : ""}${tipAttr(tip + (why ? `<div class="tipNote">${why}</div>` : ""))}>${icon(`navy/${t}`, "shipIcon")}${st.label}<small>${st.cost}g · ${st.days}d</small></button>`;
       }).join("") + `</div>`;
     }
     const land = state.links[id]!.filter((l) => !l.sea);
@@ -679,17 +680,17 @@ function duchySection(state: GameState, county: number): string {
   const p = state.realms[state.playerId]!;
   const t = countyTitleOf(state, county);
   const who = (id: number) => (id ? `<span style="color:${readable(state.realms[id]!.color)}">${state.realms[id]!.name}</span>` : "untitled");
-  const pen = (tier: string, id: number) => `<button class="penBtn" data-act="rename" data-arg="${tier}:${id}" title="Rename this title">✎</button>`;
+  const pen = (tier: string, id: number) => `<button class="penBtn" data-act="rename" data-arg="${tier}:${id}" title="Rename this title"><img src="${import.meta.env.BASE_URL}icons/diplomacy/rename.png" alt="✎" /></button>`;
   if (!t) {
     return `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">Frontier</div>No county reaches this cell yet. A county is born when a town or temple stands: it takes the cells within ${COUNTY_RADIUS} steps that no other county holds.`)}><span>Frontier — no county</span><b class="spSub">unorganised</b></div></div>`;
   }
   const tHeld = p.alive ? titleHeld(state, t, p.id) : 0;
-  let out = `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>Born with the town of ${countyName(state, t.seat)}: ${t.counties.length} cells. Its holder is whoever holds the town (+5 % tax in the cells they hold). A war for this county takes every cell of it the enemy holds. On the map, gold marks are yours, red crosses are not.`)}><span>${t.name}${t.holder === p.id ? pen("county", t.id) : ""}</span><b>${who(t.holder)}</b></div>`;
+  let out = `<div class="titleBox"><div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>Born with the town of ${countyName(state, t.seat)}: ${t.counties.length} cells. Its holder is whoever holds the town (+5 % tax in the cells they hold). A war for this county takes every cell of it the enemy holds. On the map the county is outlined; cells you don't hold have a red outline.`)}><span>${icon(TIER_ICONS.county!, "tierIcon")}${t.name}${t.holder === p.id ? pen("county", t.id) : ""}</span><b>${who(t.holder)}</b></div>`;
   out += `<div class="casPips">${t.counties.map((c) => `<i class="${state.countyOwner[c] === p.id ? "mine" : state.countyOwner[c] ? "theirs" : ""}${c === county ? " here" : ""}" title="${countyName(state, c)}${c === t.seat ? " (seat)" : ""}"></i>`).join("")}<span class="spSub">you hold ${tHeld}/${t.counties.length}</span></div>`;
   out += `</div>`;
   const d = duchyOf(state, county);
   if (d) {
-    out += `<div class="spRow"${tipAttr(`<div class="tipTitle">${d.name}</div>${(d.titles ?? []).length} counties. Kept while its holder holds most of them: +10 % tax, +1 domain limit and a claim on the rest.`)}><span>${d.name}${d.holder === p.id ? pen("duchy", d.id) : ""}</span><b>${who(d.holder)}</b></div>`;
+    out += `<div class="spRow"${tipAttr(`<div class="tipTitle">${d.name}</div>${(d.titles ?? []).length} counties. Kept while its holder holds most of them: +10 % tax, +1 domain limit and a claim on the rest.`)}><span>${icon(TIER_ICONS.duchy!, "tierIcon")}${d.name}${d.holder === p.id ? pen("duchy", d.id) : ""}</span><b>${who(d.holder)}</b></div>`;
     if (d.holder !== p.id && p.alive && duchyCountiesHeld(state, d, p.id) > 0) {
       const why = claimDuchyBlocker(state, p, d);
       out += `<button class="spBtn wide" data-act="title" data-arg="${d.id}" ${why ? "disabled" : ""} title="${why ?? ""}">Take the title: ${d.name}<small>${why ?? `${DUCHY_COST} gold`}</small></button>`;
@@ -707,14 +708,14 @@ function duchySection(state: GameState, county: number): string {
 function highSection(state: GameState, county: number): string {
   const p = state.realms[state.playerId]!;
   const who = (id: number) => (id ? `<span style="color:${readable(state.realms[id]!.color)}">${state.realms[id]!.name}</span>` : "vacant");
-  const pen = (tier: string, id: number) => `<button class="penBtn" data-act="rename" data-arg="${tier}:${id}" title="Rename this title">✎</button>`;
+  const pen = (tier: string, id: number) => `<button class="penBtn" data-act="rename" data-arg="${tier}:${id}" title="Rename this title"><img src="${import.meta.env.BASE_URL}icons/diplomacy/rename.png" alt="✎" /></button>`;
   let out = "";
   const rows: [HighTier, ReturnType<typeof kingdomOf>][] = [["kingdom", kingdomOf(state, county)], ["empire", empireOf(state, county)]];
   for (const [tier, t] of rows) {
     if (t) {
       const n = (t.titles ?? []).length;
       const word = tier === "kingdom" ? "duchies" : "kingdoms";
-      out += `<div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>${n} ${word}. Kept while its holder and their vassals hold most of them: +${tier === "kingdom" ? 5 : 10} % tax on the holder's own land.`)}><span>${t.name}${t.holder === p.id ? pen(tier, t.id) : ""}</span><b>${who(t.holder)}</b></div>`;
+      out += `<div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>${n} ${word}. Kept while its holder and their vassals hold most of them: +${tier === "kingdom" ? 5 : 10} % tax on the holder's own land.`)}><span>${icon(TIER_ICONS[tier]!, "tierIcon")}${t.name}${t.holder === p.id ? pen(tier, t.id) : ""}</span><b>${who(t.holder)}</b></div>`;
       if (t.holder !== p.id && p.alive && highPartsHeld(state, tier, t, p.id) > 0) {
         const why = claimHighBlocker(state, p, tier, t);
         out += `<button class="spBtn wide" data-act="claimHigh" data-arg="${tier}:${t.id}" ${why ? "disabled" : ""} title="${why ?? ""}">Take up the title: ${t.name}<small>${why ?? `${tier === "kingdom" ? KINGDOM_COST : EMPIRE_COST} gold`}</small></button>`;
