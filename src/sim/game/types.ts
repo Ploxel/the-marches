@@ -43,7 +43,7 @@ export interface Realm {
   tyranny: number;
   /** v0.4: trained men available to recruit and reinforce men-at-arms (EU5's manpower). Missing in old saves. */
   manpower?: number;
-  /** v0.5 food: the realm's stores (units: a person fed for a month), last month's account, food trade and market dues (gold/month). */
+  /** v0.5 food: the realm's stores (units: a person fed for a month), last month's account, food trade and its share of market profits by influence (gold/month). */
   food?: number;
   foodAcc?: import("./food").FoodAccount;
   foodTrade?: number;

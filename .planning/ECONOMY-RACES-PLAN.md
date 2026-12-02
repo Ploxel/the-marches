@@ -36,7 +36,16 @@
   granary 3 months (+1/level), realm stores 1.5 months; surplus sold at 70 % of the market price, shortfall bought
   at +30 %; famine kills 12 %/month of the unfed. Markets: ~18 regions (spacing √(land/14)), prices
   √(region's share of buyers / share of supply) softened, clamped 0.4–2.5; food price from eaten/grown (6-month
-  average)^1.5; the market town's holder takes 8 % of trade. Next: caravans between markets, mints, depletion.
+  average)^1.5. **Market profit by influence** (user 2026-12-02): 15 % of a market's trade is split by influence
+  shares (people in the region, towns ×2, development; the market town's holder +50 % of the others') — 80 %
+  influence takes 80 % of the profit; shown as a bar. Next: caravans between markets, mints, depletion.
+
+## Population limits (user 2026-12-02, to do later — realistic, after Malthus)
+- Today hunger comes only from war, sieges and cold winters. Later: **Malthusian checks** — growth presses on
+  food; crowding, poor harvests and trade links breed **disease and plague** (worse in dense, hungry, connected
+  towns; plague travels along trade routes and armies); "preventive checks" (later marriage, fewer births) when
+  food per head falls. Study Malthus's *Essay on the Principle of Population* and economic history of famines
+  (crop failures, prices, hoarding, war requisitions) before designing it. Revisit when the world is fuller.
 - **Armies** carry supply wagons with their own stock, refilled along supply routes from your towns; foraging in
   enemy land is allowed and devastates it. Weapons are paid in gold (simulated purchase), not resources.
 - **Estates**: peasants, burghers, clergy, nobles, with needs that feed revolts (race-specific estates later).

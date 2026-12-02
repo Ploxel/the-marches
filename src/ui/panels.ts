@@ -32,7 +32,7 @@ import { titlesOf } from "../sim/game/duchies";
 import { COUNTY_RADIUS, DUCHY_COST, DUCHY_MAX_COUNTIES, claimDuchyBlocker, countyTitleOf, duchyBlocker, duchyCandidates, duchyCountiesHeld, duchyOf, titleHeld } from "../sim/game/titles";
 import { askName } from "./nameDialog";
 import { FAMINE_DEATHS, GRANARY_MONTHS, granaryCap } from "../sim/game/food";
-import { FOOD_PRICE, MARKET_DUES, marketHolder, marketOf } from "../sim/game/markets";
+import { FOOD_PRICE, MARKET_PROFIT, marketHolder, marketOf } from "../sim/game/markets";
 import { foodParts } from "./foodUi";
 import { EMPIRE_COST, KINGDOM_COST, RANK_TITLE, claimHighBlocker, empireOf, highBlocker, highCandidates, highPartsHeld, highTitleList, kingdomOf, realmRank, type HighTier } from "../sim/game/highTitles";
 import { FIELD_COST, FIELD_DAYS, fieldBlocker, fieldTown, fieldsAllowed, fieldsOf } from "../sim/game/fields";
@@ -512,7 +512,7 @@ function granaryRow(state: GameState, id: number): string {
   }
   if (m && (c.foodAcc || m.centre === id)) {
     const holder = state.realms[marketHolder(state, m)];
-    out += `<div class="spRow"${tipAttr(`<div class="tipTitle">${m.name}</div>Food ×${(m.foodPrice / FOOD_PRICE).toFixed(2)} price · trade ${formatCount(m.trade)} gold last month. The market town is held by ${holder?.alive ? holder.name : "nobody"}, who takes ${Math.round(MARKET_DUES * 100)} % dues. Prices in the Markets window.`)}><span>Market</span><b>${m.centre === id ? "★ " : ""}${m.name}</b></div>`;
+    out += `<div class="spRow"${tipAttr(`<div class="tipTitle">${m.name}</div>Food ×${(m.foodPrice / FOOD_PRICE).toFixed(2)} price · trade ${formatCount(m.trade)} gold last month. ${Math.round(MARKET_PROFIT * 100)} % of the trade is profit, shared by influence; the market town is held by ${holder?.alive ? holder.name : "nobody"}, whose influence is boosted. Influence and prices in the Markets window.`)}><span>Market</span><b>${m.centre === id ? "★ " : ""}${m.name}</b></div>`;
   }
   return out;
 }

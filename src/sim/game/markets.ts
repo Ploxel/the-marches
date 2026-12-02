@@ -1,9 +1,11 @@
 // Markets (v0.5, after EU5; user 2026-12-01/02): the land is split into market regions,
 // each centred on a great town and drawn by distance over land and sea. A market sets
 // prices by scarcity — a good its region lacks is dear there, a good it is full of is
-// cheap — and the holder of its centre takes dues on all the trade, while every member
-// sells its goods and food there. The centre stays where it is: whoever holds it (by
-// conquest too) holds the market. Caravans between markets come later.
+// cheap. Every member sells its goods and food there, and the market's profit (a share of
+// all its trade) is split by **influence** (user 2026-12-02): a realm with 80 % of a
+// market's influence takes 80 % of its profit and the rest share what is left. Influence
+// comes from the people and towns a realm has in the region; the holder of the market town
+// gets a large bonus, so conquering it pays. Caravans between markets come later.
 import { MinHeap } from "./heap";
 import { countyName, countyPopCap } from "./counties";
 import { RESOURCES, casillaOutput, resourceOf } from "./resources";
@@ -27,14 +29,52 @@ export interface Market {
   foodEaten: number;
   /** Food eaten over food grown, averaged over about half a year (missing in old saves). */
   foodRatio?: number;
+  /** Share of the market's influence per realm id (sums to 1; missing in old saves). */
+  influence?: Record<number, number>;
+}
+
+/**
+ * Influence in each market: a realm's people in the region, with its towns counting double
+ * (trade lives in towns), plus a bonus for the holder of the market town.
+ */
+export function updateInfluence(state: GameState): void {
+  const markets = state.markets ?? [];
+  if (!markets.length || !state.cellMarket) return;
+  const power = markets.map(() => new Map<number, number>());
+  for (let c = 0; c < state.geo.count; c++) {
+    const owner = state.countyOwner[c]!;
+    const m = state.cellMarket[c]!;
+    if (!owner || m < 0) continue;
+    const k = state.counties[c]!;
+    const town = k.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle");
+    const p = k.population * (town ? 2 : 1) * (1 + k.development / 100);
+    if (p > 0) power[m]!.set(owner, (power[m]!.get(owner) ?? 0) + p);
+  }
+  markets.forEach((m, i) => {
+    const pw = power[i]!;
+    const holder = state.countyOwner[m.centre]!;
+    let total = 0;
+    for (const v of pw.values()) total += v;
+    if (holder && total > 0) {
+      const others = total - (pw.get(holder) ?? 0);
+      pw.set(holder, (pw.get(holder) ?? 0) + Math.max(others * CENTRE_INFLUENCE, total * 0.1));
+      total = 0;
+      for (const v of pw.values()) total += v;
+    }
+    const inf: Record<number, number> = {};
+    for (const [r, v] of pw) if (total > 0) inf[r] = v / total;
+    m.influence = inf;
+  });
 }
 
 /** About this many markets on a continent the size of Sundermark. */
 export const MARKET_TARGET = 14;
 /** Base price of a unit of food. */
 export const FOOD_PRICE = 0.01;
-/** Share of a market's trade that goes to the holder of its centre. */
-export const MARKET_DUES = 0.08;
+/** Share of a market's trade that is profit, split among its members by influence. */
+export const MARKET_PROFIT = 0.15;
+/** The market town's holder gains influence equal to this share of everyone else's. */
+export const CENTRE_INFLUENCE = 0.5;
 export const PRICE_MIN = 0.4;
 export const PRICE_MAX = 2.5;
 const STOCK_SPOILAGE = 0.15;
@@ -98,6 +138,7 @@ export function generateMarkets(state: GameState): void {
   }
   state.cellMarket = cellMarket;
   updatePrices(state);
+  updateInfluence(state);
 }
 
 /** Monthly: prices follow each region's supply against its people, relative to the whole world. */

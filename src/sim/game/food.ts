@@ -12,7 +12,7 @@ import { addCountyPop, countyPopCap } from "./counties";
 import { holdingLevelBonus } from "./districts";
 import { fieldsOf } from "./fields";
 import { levyYield } from "./levies";
-import { FOOD_PRICE, MARKET_DUES, marketHolder, marketOf, updatePrices } from "./markets";
+import { FOOD_PRICE, MARKET_PROFIT, marketOf, updateInfluence, updatePrices } from "./markets";
 import { dateOf } from "./calendar";
 import { countyName } from "./counties";
 import { casillaOutput, resourceOf } from "./resources";
@@ -218,9 +218,13 @@ export function foodTick(state: GameState): void {
     const m = marketOf(state, c);
     if (m && r.group !== "food") m.trade += units * r.price * (m.prices[r.id] ?? 1);
   }
+  // The market's profit, split by influence (80 % influence takes 80 % of it).
+  updateInfluence(state);
   for (const m of markets) {
-    const holder = state.realms[marketHolder(state, m)];
-    if (holder?.alive) holder.marketDues = (holder.marketDues ?? 0) + m.trade * MARKET_DUES;
+    for (const [id, share] of Object.entries(m.influence ?? {})) {
+      const r = state.realms[Number(id)];
+      if (r?.alive) r.marketDues = (r.marketDues ?? 0) + m.trade * MARKET_PROFIT * share;
+    }
   }
   updatePrices(state);
   // A warning when the realm's food will not last.

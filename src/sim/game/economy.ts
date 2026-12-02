@@ -156,11 +156,11 @@ export function incomeParts(state: GameState, realm: Realm): Part[] {
   // v0.5: goods from worked land, sold to traders until markets exist.
   const goods = goodsIncome(state, counties.map((c) => c.id)).total;
   if (goods) parts.push({ label: "Trade goods", value: goods });
-  // v0.5: food sold to (or bought from) the market, and dues from a market whose centre we hold.
+  // v0.5: food sold to (or bought from) the market, and our share of the markets' profit (by influence).
   const food = realm.foodTrade ?? 0;
   if (food) parts.push({ label: food >= 0 ? "Food sold" : "Food bought", value: food });
   const dues = realm.marketDues ?? 0;
-  if (dues) parts.push({ label: "Market dues", value: dues });
+  if (dues) parts.push({ label: "Market profits (influence)", value: dues });
   const income = base * domain + tribute + goods + food + dues;
   const hoardStart = income * HOARD_START_MONTHS;
   if (realm.gold > hoardStart) {

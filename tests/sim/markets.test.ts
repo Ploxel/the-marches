@@ -64,7 +64,7 @@ describe("v0.5 markets", () => {
     for (const m of state.markets!) expect(state.counties[m.centre]!.holdings.length).toBeGreaterThan(0);
   });
 
-  test("a good is dearer where it is scarce; the centre's holder takes dues", () => {
+  test("a good is dearer where it is scarce; profit is shared by influence", () => {
     const state = started(25, true);
     for (let d = 0; d < 120; d++) step(state);
     updatePrices(state);
@@ -73,7 +73,11 @@ describe("v0.5 markets", () => {
     expect(spread.length).toBeGreaterThan(3); // unequal land, unequal prices
     for (const row of prices) for (const v of row) expect(v).toBeLessThanOrEqual(PRICE_MAX);
     const m = marketOf(state, state.realms[state.playerId]!.capital)!;
-    const holder = state.realms[marketHolder(state, m)];
-    if (holder?.alive && holder.kind !== "minor" && m.trade > 0) expect(holder.marketDues ?? 0).toBeGreaterThan(0);
+    const shares = Object.values(m.influence ?? {});
+    expect(shares.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+    // The holder of the market town has the boosted share; everyone with people there has some.
+    const holder = marketHolder(state, m);
+    if (holder) expect(m.influence![holder]!).toBeGreaterThan(0.09);
+    expect(m.influence![state.playerId] ?? 0).toBeGreaterThan(0);
   });
 });

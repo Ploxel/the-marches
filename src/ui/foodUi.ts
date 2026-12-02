@@ -2,7 +2,7 @@
 // granary, and the Markets window.
 import type { FoodAccount } from "../sim/game/food";
 import { FAMINE_DEATHS, foodStored, granaryCap, realmStoreCap } from "../sim/game/food";
-import { FOOD_PRICE, MARKET_DUES, marketHolder, marketOf, type Market } from "../sim/game/markets";
+import { CENTRE_INFLUENCE, FOOD_PRICE, MARKET_PROFIT, marketHolder, marketOf, type Market } from "../sim/game/markets";
 import { GROUP_COLORS, GROUP_NAMES, RESOURCES, casillaOutput, resourceOf } from "../sim/game/resources";
 import type { GameState } from "../sim/game/types";
 import { formatCount } from "../render/labels";
@@ -74,9 +74,20 @@ export function marketsWindow(state: GameState, realm: number, row: (l: string, 
   if (!m) return `<div class="spSub">Your realm has no market yet: found a town first.</div>`;
   const holder = state.realms[marketHolder(state, m)];
   const who = holder?.alive ? holder.name : "nobody";
-  let h = row("Your market", m.name, `<div class="tipTitle">${m.name}</div>Markets are drawn around the greatest towns, by distance over land and sea. Every member sells its goods and food here; the holder of the market town takes ${Math.round(MARKET_DUES * 100)} % of all the trade as dues. Conquer the market town to hold the market.`);
-  h += row("Market town held by", who + (holder?.id === realm ? " (you: you take its dues)" : ""));
-  h += row("Trade last month", `${formatCount(m.trade)} gold`);
+  let h = row("Your market", m.name, `<div class="tipTitle">${m.name}</div>Markets are drawn around the greatest towns, by distance over land and sea. Every member sells its goods and food here, and ${Math.round(MARKET_PROFIT * 100)} % of all the trade is profit, shared by influence.`);
+  h += row("Market town held by", who + (holder?.id === realm ? " (you)" : ""));
+  h += row("Trade last month", `${formatCount(m.trade)} gold · profit ${formatCount(m.trade * MARKET_PROFIT)}`);
+  // Influence: who takes what share of the market's profit.
+  const inf = Object.entries(m.influence ?? {}).map(([id, s]) => ({ r: state.realms[Number(id)]!, s })).filter((x) => x.r?.alive).sort((a, b) => b.s - a.s);
+  const mine = m.influence?.[realm] ?? 0;
+  h += section("Influence");
+  h += `<div class="spSub">Each member takes its share of the profit: ${Math.round(mine * 100)} % is yours (${formatCount(m.trade * MARKET_PROFIT * mine)} gold last month). Influence comes from your people in the region, your towns counting double, and development; whoever holds the market town gets +${Math.round(CENTRE_INFLUENCE * 100)} % of everyone else's.</div>`;
+  const top = inf.slice(0, 7);
+  const rest = inf.slice(7).reduce((s, x) => s + x.s, 0);
+  const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
+  h += `<div class="infBar">${top.map((x) => `<span style="width:${(x.s * 100).toFixed(2)}%;background:${hex(x.r.color)}" title="${x.r.name} ${Math.round(x.s * 100)} %"${x.r.id === realm ? ' class="me"' : ""}></span>`).join("")}${rest > 0 ? `<span style="width:${(rest * 100).toFixed(2)}%;background:#4a4236" title="Others ${Math.round(rest * 100)} %"></span>` : ""}</div>`;
+  h += top.map((x) => row(`<span class="swatch" style="background:${hex(x.r.color)}"></span>${x.r.name}${x.r.id === marketHolder(state, m) ? " ★" : ""}`, `${(x.s * 100).toFixed(1)} %`)).join("");
+  if (rest > 0) h += row("Others", `${(rest * 100).toFixed(1)} %`);
   h += row("Food", `×${(m.foodPrice / FOOD_PRICE).toFixed(2)} price · ${formatCount(m.stock)} in the traders' stores`, `<div class="tipTitle">Food price</div>Dear when the region eats more than it grows (averaged over half a year), cheap when it has plenty. Traders' stores spoil a little each month.`);
   const out = realmOutput(state, realm);
   h += section("Prices here");
