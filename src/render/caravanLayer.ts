@@ -18,7 +18,7 @@ const SEA_KM_DAY = 90;
 const INK = 0x1a1510;
 /** Sea paths are found on a grid this many tiles to a step. */
 const SEA_STEP = 3;
-const MAX_MOVERS = 1500;
+const MAX_MOVERS = 400;
 
 interface Lane {
   key: string;
@@ -194,7 +194,7 @@ export class CaravanLayer {
       const lane = this.landLane(c, markets[m]!.centre, [m]);
       if (!lane) continue;
       const activity = Math.min(2, Math.max(0.6, markets[m]!.trade / 30));
-      lane.rate = (0.1 + state.counties[c]!.population / 12000) * activity;
+      lane.rate = (0.015 + state.counties[c]!.population / 80000) * activity; // user: far fewer carts
       lanes.push(lane);
     }
     // Between market towns: wagons by land, ships by sea — as busy as the trade they carry.
@@ -207,7 +207,7 @@ export class CaravanLayer {
         if (pa >= 0 && pb >= 0) lane = this.seaLane(pa, pb);
       }
       if (!lane) continue;
-      lane.rate = Math.min(1.5, r.value / (r.kind === "sea" ? 40 : 30));
+      lane.rate = Math.min(0.25, r.value / (r.kind === "sea" ? 200 : 150));
       lanes.push(lane);
     }
     // Roads are never found empty: top up each lane to about the traffic its rate keeps on it.
