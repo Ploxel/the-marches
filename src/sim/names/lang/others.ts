@@ -125,6 +125,7 @@ export const OTHERS: Language[] = [
     classic: { male: ["Tobin", "Hobart", "Jolly", "Barnaby", "Tam", "Ned", "Osborn", "Pip", "Rufus", "Bartleby", "Doddy", "Wilmot"], female: ["Rosie", "Marigold", "Daisy", "Primrose", "Tansy", "Poppy", "Lavinia", "Myrtle", "Hazel", "Peony", "Clover", "Bluebell"] },
     place: {
       roots: ["Green", "Honey", "Clover", "Apple", "Little", "Under", "Mossy", "Bramble", "Mill", "Pudding", "Thistle", "Willow", "Barley", "Butter", "Cheddar", "Plum", "Bean", "Pickle", "Muffin", "Teapot", "Hob", "Sunny", "Merry"],
+      geoRoots: ["Brandle", "Willow", "Bramble", "Clover", "Thistle", "Barley", "Honey", "Plum", "Hazel", "Tumble", "Hobble", "Puddle", "Dimble", "Withy", "Elder", "Shirebourne", "Crickle", "Nettle", "Bumble", "Whistle"],
       suffixes: [["bottom", "low ground"], ["hollow", "hollow"], ["brook", "stream"], ["wick", "village"], ["mead", "meadow"], ["hedge", "hedgerow"], ["green", "common"], ["cross", "crossroads"], ["burrow", "hillside homes"], ["dale", "dale"], ["bank", "bank"], ["field", "field"], ["combe", "valley"], ["ford", "ford"], ["by", "hamlet"], ["well", "well"]],
     },
     geo: {

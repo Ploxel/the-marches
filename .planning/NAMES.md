@@ -8,467 +8,467 @@ Tell me per culture what sounds wrong or right: sounds to add or ban, endings, p
 
 | Culture | Race | Men | Women | Families | Places | Rivers | Mountains | Realms |
 |---|---|---|---|---|---|---|---|---|
-| Marcher | human | 10,531 | 9,271 | 10,862 | 10,114 | 7,159 | 4,817 | 8,528 |
-| Northfolk | human | 9,427 | 8,813 | 9,845 | 8,166 | 7,331 | 5,048 | 8,510 |
-| Southron | human | 7,526 | 6,194 | 11,250 | 6,438 | 6,188 | 4,489 | 9,670 |
-| Steppe riders | human | 7,762 | 6,841 | 9,810 | 6,527 | 4,312 | 4,200 | 5,269 |
-| Highlanders | human | 8,146 | 7,591 | 10,751 | 6,936 | 6,386 | 6,774 | 7,968 |
-| Fenfolk | human | 6,479 | 5,443 | 10,700 | 7,043 | 3,719 | 3,364 | 7,976 |
-| Ruskar | human | 7,139 | 6,092 | 12,762 | 6,373 | 6,413 | 4,478 | 7,494 |
-| Old Imperials | human | 5,714 | 5,226 | 9,179 | 5,111 | 5,639 | 4,214 | 7,007 |
-| Sandborn | human | 5,353 | 4,621 | 10,466 | 5,243 | 3,128 | 3,039 | 7,818 |
-| Saltborn | human | 5,330 | 4,908 | 11,048 | 5,792 | 4,482 | 4,362 | 5,148 |
-| Woodfolk | human | 4,412 | 4,427 | 10,053 | 5,413 | 4,219 | 3,272 | 5,927 |
-| Cragfolk | human | 5,263 | 4,841 | 7,376 | 6,001 | 4,567 | 3,817 | 6,451 |
-| High Elves | elf | 7,061 | 6,597 | 9,672 | 5,889 | 2,658 | 2,904 | 5,421 |
-| Wood Elves | elf | 2,968 | 2,869 | 4,731 | 4,715 | 2,633 | 3,017 | 2,738 |
-| Sea Elves | elf | 3,061 | 3,041 | 5,886 | 3,923 | 2,228 | 2,526 | 2,882 |
-| Drow | drow | 6,567 | 5,961 | 10,938 | 5,469 | 4,297 | 2,505 | 4,968 |
-| Deep Dwarves | dwarf | 7,630 | 6,763 | 9,262 | 6,625 | 4,002 | 4,645 | 6,408 |
-| Hill Dwarves | dwarf | 3,309 | 2,857 | 4,750 | 5,630 | 3,745 | 4,335 | 5,417 |
-| Orc warbands | orc | 6,670 | 5,311 | 6,689 | 5,390 | 3,582 | 2,156 | 2,510 |
-| Ash-tribes | orc | 2,457 | 2,337 | 4,146 | 4,388 | 3,382 | 3,731 | 4,328 |
-| Goblins | goblin | 4,261 | 4,332 | 4,095 | 5,187 | 3,609 | 2,911 | 3,659 |
-| Hill halflings | halfling | 6,184 | 6,081 | 6,272 | 6,556 | 5,309 | 3,795 | 4,966 |
-| River halflings | halfling | 2,398 | 2,423 | 3,565 | 5,740 | 5,267 | 3,881 | 5,414 |
+| Marcher | human | 7,873 | 6,498 | 9,013 | 6,159 | 4,169 | 2,149 | 6,236 |
+| Northfolk | human | 7,496 | 7,090 | 8,422 | 3,709 | 3,522 | 1,915 | 4,696 |
+| Southron | human | 5,014 | 4,043 | 5,854 | 1,808 | 2,182 | 759 | 5,408 |
+| Steppe riders | human | 4,808 | 3,828 | 7,787 | 1,743 | 858 | 807 | 2,099 |
+| Highlanders | human | 4,655 | 4,374 | 8,095 | 2,372 | 1,005 | 1,108 | 3,518 |
+| Fenfolk | human | 3,042 | 2,589 | 8,192 | 1,692 | 664 | 343 | 2,775 |
+| Ruskar | human | 2,487 | 2,341 | 4,074 | 947 | 1,362 | 304 | 1,955 |
+| Old Imperials | human | 3,027 | 2,472 | 2,157 | 991 | 1,530 | 583 | 2,160 |
+| Sandborn | human | 2,701 | 2,343 | 7,226 | 1,190 | 545 | 512 | 2,754 |
+| Saltborn | human | 1,921 | 1,722 | 3,011 | 1,117 | 517 | 447 | 1,375 |
+| Woodfolk | human | 1,945 | 1,855 | 1,982 | 967 | 530 | 335 | 1,292 |
+| Cragfolk | human | 2,059 | 1,778 | 1,507 | 794 | 395 | 368 | 1,097 |
+| High Elves | elf | 4,829 | 4,411 | 7,916 | 2,754 | 1,173 | 1,157 | 3,228 |
+| Wood Elves | elf | 696 | 697 | 3,870 | 492 | 326 | 253 | 509 |
+| Sea Elves | elf | 1,731 | 1,523 | 4,541 | 650 | 421 | 337 | 645 |
+| Drow | drow | 3,008 | 2,728 | 5,047 | 1,119 | 590 | 381 | 1,381 |
+| Deep Dwarves | dwarf | 7,383 | 6,287 | 9,631 | 2,814 | 1,485 | 1,721 | 2,879 |
+| Hill Dwarves | dwarf | 647 | 526 | 3,871 | 164 | 135 | 170 | 191 |
+| Orc warbands | orc | 5,261 | 3,831 | 6,650 | 2,489 | 1,376 | 817 | 930 |
+| Ash-tribes | orc | 856 | 760 | 2,833 | 408 | 292 | 309 | 434 |
+| Goblins | goblin | 898 | 892 | 4,095 | 319 | 120 | 79 | 409 |
+| Hill halflings | halfling | 6,006 | 4,631 | 5,019 | 1,754 | 777 | 415 | 1,446 |
+| River halflings | halfling | 773 | 600 | 3,565 | 155 | 132 | 51 | 159 |
 
-Shared kinds (Marcher flavour, 20,000 draws): taverns 12235, ships 9751, orders 6126, companies 8714, guilds 9428, battles 12297, festivals 2225, weapons 11590, faiths 4654, coats of arms 12201.
+Shared kinds (Marcher flavour, 20,000 draws): taverns 12273, ships 9354, orders 5745, companies 8416, guilds 8980, battles 11500, festivals 1981, weapons 10663, faiths 3368, coats of arms 12201.
 
-About 920k distinct people, family and place names in this table alone.
+About 395k distinct people, family and place names in this table alone.
 
 ## Marcher (human)
 
 Heartland folk of Sundermark: farmers, knights and market towns. Old-English in sound.
 
-- **Men:** Simon, Ederad, Brylgar, Elling, Bertram, Hairling, Ned, Frithard, Wiyrred, Dryhsten, Wihsten, Wineric, Ecgon, Dealas, Fritston, Grefrith, Saewin, Sock, Wating, Brylmund
-- **Women:** Hartanne, Fena, Wulmae, Gamela, Thaerdanne, Gille, Groleah, Ediswith, Cuthys, Holflaed, Wienna, Ottilie, Osdith, Osette, Beana, Wulfaflaed, Coendild, Stugiefu, Dunrun, Werela
-- **Full names:** Simon Fairweather, Alrun Braeward, Roastan Elhurst, Brarburh Armstrong, Winewy of Tewchester, Alutte Gaeby, Draerd Lanstead, Geald Fowler
-- **Towns:** Swinlow *(mound)*, Noring *(people of)*, Garhall *(hall)*, Drorbarrow *(burial mound)*, Elshaw *(copse)*, Lynhelm *(shelter)*, Donmarsh *(marsh)*, Wenwell *(spring)*, Stanton *(farmstead)*, Whitehall *(hall)*, Elmarsh *(marsh)*, Elfell *(high hill)*, Edeahurst, Moridge, Dalchester, Thorstow
-- **Geography:** the Haiwater · Osysty Water · Wolf's Beacon · the Blue Hills · Yel Heights · Dalholt · the Hae Levels · the Restless Sea · the Twisted Sound · the Deep Holm · Haildland · Kings Gap · Brom Heath · Woledi Hole
-- **Realms:** Kingdom of Henhurst, Kingdom of Haonshaw, Kingdom of Wolfield, Kingdom of Osicafell, Crown of Gregrofell, The Whispering Kingdom
+- **Men:** Simon, Thenoth, Ediling, Elling, Bertram, Galf, Ned, Frithard, Caelmund, Drysten, Wisten, Wineric, Ecgon, Wulf, Friston, Wyulfing, Saewin, Garmer, Wating, Saestan
+- **Women:** Hartanne, Fena, Wulmae, Hugyth, Aletha, Gille, Braetha, Ediswith, Cuthys, Holflaed, Alina, Ottilie, Osdith, Osette, Alaeldena, Wulfaflaed, Herun, Brogyth, Dunrun, Goswith
+- **Full names:** Simon Fairweather, Alrun Braeward, Wygil Elhurst, Brarburh Armstrong, Winewy of Techester, Edithryth Drealwell, Thurald Lastead, Sinwynn Fowler
+- **Towns:** Swinlow *(mound)*, Noring *(people of)*, Garhall *(hall)*, Drorbarrow *(burial mound)*, Eshaw *(copse)*, Lynhelm *(shelter)*, Donmarsh *(marsh)*, Wenwell *(spring)*, Stanton *(farmstead)*, Whitehall *(hall)*, Elmarsh *(marsh)*, Elfell *(high hill)*, Alaeby, Moridge, Dachester, Thostow
+- **Geography:** the Penwater · Rav Water · Stony's Beacon · the Jade Hills · Thear Heights · Hawkholt · the Hild Levels · the Barren Sea · the Stony Sound · the Restless Holm · Lynland · Eda Gap · Drae Heath · Ick Hole
+- **Realms:** Kingdom of Falport, Kingdom of Saeworth, Kingdom of Bromholt, Kingdom of Icwatch, Crown of Bromwatch, The Emerald Kingdom
 - **Ranks:** Count/Countess, Duke/Duchess, King/Queen, Emperor/Empress
-- **Rulers:** Duke Cemgar Donmere the Builder · Queen Edelgiefu Proud the Pious · Emperor Aleahere Grawaldson the Lame · Countess Grureda Shipridge Longshanks
-- **Gods:** Gurd the Judge, god of the sun · Stycoewin the Unseen, god of wine · Stealric the Smith, god of death; Saint Echelm; faith: The Old Ways
-- **Mottos:** “Lightning cannot break us” · “Not for cruelty, but for honour” · “The goose does not climb” · “Courage before gold” · “What we abide, we keep”
-- **Orders and companies:** Watchers of the Zenith · Shields of Pad · The Umber Arrows · Honourable Fellowship of Shepherds
-- **Taverns, ships, weapons:** The Umber Fox · The Restless Traveller · the *Pride of Leund* · the *Swan of Sand* · Trollcall · Cemgar, the Sabre of Delight
-- **Battles and festivals:** Field of Acstow · Sack of Stanley · Leund Fair · Festival of Mercy
+- **Rulers:** Duke Haywulf Donmere the Builder · Queen Edelgiefu Proud the Pious · Emperor Rewine Dretson the Lame · Countess Raeda Shipridge Longshanks
+- **Gods:** Stethord the Silent, god of secrets · Draelwin the Allfather, god of love · Stealric the Smith, god of death; Saint Echelm; faith: The Old Ways
+- **Mottos:** “The keep rises” · “Ever duty” · “The vale remembers” · “Honour conquers all” · “Piety without fear”
+- **Orders and companies:** Watchers of the Sky · Shields of Kel · The Copper Harps · Honourable Fellowship of Locksmiths
+- **Taverns, ships, weapons:** The Copper Salmon · The Hidden Queen · the *Pride of Alae* · the *Ox of Stony* · Trollcall · Haywulf, the Sabre of Delight
+- **Battles and festivals:** Field of Badgerbury · Sack of Tewhythe · Alae Fair · Festival of Folly
 - **Arms:** Per pale Or and Purpure, a hound courant Purpure; Paly Vert and Or, a hammer Argent
 
 ## Northfolk (human)
 
 Hard people of the cold coasts and fjords: seafarers and raiders. Norse in sound.
 
-- **Men:** Saerm, Thorulv, Asgrim, Svuvald, Ketir, Finbrand, Solrek, Gudketil, Bjalgeir, Insteinn, Bjalbjorn, Ketar, Vuning, Tjodorm, Bjaulv, Ralf, Barfred, Bjalnar, Geirbard, Leifmar
-- **Women:** Gudveig, Solsigny, Finja, Ketlaug, Svufrid, Aslaug, Thorgunn, Saeny, Leifsigny, Yrgerd, Vauljot, Olvunn, Dagljot, Gudny, Tove, Skithora, Guyrid, Hallunna, Guylvor, Ingesif
-- **Full names:** Seitrud Ganbardsdottir, Henvid Whitecloak, Yrlaug Blackcloak, Eifast Bjavaldsson, Bosif Dylfsdottir, Ivar Bingautsson, Ariljot Jarnarsdottir, Audgaut Rangautsson
-- **Towns:** Raoberg *(mountain)*, Skitorevik *(bay)*, Vikmyr *(bog)*, Toraunhavn *(harbour)*, Verthakirk *(church)*, Bokleifoss *(waterfall)*, Eiygvagr *(cove)*, Hreisiovagr *(cove)*, Orfjord *(inlet)*, Rolskar *(cleft)*, Bilrolfoss *(waterfall)*, Leikfell *(fell)*, Sud Snaesetr, Ingesund, Morlund, Gulvik
-- **Geography:** Hruhrya · Lake Skaurn · Stenhorn · the Hruhryfjells · Yauhalahaugar · Hvitskog · the Silent Myr · the Ice Sea · Morksund · Ara Island · Raheim · the Sunlit Skard · the Salt Flats · Tonhellir
-- **Realms:** The Torsk Jarldom, Areland, The Isles of Felfell, Kingdom of Stenheim, The Hvit Jarldom, Bjamark
+- **Men:** Islerm, Asvid, Sigrim, Solkel, Bebrand, Egibrand, Jorkar, Kolketil, Tyrgeir, Grubrand, Thjobjorn, Dagir, Svar, Refar, Guldan, Ralf, Vemusteinn, Thjodger, Finvaldi, Hrutvard
+- **Women:** Kolveig, Jorafa, Ozurhild, Berlaug, Solfelv, Siglaug, Asny, Isleny, Hrutsigny, Snofrid, Rosigny, Njalny, Bolvingr, Kolny, Tove, Skithora, Haleigerd, Bjortora, Torohild, Thaugvor
+- **Full names:** Hilgunn Salfsdottir, Ingilgar Whitecloak, Thjodborg Blackcloak, Eifast Halulmundsson, Vemunvild Tyrnulfsdottir, Ivar Eyvaldsson, Arilingr Audgersdottir, Thormar Mormarsson
+- **Towns:** Bjasetr *(summer farm)*, Fjalund *(grove)*, Vikmyr *(bog)*, Skolnes *(headland)*, Tolkirk *(church)*, Djuplund *(grove)*, Selhavn *(harbour)*, Fjalheim *(home)*, Svastrand *(shore)*, Hestrand *(shore)*, Tholvatn *(lake)*, Leikfell *(fell)*, Sud Snaesetr, Oystad, Morlund, Gulvik
+- **Geography:** Torska · Lake Myr · Helhorn · the Torskfjells · Stenhaugar · Svartskog · the High Myr · the Blizzard Sea · Storsund · Halulf Island · Oyheim · the Old Skard · the Tor Flats · Helhellir
+- **Realms:** The Hel Jarldom, Storland, The Isles of Laxfoss, Kingdom of Ingarheim, The Siarn Jarldom, Vindmark
 - **Ranks:** Hersir/Hersir, Jarl/Jarl, King/Queen, High King/High Queen
-- **Rulers:** Jarl Jarnulfr Pinesoul Sea-King · Queen Siulaug Ragulfsdottir Ring-Giver · High King Faubrand Rolfulfsson the Silent · Hersir Eybjorg Bearspine the Tall
-- **Gods:** Skundun the Silent, god of the sea · Asyskeiga the Thunderer, god of the forge · Skeisir the One-Eyed, god of thieves; Saint Gjafgunn the Almsgiver; faith: Children of Lija
-- **Mottos:** “Uuhalu hunteirn — Diligence before fear” · “I bind” · “We do not kneel” · “I prevail” · “To conquer is to live”
-- **Orders and companies:** Wardens of the South · The Tempest Riders · The Princess's Men · Carpenters' Guild of Bjar
-- **Taverns, ships, weapons:** The Bull and Keg · The Sky Inn · the *Spirit of Sel* · the *Lady Magsif* · Uyial · Jarnulfr, the Sabre of Promise
-- **Battles and festivals:** Siege of Orlund · Rout of Svarkirk · The Lightning Wake · The Tempest Wake
+- **Rulers:** Jarl Audtorf Pinesoul Sea-King · Queen Siulaug Eylfsdottir Ring-Giver · High King Bolf Hakulfsson the Silent · Hersir Steiney Bearspine the Tall
+- **Gods:** Skundun the Silent, god of the sea · Laxir the Patient, god of the hearth · Ingolga the Thunderer, god of wisdom; Saint Ketilkatla the Almsgiver; faith: Children of Hrorga
+- **Mottos:** “Let the storm come” · “Ingulf rora kol — Fortune favours the bold” · “The leviathan sleeps, we watch” · “The drake sleeps, we watch” · “Swift as the lion”
+- **Orders and companies:** Wardens of the Wall · The Gale Riders · The Ferryman's Men · Vintners' Guild of Salt
+- **Taverns, ships, weapons:** The Crane and Forge · The Evening Star Inn · the *Spirit of Salt* · the *Lady Ingaljot* · the Dagger of Hval · Audtorf, the Sabre of Promise
+- **Battles and festivals:** Siege of Stenlund · Rout of Tistad · The Hail Wake · The Gale Wake
 - **Arms:** Per fess Argent and Azure, a crown Azure; Per pale Gules and Or, a hand Argent
 
 ## Southron (human)
 
 Old cities of the warm south: law, letters and olive groves. Latin and Romance in sound.
 
-- **Men:** Teodoro, Novelio, Coriano, Riccente, Ilarilio, Marcius, Lorore, Liosto, Aurelio, Maenaro, Corvenzo, Oteus, Quendro, Giostus, Leanello, Caurdo, Giecco, Gaeno, Alaemo, Corario
-- **Women:** Orazina, Clemalda, Ilaressa, Mattella, Lucina, Sanida, Maita, Bianca, Dantilda, Clena, Dantice, Ciri, Tuna, Emiletta, Clemunda, Ginevra, Lionna, Augiola, Massa, Clina
-- **Full names:** Bernius de' Ferrana, Alaera Veardi, Tomeo da Rosina, Octiola Moniatti, Laero del Argona, Zenara di Brenentia, Sabius Giano, Bulia Dileni
-- **Towns:** Raura *(altar)*, Acqurio *(watch)*, Valossa *(fortress)*, Portoria *(victory)*, Alassugna *(plain)*, Dorica *(harbour)*, Calaglia *(fields)*, Otopaena *(small town)*, Latraglia *(fields)*, Melium *(place)*, Palina *(small town)*, Claunentia *(city)*, Novatia, Caula, Montente, Lavara
-- **Geography:** River Leg · Lago Vill · the Cor Peak · the Stony Sierra · Colli Gal · Selva Mar · the Vesine Marshes · the Olivian Sea · Bay of Toria · Novica · Coratia · the Acqu Pass · the Terian Plain · the Grey Grotto
-- **Realms:** Exarchate of Santium, Principality of Pedona, Principality of Terenza, Exarchate of Flitto, Tauatia, Exarchate of Vesina
+- **Men:** Teodoro, Novelio, Coriano, Riccente, Ilarilio, Marcius, Cassondo, Clario, Aurelio, Geno, Corvenzo, Genzo, Ninte, Nilio, Leanello, Bero, Quelio, Nia, Cenzo, Corario
+- **Women:** Ambice, Clemalda, Ilaressa, Mattella, Lucina, Sandida, Valia, Bianca, Dantilda, Clena, Dantice, Julana, Nona, Emiletta, Clemunda, Ginevra, Pianida, Augiola, Massa, Cara
+- **Full names:** Bernius de' Ferrana, Doliola Siordi, Tomeo da Rosina, Octiola Moniatti, Perdo del Argona, Zenara di Brenentia, Sabius Giano, Quana Giani
+- **Towns:** Pontello *(little hill)*, Acqurio *(watch)*, Valossa *(fortress)*, Portoria *(victory)*, Viono *(estate)*, Dorica *(harbour)*, Calaglia *(fields)*, Giona *(town)*, Lavera *(shore)*, Melium *(place)*, Palina *(small town)*, Luliana *(town)*, Novatia, Aliagna, Montente, Lavara
+- **Geography:** River Cal · Lago Dor · the Acqu Peak · the Haunted Sierra · Colli Ped · Selva Cal · the Acquine Marshes · the Albian Sea · Bay of Vitia · Vitica · Acquatia · the Mont Pass · the Villian Plain · the Lonely Grotto
+- **Realms:** Exarchate of Ravenza, Principality of Cremium, Principality of Valona, Exarchate of Alioloano, Claratia, Exarchate of Fanaglia
 - **Ranks:** Conte/Contessa, Duca/Duchessa, Rex/Regina, Imperator/Imperatrix
 - **Rulers:** Duca Ignetto Ferraro the Elder · Regina Celalda Piccolo the Bald · Imperator Varcetto Piccolo the Pious · Contessa Benedalda della Corente the Golden
-- **Gods:** Rirer the Healer, god of dreams · Aleliox the Healer, god of wine · Riofiox the Horned, god of death; Saint Valero; faith: The Evening Star-Bound
-- **Mottos:** “Steel and rest” · “Like the hound, we prevail” · “Prosperity before greed” · “The city remembers” · “Doubt is the enemy”
-- **Orders and companies:** Knights of the Ochre Goat · Order of the Windswept Tower · Trelero's Goats · Guild of Tailors
-- **Taverns, ships, weapons:** The Ruin Inn · The Moth and Pig · the *Pride of Buclia* · the *Ash Banshee* · Crabsong · Ignena, the Sword of Plenty
-- **Battles and festivals:** Battle of Santenza · Battle of Niassa · Evening Startide · Moth Day
+- **Gods:** Fioror the Victor, god of wine · Porta the Veiled, god of thieves · Toria the Lightbringer, god of the sun; Saint Valero; faith: The Northern Star-Bound
+- **Mottos:** “In loyalty we persevere” · “Who dares, wins” · “Hold fast” · “Like the olive, we endure” · “Sharper than the blade”
+- **Orders and companies:** Knights of the Ivory Beetle · Order of the Humble Helm · Giana's Beetles · Guild of Thatchers
+- **Taverns, ships, weapons:** The Return Inn · The Eel and Badger · the *Pride of Rio* · the *Russet Wyvern* · Crabsong · Ignena, the Sword of Plenty
+- **Battles and festivals:** Battle of Acquglia · Battle of Olivagna · Northern Startide · Eel Day
 - **Arms:** Gules, a bend Or between three fish Or; Per pale Gules and Or, a hammer Argent
 
 ## Steppe riders (human)
 
 Horse clans of the open grasslands to the east. Turkic and Mongolic in sound.
 
-- **Men:** Ertog, Teatur, Buengulan, Erbayar, Baisqan, Dayantei, Sukhan, Yesgei, Daitai, Kain, Tasnog, Batqan, Alersun, Sarjir, Tultur, Teisar, Iltuk, Tseitur, Oabek, Kutlu
-- **Women:** Arisun, Diltsetseg, Otalma, Ganai, Sarna, Olerka, Yestsetseg, Yesilma, Neinka, Kugul, Ozra, Bonar, Borte, Yiun, Kheina, Beknai, Altanra, Sechun, Gerelnai, Ariltilma
-- **Full names:** Gaeya Jeteoglu, Gulan of Clan Nogtemur, Aisurel of Clan Jutog, Buemur of Clan Subtur, Jalilma Grey Wolf, Khastai of Clan Bora, Kerel of Clan Dayanbator, Buyankhan of Clan Kaidei
-- **Towns:** Tsikhabator *(hero's town)*, Alurdag *(mountain)*, Olukar *(camp)*, Chaisar *(walled town)*, Ulankent *(town)*, Buliskol *(lake)*, Saukent *(town)*, Khartash *(stone)*, Buisar *(walled town)*, Karakum *(sands)*, Akum *(sands)*, Khurkol *(lake)*, Bilalkent, Alardu, Zailsar, Teisar
-- **Geography:** River Bolai · Khatkol · Tem Uul · the Bayan Range · the Haunted Barrows · the Kum Taiga · the Tem Saltmarsh · the Kyzyl Yurt-Lands · the Zuka Pass · the Broken Grass Sea · the Ergkum
-- **Realms:** The Pearl Horde, The Mad Horde, The Scarlet Horde, Confederacy of Ulantun, Bur Ordu, Confederacy of Ulankum
+- **Men:** Ertog, Khulbol, Taiten, Erbayar, Yeslan, Dayantei, Sukhan, Yesgei, Daitai, Kain, Tasnog, Batqan, Alersun, Sarjir, Tultur, Kairtegin, Iltuk, Gautemur, Tsubayar, Kutlu
+- **Women:** Arisun, Khalra, Otalma, Ganai, Sarna, Khanerel, Uljoyun, Yesilma, Arirsar, China, Ozra, Morjin, Borte, Gaisun, Khezhan, Beknai, Altanra, Sechun, Gerelnai, Ariltilma
+- **Full names:** Saitani Nortashoglu, Gulan of Clan Nogtemur, Aisurel of Clan Khalbek, Teintemur of Clan Subtur, Jalilma Grey Wolf, Khastai of Clan Bora, Alungulun of Clan Dayanbator, Buyakhan of Clan Kaidei
+- **Towns:** Zurordu *(horde camp)*, Khartobe *(hill)*, Aktal *(plain)*, Chaisar *(walled town)*, Ulankent *(town)*, Bozbator *(hero's town)*, Beidag *(mountain)*, Khartash *(stone)*, Ersar *(walled town)*, Karakum *(sands)*, Bozbulak *(spring)*, Ulansu *(water)*, Tairbulak, Alardu, Khaikol, Teisar
+- **Geography:** River Ordu · Yarkol · Dzun Uul · the Sar Range · the Dark Barrows · the Bayan Taiga · the Shar Saltmarsh · the Jai Yurt-Lands · the Tengir Pass · the Fair Grass Sea · the Jaikum
+- **Realms:** The Sable Horde, The Wise Horde, The Jade Horde, Confederacy of Teirkar, Sary Ordu, Confederacy of Ordutun
 - **Ranks:** Bey/Begum, Khan/Khatun, Great Khan/Great Khatun, Khagan/Khagatun
-- **Rulers:** Khan Mentai of Clan Tolui the Unbridled · Great Khatun Kutka of Clan Mailtur Son of the Wind · Khagan Kokchin Arodeuly the Conqueror · Begum Yisuna Buldaibek the Lame
-- **Gods:** Sisesgai the Drowned, god of trade · Nan the Mother, god of spring · Khainri the Earth-Mother, god of healing; Saint Mersar of the Wells; faith: The Old Ways
-- **Mottos:** “Khen da — Gold and duty” · “The wind does not settle” · “Fear nothing” · “Zoteet jisuilt — Triumph never sleeps” · “Oong teirkong uo tubuk mo — Where the badger walks, we persevere”
-- **Orders and companies:** Knights of Olabei · Brotherhood of the Comet · The Indigo Company · Brotherhood of Heralds
-- **Taverns, ships, weapons:** The Hedgehog and Hart · The Sunken Cloak · the *Indigo Manticore* · the *Sunken Comet* · the Low Axe · Foxsong
-- **Battles and festivals:** The Burning of Bayantobe · The Mist Battle · Night of Zenith · Altan Fair
+- **Rulers:** Khan Khaltar of Clan Tolui the Unbridled · Great Khatun Kutka of Clan Kunten Son of the Wind · Khagan Kochin Kuslanuly the Conqueror · Begum Yisuna Buldaibek the Lame
+- **Gods:** Dzungai the Earth-Mother, god of love · Nan the Mother, god of spring · Bensur the Wind, god of storms; Saint Baigerel of the Wells; faith: The Old Ways
+- **Mottos:** “Swift as the swan” · “Dzun boz — Steadfast and true” · “Stronger than night” · “Tem khi kai ak tair — Where the raven goes, we follow” · “Justice, speed, loyalty”
+- **Orders and companies:** Knights of Erg · Brotherhood of the Dawn · The Gold Company · Brotherhood of Fletchers
+- **Taverns, ships, weapons:** The Hart and Bee · The Sleeping Lantern · the *Gold Wraith* · the *Sleeping Stars* · the Low Axe · Foxsong
+- **Battles and festivals:** The Burning of Khartal · The Rain Battle · Night of Dawn · Kum Fair
 - **Arms:** Barry Purpure and Argent, a harp Argent; Paly Gules and Argent, a horn Argent
 
 ## Highlanders (human)
 
 Clans of the misty glens and lochs: bards, cattle and feuds. Gaelic and Brythonic in sound.
 
-- **Men:** Eilydd, Ailaig, Taymor, Llewyn, Tayth, Ewan, Brylydd, Gawen, Bluigan, Fen, Gwialan, Domoran, Fearnall, Glasdan, Fergus, Ardan, Dunbhar, Dhunall, Tyuichad, Gwynain
-- **Women:** Eogsa, Tainn, Feg, Bluigag, Torwen, Talelle, Dhethis, Fionwen, Llewid, Taysa, Gwiddydd, Mairid, Mairlys, Liora, Iorait, Neacnait, Gwaimis, Criana, Nialla, Ailsa
-- **Full names:** Lyrghan of Clan Cyndan, Caiddug Locdubh, Brychinne of Clan Rosdan, Gwatgar of Clan Owealwyn, Sorail ferch Cadfydd, Dyfan nic Ruaric, Owodd of Clan Toroc, Gilard Beag
-- **Towns:** Balwyn *(white)*, Drumgorm *(blue)*, Ballychy *(dark)*, Invergorm *(blue)*, Inveross *(headland)*, Balgarry *(rough)*, Tyuness *(point)*, Llanmore *(great)*, Lismor *(sea)*, Locfyne *(fair)*, Oweatgair *(short)*, Craigness *(point)*, Riadgorm, Geananubeg, Animore, Crachy
-- **Geography:** the River Dhuie · the Thundering Loch · Carn Callan · the Bran Hills · the Dhym Hills · Coille Dhuie · the Rhuiwuil Marshes · Firth of Fuise · the Isle of Cluanie · Ghlasshire · Bealach Tyimanea · the Machair of Ghlas · Uamh Shiel
-- **Realms:** Dhamore, Brymore, Kingdom of Guinmor, The Glens of Carnallan, Myth Dal, Llan Dal
+- **Men:** Eilydd, Fionras, Taymor, Feroc, Gilach, Ewan, Gwegus, Gawen, Madwr, Fen, Dug, Domoran, Fearnall, Glasdan, Fergus, Ardan, Dubhar, Seachard, Dydan, Gwynain
+- **Women:** Eogsa, Tainn, Mainait, Gwaina, Torwen, Talelle, Ceadd, Fionwen, Ferith, Taysa, Fialys, Mairid, Mairlys, Liora, Iorait, Neacnait, Rhorin, Owaith, Nialla, Ailsa
+- **Full names:** Fin of Clan Cyndan, Soc Locdubh, Briannona of Clan Rosdan, Crainach of Clan Crach, Sorcail ferch Cadfydd, Dyfan nic Ruaric, Gwug of Clan Toroc, Gilard Beag
+- **Towns:** Balwyn *(white)*, Drumgorm *(blue)*, Ballychy *(dark)*, Invergorm *(blue)*, Inveross *(headland)*, Balgarry *(rough)*, Maddochy *(dark)*, Llanmore *(great)*, Lismor *(sea)*, Locfyne *(fair)*, Oweatgair *(short)*, Craigness *(point)*, Inverlin, Gworalin, Gweacden, Crachy
+- **Geography:** the River Brora · the Frozen Loch · Carn Errach · the Carran Hills · the Callan Hills · Coille Owail · the Dearg Marshes · Firth of Lurg · the Isle of Duich · Fhadashire · Bealach Lochy · the Machair of Fannich · Uamh Errach
+- **Realms:** Strathmore, Ardmore, Kingdom of Lochard, The Glens of Dungarry, Rath Dal, Loch Dal
 - **Ranks:** Thane/Thane, Mormaer/Mormaer, High King/High Queen, Ard-Ri/Ard-Rion
-- **Rulers:** Mormaer Eamfan of Clan Cumach Long-Sword · High Queen Fionag ap Lacchad the Fox · Ard-Ri Blennoc nic Rhidan Mor · Thane Darinne ap Dunegan the Wanderer
-- **Gods:** Rhuigtonn of the Deep Loch, god of the sun · Gech the Judge, god of justice · Dhiachach the Mother, god of the hunt; Saint Eilrin; faith: The Old Ways
-- **Mottos:** “Rith breatri — Truth prevails” · “To ride is to live” · “My hope is constant in thee” · “Through mist and fire” · “Bydand”
-- **Orders and companies:** Order of Saint Dhatha · Knights of Ach · The Sons of Craig · Free Millers of Dhowia
-- **Taverns, ships, weapons:** The Dream Inn · The Black Squirrel · the *Queen Dhatha* · the *Storm* · Ramthorn · Brarhia
-- **Battles and festivals:** Stand at Moaross · Rout of Aclin · Linden Day · Feast of Saint Liogar
+- **Rulers:** Mormaer Eamfan of Clan Brin Long-Sword · High Queen Fionag ap Lachad the Fox · Ard-Ri Gwail nic Ceath Mor · Thane Darinne ap Dunegan the Wanderer
+- **Gods:** Invera of the Deep Loch, god of mountains · Gorann the Mare-Queen, god of trade · Rona the Smith, god of craft; Saint Eilrin; faith: The Old Ways
+- **Mottos:** “Owach dun — After flood, dawn” · “Aber loch — Ready to watch” · “Corrie gwain gwal — Swift as the lynx” · “Ronn gwean — Never yield” · “The wolf will not sleep”
+- **Orders and companies:** Order of Saint Cynait · Knights of Cra · The Sons of Cyndach · Free Hatters of Llan
+- **Taverns, ships, weapons:** The Triumph Inn · The Umber Magpie · the *Queen Cynait* · the *Ice* · Ramthorn · the Flail of Rath
+- **Battles and festivals:** Stand at Kinwyn · Rout of Carnallan · Apple Day · Feast of Saint Catfan
 - **Arms:** Quarterly Sable and Or, an oak tree Argent; Per fess Sable and Or, a ram's head Argent
 
 ## Fenfolk (human)
 
 Dyke-builders and merchants of the low wet coasts. Frisian and Low-Country in sound.
 
-- **Men:** Piert, Oedbald, Japbert, Wilbrand, Henmar, Woutmar, Sjubrand, Vaankelm, Tieger, Dirkert, Graand, Ottebrand, Zeend, Sjejan, Froert, Juro, Tjalrd, Seerik, Grelrik, Taekend
-- **Women:** Sjoena, Otte, Dirke, Tielke, Zoke, Laawyn, Anneke, Viwyn, Wila, Ydeske, Taeketje, Reinna, Bolke, Ubmie, Remtje, Hilke, Maarske, Rinwyn, Wumie, Graalke
-- **Full names:** Haiktje Siboltsen, Oedwin Douweninga, Dirka uit Wiudam, Hidle Wekrdens, Keelien de Lange, Ottelm Woutkesen, Martenmie ten Veenhorn, Jurger Herder
-- **Towns:** Siepoel *(pool)*, Dekozijl *(sluice)*, Molenwerp *(mound)*, Holdijk *(dyke)*, Frokerk *(church)*, Kerdijk *(dyke)*, Vaalrendam *(dam)*, Terum *(home)*, Veenwerp *(mound)*, Kuwiepoel *(pool)*, Hiedam *(dam)*, Tazaasand *(sandbank)*, Zoutdijk, Saanzijl, Reenhoven, Frukpoel
-- **Geography:** the Sje Waal · Lake Gree · the Dijk Hills · the Diepbos · the Hienkveen · the Pale Shallows · Toe Bay · Molen Island · Soertuland · the Heu Flats
-- **Realms:** County of Vekerk, County of Heoheegat, The Wester League, Free Towns of Turwerp, County of Hiewerp, The United Polders of Dokveen
+- **Men:** Piert, Oedbald, Japbert, Wibrand, Henmar, Woutwin, Wiebrand, Dokwin, Tieger, Dirkert, Sjoemer, Ottebrand, Frard, Doert, Teke, Juro, Tjabren, Relrik, Leerbout, Taekend
+- **Women:** Sjoena, Jutske, Dirke, Tielke, Tieda, Anneke, Heina, Wila, Jatske, Taeketje, Reinna, Bolke, Ubmie, Retje, Hilke, Maaske, Getsje, Woldina, Sjorina, Bonwiep
+- **Full names:** Ludoke Sibriksen, Oedwin Douweninga, Oetsje uit Wielo, Hidle Sjobaldens, Keelien de Lange, Ottelm Woutkesen, Martenmie ten Veenhorn, Jurger Herder
+- **Towns:** Siepoel *(pool)*, Westerzijl *(sluice)*, Molenwerp *(mound)*, Holdijk *(dyke)*, Groebrug *(bridge)*, Kerdijk *(dyke)*, Zoutlo *(woodland)*, Terum *(home)*, Veenwerp *(mound)*, Westebrug *(bridge)*, Riethorn *(corner)*, Holveen *(peat bog)*, Zoutdijk, Diem, Siesand, Zabrug
+- **Geography:** the Hoog Waal · Lake Ter · the Wie Hills · the Zoutbos · the Kerkveen · the Golden Shallows · Groen Bay · Riet Island · Laagland · the Diep Flats
+- **Realms:** County of Kleidam, County of Diebrug, The Groen League, Free Towns of Kersand, County of Groenwolde, The United Polders of Diebrug
 - **Ranks:** Graaf/Gravin, Hertog/Hertogin, King/Queen, Emperor/Empress
-- **Rulers:** Hertog Wunkelm ten Groenpoel the Stubborn · Queen Franwyn de Dijpoel the Merchant · Emperor Fre Molenaar the Merchant · Gravin Sjeldina Folbrandstra the Long
-- **Gods:** Verfrojan the Allfather, god of wisdom · Bonsen the Patient, god of the wild · Froekjan the Unseen, god of the sun; Saint Zerbert; faith: Temple of the Dusk
-- **Mottos:** “Thrift, hope, patience” · “Iron and duty” · “Wianwild zietlee — We remember rest” · “Boenho keehik — Strike through winter” · “God made the sea, we made the land”
-- **Orders and companies:** The Gold Company · Wardens of the Wilds · The Hawks of Frunhaa · Free Bowyers of Frunhaa
-- **Taverns, ships, weapons:** The Sickle and Quill · The Northern Orphan · the *Drowned Morning Star* · the *Spirit of Hik* · the Northern Falchion · Cockerelbite
-- **Battles and festivals:** Field of Terpoel · The Ice Battle · Reed Fair · The Ice Wake
+- **Rulers:** Hertog Belt ten Groenpoel the Stubborn · Queen Everlien de Dijpoel the Merchant · Emperor Griewin Molenaar the Merchant · Gravin Sjeldina Fobrandstra the Long
+- **Gods:** Veenke the Silent, god of the hunt · Bonsen the Patient, god of the wild · Dielolt the Judge, god of fire; Saint Sjeebrand; faith: Temple of the Aurora
+- **Mottos:** “We persevere come what may” · “Wake the phoenix” · “Diep tesjoen — Truth, piety, temperance” · “Strength in unity” · “Hard as iron”
+- **Orders and companies:** The Pearl Company · Wardens of the South · The Donkeys of Sje · Free Carters of Sje
+- **Taverns, ships, weapons:** The Altar and Gate · The Low Smith · the *Sacred Firmament* · the *Spirit of Stav* · the Northern Falchion · Cockerelbite
+- **Battles and festivals:** Field of Jurhaven · The Thunder Battle · Nightshade Fair · The Thunder Wake
 - **Arms:** Or, a saltire Azure, a raven Vert; Purpure, a mill wheel Or
 
 ## Ruskar (human)
 
 Forest princes and river-traders of the far east-north. Slavic in sound.
 
-- **Men:** Svetgost, Tihovit, Gorislav, Borigost, Vlensil, Yaropolk, Gedar, Somil, Yaroko, Leognev, Sobepolk, Nederad, Rostibor, Boriko, Dresrad, Pribislav, Kostalyub, Bogdan, Chestignev, Brankolyub
-- **Women:** Vladimila, Ostrona, Vladilya, Kona, Lyudomila, Tyana, Leolya, Yaromila, Sola, Geta, Mstivota, Vyachena, Yasnomira, Pribigoya, Velimila, Tihovera, Dyasgoya, Zhiromila, Kazivera, Bronina
-- **Full names:** Svyatosha Ruch, Radodan Yasnomilevich, Snezhana Rasky, Mymir Budislavovich, Nestonya Gadyak, Kayamir Drieskek, Bozhena Gonchar, Brankogor Sosky
-- **Towns:** Velovo *(village)*, Starany *(folk)*, Pyagrad *(walled town)*, Luevivagorod *(fort town)*, Riece *(people's place)*, Zoluino *(estate)*, Novany *(folk)*, Olegrad *(castle town)*, Solavets *(crossing)*, Brechien *(place)*, Giespunice *(people's place)*, Gyany *(folk)*, Svudieno, Pidrevets, Velovo, Medovo
-- **Geography:** the Red Dubka · Lake Lugo · Mount Rayan · the Nya Mountains · Kaules · the Gor Marshes · Oliekpyshchina · the Haunted Plain
-- **Realms:** Grand Duchy of Pievets, Grand Duchy of Solice, Taria, The Kosh Rus, The Mion Rus, Yaimyaia
+- **Men:** Svetgost, Tihovit, Gorislav, Borigost, Svislav, Yaropolk, Dedar, Vitekh, Yaroko, Leognev, Sobepolk, Nederad, Rostibor, Boriko, Vegost, Pribislav, Kostalyub, Bogdan, Chestignev, Brankolyub
+- **Women:** Vladimila, Ostrona, Vladilya, Kona, Lyudomila, Svya, Leolya, Yaromila, Sola, Chona, Mstivota, Vyachena, Yasnomira, Pribigoya, Velimila, Tihovera, Bemila, Zhiromila, Kazivera, Dena
+- **Full names:** Svyatosha Vovsky, Radodan Yasnomilevich, Snezhana Rasky, Svyaslav Budislavovich, Nestonya Medov, Drimir Rechov, Bozhena Gonchar, Brankogor Lugov
+- **Towns:** Velovo *(village)*, Starany *(folk)*, Chesk *(town)*, Boyanka *(hamlet)*, Medovo *(village)*, Belets *(settlement)*, Novany *(folk)*, Volkets *(settlement)*, Solavets *(crossing)*, Dubets *(settlement)*, Novice *(people's place)*, Lipice *(people's place)*, Lugice, Starovets, Velovo, Medovo
+- **Geography:** the Red Ozerka · Lake Sosno · Mount Ber · the Cher Mountains · Svyales · the Lip Marshes · Malshchina · the Long Plain
+- **Realms:** Grand Duchy of Kamavets, Grand Duchy of Chan, Lyaia, The Lya Rus, The Cher Rus, Velia
 - **Ranks:** Boyar/Boyarina, Voivode/Voivodina, Grand Prince/Grand Princess, Tsar/Tsaritsa
-- **Rulers:** Voivode Miragn Rostitsekevich the Wise · Grand Princess Belagoya Rauk the Builder · Tsar Vsebor Suski the Blind · Boyarina Bresha Luinav the Great
-- **Gods:** Geruch the Patient, god of war · Siedun the Winged, god of justice · Bog of the Underworld, god of wisdom; Saint Rostiruta the Healer; faith: Church of the Evening Star
-- **Mottos:** “In loyalty we dare” · “Courage and truth” · “Strong as the oak” · “Three saddles, one folly” · “Older than the thorn”
-- **Orders and companies:** Fellowship of the Quill · Fellowship of the Pipe · Yarozar's Beetles · Yau Scriveners' Hall
-- **Taverns, ships, weapons:** The Laughing Soldier · The Whale and Tankard · the *Queen Yarorada* · the *Spirit of Bor* · the Sunlit Halberd · Miragn, the Spear of Memory
-- **Battles and festivals:** The Burning of Svetavets · Rout of Borograd · The Wind Wake · The Burning of the Pipe
+- **Rulers:** Voivode Rogvoslav Gostodanevich the Wise · Grand Princess Belagoya Svyaskin the Builder · Tsar Vsebor Dubov the Blind · Boyarina Remira Bokavsky the Great
+- **Gods:** Volkich the Reaper, god of the hunt · Dava the Thunderer, god of harvest · Bog of the Underworld, god of wisdom; Saint Rostiruta the Healer; faith: Church of the Heavens
+- **Mottos:** “Faith like the birch” · “Kinship like the birch” · “After winter, hope” · “Svet lip — Endurance above all” · “The forest is wide, the tsar is far”
+- **Orders and companies:** Fellowship of the Mill · Fellowship of the Spear · Velimineda's Beetles · Cher Furriers' Hall
+- **Taverns, ships, weapons:** The Sunlit Soldier · The Hound and Bow · the *Queen Velimineda* · the *Spirit of Zlat* · the Sunlit Halberd · Rogvoslav, the Spear of Memory
+- **Battles and festivals:** The Burning of Rayanka · Rout of Velitsa · The Blizzard Wake · The Burning of the Spear
 - **Arms:** Per pale Azure and Or, three fish Argent; Per chevron Or and Sable, an eagle displayed Sable
 
 ## Old Imperials (human)
 
 Heirs of a fallen empire: domes, eunuchs, intrigue and gold. Greek and Byzantine in sound.
 
-- **Men:** Senos, Bardates, Gregorides, Romurchos, Seostias, Peos, Anairikos, Konstantinos, Eusos, Isidophoros, Euphemikos, Charirchos, Xenulos, Nicepheus, Eydes, Myrogenes, Pelagias, Megalenos, Romuphoros, Zoekon
-- **Women:** Anastia, Maria, Thekla, Megala, Laipaika, Gregorinna, Isidinna, Eusia, Eudokia, Anairene, Mone, Bardina, Ziasousa, Keone, Chiklea, Lukasousa, Bardais, Anna, Eyia, Zaixey
-- **Full names:** Alexone Piaziapoulos, Andronios Steyas, Xenissa Philanthropenos, Oaxenos Megalopsychos, Teossa of Haginesos, Michael Phosmanos, Nandra Zankaesakis, Ignatates Steistites
-- **Towns:** Daine *(estate)*, Kerkonia *(colony)*, Thosmeusa *(rich town)*, Palaike *(region)*, Theonesos *(island)*, Nikausa *(rich town)*, Mialima *(harbour)*, Baixsanesos *(island)*, Chrysolima *(harbour)*, Steikon *(fortress)*, Hagikon *(fortress)*, Eyronia *(colony)*, Nikion, Mastaykastron, Megapolis, Steypinia
-- **Geography:** the Russet Kalli · the Holy Mountain of Dia · the Theoian Heights · the Groves of Neo · Thalassa Zeo · Gulf of Nik · the Theinades · Teoia · the Doryian Plain
-- **Realms:** The Holy Palai, The Ephian Empire, The Argyroian Empire, Empire of Anaothekon, Theme of Niklima, The Holy Xeo
+- **Men:** Maston, Bardates, Gregorides, Romurchos, Theus, Dias, Kais, Konstantinos, Eusos, Isidophoros, Euphemikos, Charirchos, Xenulos, Nicepheus, Cheokon, Myrogenes, Pelagias, Megalenos, Romuphoros, Zoekon
+- **Women:** Anastia, Maria, Thekla, Megala, Chane, Gregorinna, Isidinna, Eusia, Eudokia, Pais, Phera, Bardina, Pene, Phiane, Chiklea, Lukasousa, Bardais, Anna, Phiasophano, Kona
+- **Full names:** Alexone Kallienos, Andronios Theoenos, Xenissa Philanthropenos, Steophios Megalopsychos, Neusa of Haginesos, Michael Phosmanos, Chainna Doniades, Pelagon Theanos
+- **Towns:** Kyzpolis *(city)*, Kerkonia *(colony)*, Thessakastron *(castle)*, Palaike *(region)*, Philaon *(place)*, Nikausa *(rich town)*, Tiakastron *(castle)*, Nikanesos *(island)*, Chrysolima *(harbour)*, Niakastron *(castle)*, Hagikon *(fortress)*, Doryke *(region)*, Nikion, Megalima, Megapolis, Nikake
+- **Geography:** the White Palai · the Holy Mountain of Laodi · the Kerkian Heights · the Groves of Theo · Thalassa Neo · Gulf of Thathel · the Laodiades · Hagiia · the Steaian Plain
+- **Realms:** The Holy Neo, The Chrysoian Empire, The Nikian Empire, Empire of Kerkane, Theme of Niknesos, The Holy Hagi
 - **Ranks:** Strategos/Strategissa, Exarch/Exarchissa, Basileus/Basilissa, Autokrator/Autokratorissa
-- **Rulers:** Exarch Symeus of Dorynia Golden-Mouth · Basilissa Pelagais Thiydes the Restorer · Autokrator Andronos Kaisinos the Great · Strategissa Kallinna Dianos the Restorer
-- **Gods:** Demeoros the Unseen, god of the dead · Liabaos the Burning, god of death · Min the Unseen, god of spring; Saint Theyios; faith: The White Covenant
-- **Mottos:** “Rule through faith” · “The hawk does not outlast” · “First to guard, last to sow” · “Rule through gold” · “Majesty and purple”
-- **Orders and companies:** Order of the Fern · Companions of the Goose · The White Company · Worshipful Company of Dyers
-- **Taverns, ships, weapons:** The Yew and Axe · The Goose and Badger · the *Thunderchaser* · the *Night* · Poa, the Spear of Delight · Symeus, the Blade of Welcome
-- **Battles and festivals:** Sack of Basilos · Sack of Epkastron · Palai Fair · The Five Days
+- **Rulers:** Exarch Symeus of Dorynia Golden-Mouth · Basilissa Pelagais Kallienos the Restorer · Autokrator Andronos Anaenos the Great · Strategissa Kallinna Dianos the Restorer
+- **Gods:** Chous the Drowned, god of rivers · Argyros the Patient, god of the sun · Laodis the Merciful, god of wisdom; Saint Soanos; faith: The Crimson Covenant
+- **Mottos:** “Our ring remembers” · “Our bow prevails” · “Gold opens every gate” · “As the oak, we stand” · “Order and purple”
+- **Orders and companies:** Order of the Flax · Companions of the Hound · The Crimson Company · Worshipful Company of Drapers
+- **Taverns, ships, weapons:** The Cedar and Kettle · The Hound and Wolf · the *Mistchaser* · the *Moon* · Theona, the Spear of Delight · Symeus, the Blade of Welcome
+- **Battles and festivals:** Sack of Amaskastron · Sack of Nikastron · Basil Fair · The One Days
 - **Arms:** Per pale Argent and Sable, a mill wheel Sable; Azure, a pall Or between a dragon rampant Or
 
 ## Sandborn (human)
 
 Caravan cities and oasis kings of the hot deserts: poetry, astronomy and spice. Semitic and Persian in sound.
 
-- **Men:** Shirur, Iskoud, Beishib, Basek, Zaris, Khaliz, Navukh, Arash, Jeirid, Sabek, Salir, Iskar, Navakh, Rasdeh, Kasim, Dalim, Aakh, Dalad, Sarir, Rub
-- **Women:** Wafisa, Wafana, Sabila, Jeiruna, Omarine, Haaneh, Dara, Yasush, Basuna, Beishuna, Naula, Dih, Salia, Behine, Lutia, Faruna, Baina, Qasine, Yaane, Ghazassa
-- **Full names:** Qaduna of Hamdah, Manid Jafaz-zade, Falia Qimaz-zade, Qasush the Poet, Dalia Beib-pur, Shirek of Naakand, Qira of House Shirin, Jahan Idrash-i
-- **Towns:** Kirmun *(citadel)*, Shabmir *(fortress)*, Tadah *(market)*, Marabar *(well-town)*, Daid *(settlement)*, Ishabar *(well-town)*, Raun *(citadel)*, Qasah *(place)*, Zanahr *(river town)*, Mervistan *(land)*, Zanira *(oasis)*, Ualah *(place)*, Marsar, Kumsar, Raukheisar, Kirmistan
-- **Geography:** the Ash River · the Salt Lake of Sir · Jabal Yaz · the Khar Mountains · the Saadi Gulf · Emirate of Faz · the Shab Gate · the Taa Plateau · the Kirm Erg · the Cave of Shab
-- **Realms:** The Oasis-Kingdom of Qasar, Yazistan, The Caliphate of Sirahr, Sultanate of Maikand, The Oasis-Kingdom of Saurzan, The Oasis-Kingdom of Shabah
+- **Men:** Shirur, Iskoud, Zar, Basek, Zaris, Khaliz, Navukh, Arsash, Dashad, Sabek, Salir, Iskar, Navakh, Rasdeh, Kasim, Dalim, Tanur, Dalad, Sarir, Nul
+- **Women:** Wafisa, Wafana, Sabila, Tinaneh, Omarine, Rana, Dara, Yasush, Basuna, Nara, Qash, Fia, Salia, Behine, Lutia, Faruna, Baniya, Qasine, Shirila, Ghazassa
+- **Full names:** Qaduna of Hamdah, Manid Jafaz-zade, Zeifa Saman-zade, Qasush the Poet, Dalia Hamuf-pur, Shirek of Shabahr, Zarana of House Shirin, Jahan Idrash-i
+- **Towns:** Kirmun *(citadel)*, Shabmir *(fortress)*, Tadah *(market)*, Marabar *(well-town)*, Marah *(place)*, Ishabar *(well-town)*, Fazmir *(fortress)*, Qasah *(place)*, Zanahr *(river town)*, Mervistan *(land)*, Zanira *(oasis)*, Yazkand *(city)*, Marsar, Kumsar, Basdah, Kirmistan
+- **Geography:** the Silver River · the Salt Lake of Kum · Jabal Shab · the Sab Mountains · the Wadi Gulf · Emirate of Ain · the Mar Gate · the Merv Plateau · the Tan Erg · the Cave of Sir
+- **Realms:** The Oasis-Kingdom of Zanabar, Shabistan, The Caliphate of Kirmistan, Sultanate of Mirsar, The Oasis-Kingdom of Kharsar, The Oasis-Kingdom of Shabira
 - **Ranks:** Sheikh/Sheikha, Emir/Emira, Sultan/Sultana, Shahanshah/Shahbanu
-- **Rulers:** Emir Khalim of Rasad the Generous · Sultana Fude Zahush-zade the Physician · Shahanshah Dadid of Qaizaadistan Lion of Zur · Sheikha Heine of House Nurana the Poet
-- **Gods:** Seilat of the Morning Star, god of trade · Naan of the Burning Sun, god of craft · Beilbir the Sower, god of wisdom; Saint Zeir of the Wells; faith: The Northern Path
-- **Mottos:** “We conquer in the deep” · “Older than the pear” · “Deim saushi bei — With saddle and patience” · “Shifting as the dunes” · “We strike and we serve”
-- **Orders and companies:** Sisters of the Northern Aurora · Knights of the Gate · The Northern Company · Honourable Fellowship of Falconers
-- **Taverns, ships, weapons:** The Thousand Grails · The Storm-tossed Horn · the *Plenty* · the *Jade Basilisk* · Owlfall · Donkeyfall
-- **Battles and festivals:** Siege of Ailsar · The Jade Ford · The Indigo Market · Night of Firmament
+- **Rulers:** Emir Khalim of Rasad the Generous · Sultana Mina Zahush-zade the Physician · Shahanshah Dadid of Ishahr Lion of Dar · Sheikha Zana of House Nurana the Poet
+- **Gods:** Jafah of the Burning Sun, god of thieves · Nun the Sower, god of love · Hah the Most High, god of the sun; Saint Shir of the Wells; faith: The Pale Path
+- **Mottos:** “Mar khar — Endurance returns” · “Patience is the key to joy” · “The wind carries our name” · “Patience, hope, piety” · “Shab ras — Anvil and sacrifice”
+- **Orders and companies:** Sisters of the Pale Comet · Knights of the Ring · The Pale Company · Honourable Fellowship of Cordwainers
+- **Taverns, ships, weapons:** The Three Thimbles · The Lost Cup · the *Memory* · the *Grey Basilisk* · Owlfall · Donkeyfall
+- **Battles and festivals:** Siege of Ishabar · The Grey Ford · The Blue Market · Night of Star
 - **Arms:** Chequy Gules and Or, three fish Argent; Sable, a pile Argent, a stag trippant Or
 
 ## Saltborn (human)
 
 Fishers, smugglers and saints of the rocky western capes. Breton and Cornish in sound.
 
-- **Men:** Glazen, Judian, Riwern, Gwourvel, Trouzic, Keule, Owokow, Gwak, Arzik, Ronan, Gwenern, Newrec, Iwenwal, Mael, Salaunian, Owau, Yezekou, Tualik, Iwenern, Loal
-- **Women:** Gwalla, Owokina, Keunn, Trouzira, Gwourenna, Riwenn, Judane, Glazanna, Raene, Kouna, Yannys, Yezekane, Trowenn, Kervina, Nez, Maloela, Nedelig, Troula, Gounn, Iwenella
-- **Full names:** Loera Le Du, Gewnuz Ker Gwaeven, Kenorn Rinlel, Nedelvel Loumothan, Lorn Le Coz, Ywac Tigennec, Tudane Le Bodanz, Taenann Pewven
-- **Towns:** Soumor *(sea)*, Lisanz *(valley)*, Rouker *(village)*, Lismor *(sea)*, Coatmor *(sea)*, Brinz *(valley)*, Zenruth *(red)*, Soukhal *(moor)*, Nounouruth *(red)*, Morvran *(crow)*, Tritvran *(crow)*, Laeruth *(red)*, Gwouven, Kalmor, Rosvran, Bodruth
-- **Geography:** the Aber Pol · the Lok Tor · the Ruth Moors · the Tre Woods · the Pras Mires · the Tre Race · Ker Cove · the Frozen Rocks · the Cape of Plou · the Bre Sea-Cave
-- **Realms:** Kingdom of the Saltborn, Duchy of Porhal, Duchy of Briruth, The Capes of Porennek, The Capes of Rosanz, Zenwall
+- **Men:** Glazen, Judian, Riwern, Lanik, Gaenn, Trewow, Loez, Trizen, Arzik, Ronan, Gwenern, Maern, Iwenwal, Mael, Salaunian, Tronou, Yezekou, Tualik, Iwenern, Lol
+- **Women:** Kaelle, Loern, Trewina, Louz, Lanwenn, Riwenn, Judane, Glazanna, Gaenna, Trouwenn, Yannys, Yezekane, Trowenn, Kervina, Tanella, Maloela, Nedelig, Loira, Korane, Iwenella
+- **Full names:** Gannane Le Du, Gaenn Ker Nenwyn, Kenorn Lokec, Nedelvel Plouec, Lorn Le Coz, Glazel Luzven, Tudane Le Bodanz, Lanaric Polec
+- **Towns:** Gaenhal *(moor)*, Lisanz *(valley)*, Rouker *(village)*, Lismor *(sea)*, Coatmor *(sea)*, Penennek *(little hill)*, Zenruth *(red)*, Liszance *(holy headland)*, Prasven *(white)*, Movran *(crow)*, Bodker *(village)*, Savran *(crow)*, Trevran, Nerhal, Rovran, Bodruth
+- **Geography:** the Aber Ros · the Por Tor · the Mor Moors · the Men Woods · the Lan Mires · the Coat Race · Tre Cove · the Forgotten Rocks · the Cape of Pras · the Ros Sea-Cave
+- **Realms:** Kingdom of the Saltborn, Duchy of Lanven, Duchy of Menporth, The Capes of Coatzance, The Capes of Zenzance, Polwall
 - **Ranks:** Count/Countess, Duke/Duchess, King/Queen, Emperor/Empress
-- **Rulers:** Duke Paeken Gewrurder the Wrecker · Queen Glazenn Gwureider Long-Net · Emperor Kenan Ker Lishal the Storm-Caller · Countess Gwena Le Roux the Pilgrim
-- **Gods:** Newoc the Wanderer, god of rivers · Yewow the Sower, god of mountains · Gwounbrou the Watcher, god of harvest; Saint Kaon; faith: The Violet Covenant
-- **Mottos:** “Faith in the fog” · “Keol owew — From hope, defiance” · “Peace returns” · “No mercy without justice” · “Se tru — Blood and mill”
-- **Orders and companies:** Order of Saint Maloan · Watchers of the Zenith · The Violet Purses · Car Fishmongers' Hall
-- **Taverns, ships, weapons:** The Secret Inn · The Ice House · the *Grim Evening Star* · the *Ice* · Puta · the Forgotten Falchion
-- **Battles and festivals:** The Violet Ford · Battle of the Hedgehogs · The Blessing of the Banners · The Thousand Days
+- **Rulers:** Duke Maec Prasec the Wrecker · Queen Glazenn Porec Long-Net · Emperor Kenan Ker Lishal the Storm-Caller · Countess Gwena Le Roux the Pilgrim
+- **Gods:** Gaern the Reaper, god of the dead · Loez the Watcher, god of travellers · Rosec the Drowned, god of spring; Saint Eroc; faith: The Gold Covenant
+- **Mottos:** “The banner endures” · “Rou pern plou — One banner, one people” · “Famine cannot break us” · “Courage in the storm” · “Yenn pol — Ready to serve”
+- **Orders and companies:** Order of Saint Lukazoc · Watchers of the Firmament · The Gold Acorns · Ty Bookbinders' Hall
+- **Taverns, ships, weapons:** The Promise Inn · The Drought House · the *Frozen Zenith* · the *Drought* · the Dagger of Pras · the Forgotten Falchion
+- **Battles and festivals:** The Gold Ford · Battle of the Pigs · The Blessing of the Ploughs · The Hundred Days
 - **Arms:** Paly Sable and Or, a crown Argent; Per pale Or and Gules, two keys in saltire Gules
 
 ## Woodfolk (human)
 
 Hunters, singers and charm-makers of the northern lakes and forests. Finnic and Baltic in sound.
 
-- **Men:** Paivo, Paivinas, Aanto, Kaarno, Veis, Nuri, Raelas, Mori, Tapari, Kaippa, Raimo, Vilppa, Revos, Gediminas, Hanmo, Metuk, Riikno, Dau, Ausari, Neinto
-- **Women:** Kaari, Daule, Mule, Vailia, Einolia, Vaikki, Marjatta, Kylne, Lempi, Jalia, Muria, Jaakelle, Inkerima, Algirna, Otika, Otine, Iivnen, Auknen, Haatelle, Laimanen
-- **Full names:** Aule Viinas, Kiomo Veok, Kaare Vilainen, Viivi Soluelonen, Hannina Nuujoki, Ilmari Tutauknen, Luu Jokilahti, Hilinas Ranainen
-- **Towns:** Jarniemi *(cape)*, Kivikoski *(rapids)*, Luusava *(settlement)*, Uusla *(place)*, Karhumaa *(land)*, Vaarala *(place)*, Nuula *(place)*, Kuumaa *(land)*, Suomaa *(land)*, Luesesalo *(deep forest)*, Kotkava *(settlement)*, Luutranta *(shore)*, Kotkaniemi, Leteranta, Tahtikyla, Veava
-- **Geography:** the Vaara · the Thousand Lakes of Lahti · the Saarivaara Fells · the Twisted Taiga · the Suo Marshes · Kos Bay · Kuvossaari · Metsmaa · the Saari Hollow
-- **Realms:** The Tribes of Taujoki, The Tribes of Suolinna, The Kotka Lake-Lands, Jarvmaa, Saamaa, Kingdom of Revonvaarala
+- **Men:** Paivo, Paivinas, Kukki, Kaarno, Manto, Teinko, Tuto, Maako, Tapari, Kis, Raimo, Vippa, Revos, Gediminas, Hanmo, Metuk, Riikno, Dau, Ausari, Ausius
+- **Women:** Kaari, Daule, Lona, Vailia, Einolia, Vaikki, Marjatta, Kylne, Lempi, Jari, Sainen, Jaakelle, Inkerima, Algirna, Otika, Otine, Iivnen, Auknen, Pekki, Laimanen
+- **Full names:** Vaa Riilainen, Niikki Rainas, Kaare Vilainen, Laino Tanas, Hannina Kalliosalo, Ilmari Kivinen, Taikki Jokilahti, Hilinas Ranainen
+- **Towns:** Jarniemi *(cape)*, Kivikoski *(rapids)*, Tahtivaara *(fell)*, Kaaresalo *(deep forest)*, Karhumaa *(land)*, Vaarala *(place)*, Metlinna *(fortress)*, Kuumaa *(land)*, Suomaa *(land)*, Jokivaara *(fell)*, Kotkava *(settlement)*, Leislinna *(fortress)*, Kotkaniemi, Kalliovaara, Tahtikyla, Raisakyla
+- **Geography:** the Kos · the Thousand Lakes of Jarv · the Jokivaara Fells · the Ashen Taiga · the Harju Marshes · Karhu Bay · Karhusaari · Tahtimaa · the Rii Hollow
+- **Realms:** The Tribes of Kiviva, The Tribes of Kotkajoki, The Kivi Lake-Lands, Saamaa, Vaaramaa, Kingdom of Kivirantala
 - **Ranks:** Elder/Elder, Chief/Chief, Great Chief/Great Chief, High Chief/High Chief
-- **Rulers:** Chief Niilri Tunsalo the Old · Great Chief Marelle Kiilainen Swan-Maid · High Chief Suino Naikaitis the Singer · Elder Louhi Panelainen the Charmer
-- **Gods:** Hikhakko the Sky-Smith, god of song · Tauja the Bear, god of winter · Nai the Patient, god of war; Saint Laurite; faith: The Dusk-Bound
-- **Mottos:** “Every lake has its spirit” · “Uu luusei — The blackthorn burns” · “Re je neiluu riin io — Defiance bends but does not break” · “Maikai kol lua — Faith before the throne” · “To hold is to live”
-- **Orders and companies:** Knights of the Gold Owl · Companions of the Lamb · The Monk's Men · Free Bowyers of Revon
-- **Taverns, ships, weapons:** The Monk's Rest · The Hundred Barrels · the *Frozen Owl* · the *Spirit of Lain* · Krakenstorm · Sute
-- **Battles and festivals:** Sack of Suojoki · Massacre at Laala · The Burning of the Plough · The Jade Market
+- **Rulers:** Chief Niilri Tunsalo the Old · Great Chief Marelle Jarvnen Swan-Maid · High Chief Suino Hinen the Singer · Elder Louhi Renen the Charmer
+- **Gods:** Vaija the Judge, god of justice · Kallio the Wanderer, god of beasts · Kuutar the Watcher, god of travellers; Saint Laurite; faith: The Eclipse-Bound
+- **Mottos:** “Every lake has its spirit” · “To abide is to live” · “Patience in the long night” · “Many hands, one bow” · “Stronger than war”
+- **Orders and companies:** Knights of the Violet Owl · Companions of the Stag · The Shepherd's Men · Free Scriveners of Mets
+- **Taverns, ships, weapons:** The Shepherd's Rest · The One Rings · the *Proud Owl* · the *Spirit of Mets* · Krakenstorm · Sute
+- **Battles and festivals:** Sack of Jokikyla · Massacre at Saaranta · The Burning of the Drum · The Red Market
 - **Arms:** Argent, a ship Purpure; Barry Vert and Argent, a hand Or
 
 ## Cragfolk (human)
 
 Proud shepherd clans of the high western mountains, with a tongue like no other. Basque and Caucasian in sound.
 
-- **Men:** Danelko, Belixa, Xixa, Ganixaitz, Ainhon, Iker, Zubon, Ganixan, Mender, Txomka, Gorkix, Oier, Ziko, Tzurrer, Nerko, Ibarain, Baobe, Ibaren, Mikix, Eneko
-- **Women:** Ederue, Asari, Zeitzue, Garazi, Ganixe, Bitorea, Beitxa, Urue, Mikene, Keitzea, Uero, Itziar, Izaro, Uxane, Lai, Keitzazi, Daneluri, Belire, Ualazi, Txoma
-- **Full names:** Ikea Haraga, Nesur Harena, Sauri Xaulde, Lukenix d' Ibarondo, Eduro Leizbaigain, Sunixa d' Kusauzgorri, Asazi de Tzaimendi, Oeko Arreta
-- **Towns:** Zubizar *(old)*, Harburu *(head)*, Uaxaundo *(beside)*, Urburu *(head)*, Bargoando *(beside)*, Elorrindo *(beside)*, Gokalde *(side)*, Sulgoszuri *(white)*, Gaundo *(beside)*, Daitzar *(old)*, Beheta *(place of)*, Elorrizar *(old)*, Haitzalde, Beheta, Oihanzabal, Leigorri
-- **Geography:** the Zurur · Mount Itur · the Hidden Peaks · the Goi Foothills · the Baioihan · The Black Coast · Port of Itur · the Our Caverns
-- **Realms:** The Oul Valleys, Muialdea, Lordship of Maitozabal, The Gaur Valleys, The Elorri Valleys, Larraldea
+- **Men:** Danelko, Belixa, Lurt, Ganixaitz, Ainhon, Iker, Zubon, Ganixan, Mender, Txomka, Gorkix, Oier, Nerain, Bitz, Nerko, Ibarain, Bari, Ibaren, Mikix, Eneko
+- **Women:** Ederue, Asari, Nelue, Garazi, Ganixe, Bitorea, Zuri, Urue, Mikene, Xaitxa, Baitz, Itziar, Izaro, Uxane, Barne, Mene, Daneluri, Belire, Lane, Txoma
+- **Full names:** Ikea Haraga, Xain Harena, Xatz Goiga, Lukenix d' Ibarondo, Eduro Larburu, Bats d' Mendiburu, Asazi de Haitzondo, Mats Arreta
+- **Towns:** Zubizar *(old)*, Harburu *(head)*, Leitberri *(new)*, Urburu *(head)*, Basata *(place of)*, Elorrindo *(beside)*, Harmendi *(mountain)*, Argorri *(red)*, Minzar *(old)*, Daitzar *(old)*, Beheta *(place of)*, Elorrizar *(old)*, Haitzalde, Beheta, Oihanzabal, Larzuri
+- **Geography:** the Arrur · Mount Har · the Frozen Peaks · the Mendi Foothills · the Daibainoihan · The Savage Coast · Port of Arr · the Zur Caverns
+- **Realms:** The Etxe Valleys, Xaialdea, Lordship of Urzuri, The Zubi Valleys, The Itur Valleys, Basaaldea
 - **Ranks:** Jaun/Andre, Lord/Lady, King/Queen, High King/High Queen
-- **Rulers:** Lord Enen Oihangain Stone-Hand · Queen Ealia Basaberri the Unbowed · High King Kausor Tzatberri Mountain-Born · Andre Xaune de Basazabal the Unbowed
-- **Gods:** Saztats the Wanderer, god of song · Tzaits the Veiled, god of wisdom · Uiri the Laughing, god of fate; Saint Amax the Unburned; faith: Church of the Morning Star
-- **Mottos:** “We were here first” · “The mountain does not bow” · “Freedom in the high places” · “Faith at the last” · “We remember return”
-- **Orders and companies:** Order of Saint Zazan · Order of Saint Nausuri · The Russet Hooks · Honourable Fellowship of Shipwrights
-- **Taverns, ships, weapons:** The Rising Fig · The Whale and Lion · the *Rising Farewell* · the *Morning Star* · Gailaurr · Enen, the Spear of Wonder
-- **Battles and festivals:** Battle of the Trouts · The Wind Battle · Hawthorn Day · Feast of Saint Nausuri the Healer
+- **Rulers:** Lord Enen Oihangain Stone-Hand · Queen Zitzia Basaberri the Unbowed · High King Lein Larraga Mountain-Born · Andre Baitzea de Basazabal the Unbowed
+- **Gods:** Datzain the Burning, god of war · Goiin the Burning, god of fate · Goitzain the Unseen, god of craft; Saint Amax the Unburned; faith: Church of the Sun
+- **Mottos:** “Ur har arr — One tower, one people” · “Older than kings” · “The fae sleeps, we watch” · “The lynx will not sleep” · “We were here first”
+- **Orders and companies:** Order of Saint Nerats · Order of Saint Ainhon · The Red Axes · Honourable Fellowship of Bakers
+- **Taverns, ships, weapons:** The Silent Elm · The Otter and Beetle · the *Silent Sorrow* · the *Star* · the Sword of Mendi · Enen, the Spear of Wonder
+- **Battles and festivals:** Battle of the Boars · The Lightning Battle · Oak Day · Feast of Saint Ainhane the Unburned
 - **Arms:** Per fess Azure and Argent, a lion rampant Argent; Chequy Gules and Or, a mill wheel Argent
 
 ## High Elves (elf)
 
 Sun-courts of white towers and ancient memory; formal, musical names.
 
-- **Men:** Thynor, Celandil, Finanis, Nianaith, Lororien, Celiamar, Fieros, Nienanis, Corithar, Gwaelan, Taelorien, Syiar, Thalanor, Ilaendil, Zephandor, Riethas, Galilan, Ianor, Nimeth, Fiennor
-- **Women:** Gwaethra, Cororiel, Nyianna, Loureanys, Eraeriel, Laeleth, Galialanna, Aliawyn, Celwyn, Thyanne, Thisara, Celyleth, Elenianne, Daelith, Aririel, Naerys, Eysewyn, Araendra, Thiarnara, Ithewen
-- **Full names:** Ithandor Silverwind, Tirira of House Quelewen, Naevar Nimenna, Nesaewen of House Celanendil, Xilorien Thalthel, Aerinela of House Silisse, Galianvith Scarletwood, Coriel Faesiri
-- **Towns:** Vaelenna *(meadow)*, Ilenna *(meadow)*, Nytirith *(watchtower)*, Alelune *(moonlit glade)*, Faenna *(meadow)*, Raniande *(stone)*, Serthel *(grove)*, Myrtirith *(watchtower)*, Thaernilien *(star-garden)*, Nyilas *(leaf)*, Ilithel *(grove)*, Micelondor *(land)*, Nymir, Serandor, Solalas, Solilien
-- **Geography:** the River of Comets · the Deep Pool · Arietaur · the Galtaurin · the Barrows of Iarcae · the Thorn Halls · the Syo Marshes · The Evening Star Sea · Gal Bay · Aurosaeennor · Vaelaris · the Ara Gate · the Tir Plain · the Hollow of Lin
-- **Realms:** The Southern Kingdom, Realm of Celilien, Realm of Silsiri, Realm of Tiralas, The Merry Kingdom, The Sun-Court of Maetholas
+- **Men:** Myren, Celandil, Finanis, Nianaith, Finivar, Soren, Aurieliath, Nienanis, Corithar, Gwaelan, Taelorien, Maeren, Thalanor, Ilaendil, Zephandor, Vaendil, Galilan, Celianilan, Nimeth, Ciarondir
+- **Women:** Gwaethra, Xilaria, Maesithra, Eliarith, Eraeriel, Laeleth, Galialanna, Iliela, Celwyn, Arira, Aureandira, Miria, Elenianne, Daelith, Syielith, Naerys, Auriaris, Araendra, Galirnewyn, Ithewen
+- **Full names:** Ithandor Silverwind, Vaerynne of House Quelewen, Naevar Nimenna, Syithandra of House Celanendil, Xilorien Thathel, Aerinela of House Silisse, Alenis Scarletwood, Coriel Faesiri
+- **Towns:** Vaelenna *(meadow)*, Ilenna *(meadow)*, Nytirith *(watchtower)*, Alelune *(moonlit glade)*, Faenna *(meadow)*, Raniande *(stone)*, Sethel *(grove)*, Myrtirith *(watchtower)*, Eladell *(dell)*, Celaetirith *(watchtower)*, Faelune *(moonlit glade)*, Lorithil *(silver hall)*, Nymir, Serandor, Solalas, Solilien
+- **Geography:** the River of Firmaments · the Silent Pool · Aurtaur · the Myrtaurin · the Barrows of Vael · the Pear Halls · the Iri Marshes · The Heavens Sea · Aur Bay · Araennor · Nyaris · the Lin Gate · the Ara Plain · the Hollow of Este
+- **Realms:** The Lonely Kingdom, Realm of Galarlune, Realm of Vaelys, Realm of Lothel, The Proud Kingdom, The Sun-Court of Galdell
 - **Ranks:** Lord/Lady, High Lord/High Lady, King/Queen, High King/High Queen
-- **Rulers:** High Lord Orilithar of House Caelion the Sorrowful · Queen Erothoriel Copperbrook the Elder · High King Thaelas of House Laeriel the Sorrowful · Lady Aerinisse Candilien the Unwithering
-- **Gods:** Celysiel the Lightbringer, god of the dead · Syr the Lightbringer, god of the forge · Galis the Mother, god of love; Saint Elaria; faith: Children of Thylear
-- **Mottos:** “The rowan keeps faith” · “Slow as roots, sure as stars” · “Patience beneath the leaves” · “Beauty is a duty” · “Harmony beneath the leaves”
-- **Orders and companies:** The Nine Ploughs · Knights of the Ash Wolf · The Nine Ploughs · Brotherhood of Girdlers
-- **Taverns, ships, weapons:** The Lion and Plough · The Hundred Wolfs · the *Evening Star* · the *Lady Andindra* · Toadbreaker · Theme
-- **Battles and festivals:** The Gale Battle · The Ash Ford · The Blessing of the Seals · Mallow Fair
+- **Rulers:** High Lord Orilithar of House Caelion the Sorrowful · Queen Aleriel Copperbrook the Elder · High King Thaelas of House Laeriel the Sorrowful · Lady Aerinisse Celiarilien the Unwithering
+- **Gods:** Celysiel the Lightbringer, god of the dead · Elor the Lightbringer, god of fate · Galis the Mother, god of love; Saint Elaria; faith: Children of Mithar
+- **Mottos:** “After frost, peace” · “Beauty is a duty” · “Auri nae alaeth — By shield and wall” · “Hold fast” · “Alia fae — Stronger than fire”
+- **Orders and companies:** The Thousand Flagons · Knights of the Jade Wren · The Thousand Flagons · Brotherhood of Heralds
+- **Taverns, ships, weapons:** The Squirrel and Flagon · The Hundred Wrens · the *Zenith* · the *Lady Galwyn* · Toadbreaker · the Greatsword of Quel
+- **Battles and festivals:** The Ice Battle · The Jade Ford · The Blessing of the Acorns · Foxglove Fair
 - **Arms:** Per fess Argent and Sable, a boar passant Sable; Per pale Or and Gules, three acorns Gules
 
 ## Wood Elves (elf)
 
 Hunters and wardens of the old forests; shorter, wilder names.
 
-- **Men:** Birar, Oakar, Larkek, Yaren, Hazek, Lialin, Bes, Woth, Thor, Soth, Holar, Sylas, Yeshan, Waeren, Yaen, Hoth, Sorash, Yarel, Tharan, Thiarel
-- **Women:** Ferneth, Fenlyn, Sona, Thorin, Sylira, Wren, Yay, Aeya, Yara, Larwen, Sorrel, Rilna, Thorra, Yia, Larkena, Yayra, Tansy, Linrin, Hyna, Baerin
-- **Full names:** Wessa Leafcompass, Bramor of Yewring, Tanena Maplearrow, Rowor Copperbarrel, Wrena Silvereye, Saren Ochrehand, Fenia Greenleaf, Son Greenaxe
-- **Towns:** Fershade *(shade)*, Aeyden *(den)*, Yewthicket *(thicket)*, Taevael *(tall trees)*, Wyredell *(dell)*, Thaethabough *(bough)*, Ferhollow *(hollow)*, Tiabough *(bough)*, Asvael *(tall trees)*, Oakshade *(shade)*, Betiasvael *(tall trees)*, Fenring *(fairy ring)*, Bisden, Ashollow, Rhyglade, Riabough
-- **Geography:** the River of Firmaments · the Ashen Pool · the Dawn Spire · the Ash Mountains · the Oakian Downs · the Fig Halls · the Silent Reeds · the Sea of Zeniths · the Haven of Ten · Rhyennor · the Rhyian Realm · the Pass of Auroras · the Fields of Rhy · the Ald Caves
-- **Realms:** The Golden Wood, Realm of the Pear, Haewaewood, The Glades of Mosglade, Wilwood, Fernwood
+- **Men:** Birar, Oakar, Larkek, Yaren, Hazek, Liaren, Sorwick, Las, Thor, Biren, Holar, Sylas, Hash, Sorash, Thiash, Yar, Yarel, Tharan, Thiarel, Thornan
+- **Women:** Mossys, Fenlyn, Holyn, Thorin, Kesissa, Wren, Riara, Thissa, Yara, Larwen, Sorrel, Sowen, Thorra, Sylna, Larkena, Lae, Tansy, Linrin, Liara, Bria
+- **Full names:** Thael Leafcompass, Bramor of Yewring, Tanena Maplearrow, Bramor Copperbarrel, Wrena Silvereye, Ten Ochrehand, Fenia Greenleaf, Ten Greenaxe
+- **Towns:** Feshade *(shade)*, Athicket *(thicket)*, Yethicket *(thicket)*, Oakdell *(dell)*, Albough *(bough)*, Mothicket *(thicket)*, Ferhollow *(hollow)*, Oathicket *(thicket)*, Asvael *(tall trees)*, Oashade *(shade)*, Wishade *(shade)*, Fenring *(fairy ring)*, Syglade, Ashollow, Rhyglade, Riabough
+- **Geography:** the River of Dusks · the Long Pool · the Comet Spire · the Yew Mountains · the Thornian Downs · the Birch Halls · the Pale Reeds · the Sea of Skys · the Haven of Wia · Thornennor · the Mossian Realm · the Pass of Nights · the Fields of Wil · the Thia Caves
+- **Realms:** The Cursed Wood, Realm of the Yew, Rhywood, The Glades of Rhyshade, Realm of the Thorn, The Glades of Sylbough
 - **Ranks:** Warden/Warden, Lord of the Glades/Lady of the Glades, Forest King/Forest Queen, High King/High Queen
-- **Rulers:** Lord of the Glades Beon of Rowanglade the Wild · Forest Queen Rowa Greenskull Thornheart · High King Fir Greenbough Swiftbow · Warden Haza of Rhybough Thornheart
-- **Gods:** Sirfiar the Winged, god of death · Tair the Allfather, god of storms · Yaofaesh the Horned, god of the sun; Saint Sylek; faith: The Aurora-Bound
-- **Mottos:** “Not for gluttony, but for temperance” · “Memory endures” · “Lael we — Honour and piety” · “Swift and silent” · “Sia wiathia ri — Swift as the owl”
-- **Orders and companies:** Fellowship of the Mirror · Fellowship of the Acorn · The Witch Banner · Guild of Drovers
-- **Taverns, ships, weapons:** The Mole and Chalice · The Western Woodsman · the *Lady Wren* · the *Spirit of Solkeo* · Ferra, the Axe of Vengeance · the Burning Flail
-- **Battles and festivals:** Siege of Thaebiglade · Rout of Keoshade · Sirsia Fair · Squirrel Day
+- **Rulers:** Lord of the Glades Lin of Rowaglade the Wild · Forest Queen Rowa Greenskull Thornheart · High King Thash Greenbough Swiftbow · Warden Haza of Rhybough Thornheart
+- **Gods:** Ashan the Allfather, god of mountains · Mossas the Mother, god of death · Lan the Crowned, god of the hearth; Saint Sylek; faith: The Zenith-Bound
+- **Mottos:** “Swift and silent” · “Oak endures” · “We are the wood's own” · “We shall not sleep” · “Root and branch”
+- **Orders and companies:** Fellowship of the Feather · Fellowship of the Anvil · The Golem Banner · Guild of Minstrels
+- **Taverns, ships, weapons:** The Hedgehog and Anchor · The Old Widow · the *Lady Kesys* · the *Spirit of Ald* · Ferra, the Axe of Vengeance · the Burning Flail
+- **Battles and festivals:** Siege of Rowaglade · Rout of Rhybough · Wil Fair · Stag Day
 - **Arms:** Paly Vert and Argent, an eagle displayed Argent; Barry Azure and Argent, a hand Or
 
 ## Sea Elves (elf)
 
 Mariners of the grey havens and the far isles; names like surf.
 
-- **Men:** Thaenor, Wavul, Marelon, Wunnor, Wavaris, Tiduin, Narinnor, Ceth, Earanor, Ulmennor, Thalassor, Lealon, Maeris, Fol, Waenor, Fonor, Fenein, For, Marinnanor, Linor
-- **Women:** Ulmorra, Thoewen, Pearlelle, Somune, Wavine, Nareliel, Coel, Thalasselle, Naraline, Laemealle, Gwawen, Tidessa, Foel, Noene, Lirissa, Eariel, Ceasorra, Saesalie, Narille, Marasea
-- **Full names:** Thalassor Redleaf, Marwen of House Maessa, Pearlelon Whitetooth, Nane Thalond, Marunor Ashbrook, Liressa Pearhaven, Moer Pearlear, Woelie of House Earar
-- **Towns:** Lirondo *(rock)*, Thannor *(isle)*, Naraemere *(sea)*, Earfoam *(spray)*, Foamondo *(rock)*, Tidennor *(isle)*, Seastrand *(strand)*, Thalfoam *(spray)*, Thoenear *(sea)*, Thaefoam *(spray)*, Thuthaennor *(isle)*, Loefaestrand *(strand)*, Nealond, Naehaven, Liruar, Earondo
-- **Geography:** the Silent Water · Nenlin · the Comet Spire · the Foam Mountains · the Nenian Downs · the Noenn Forest · the Wild Reeds · the Moonlit Sea · Sea Bay · the Isle of Moe · Nenaris · the Naro Gate · the Liru Meads · the Hollow of Lir
-- **Realms:** Lirlond, Nenlond, The Grey Havens of Theannor, Realm of the Drunken Isles, Realm of the Gentle Isles, The Grey Havens of Lirondo
+- **Men:** Lulirear, Nautul, Marelon, Foennon, Maelaris, Rilul, Narilar, Naralennor, Faeleth, Gwalar, Thalassor, Marael, Vesarion, Therellen, Faelennor, Therar, Maraeleth, Spraynnon, Mael, Lirennor
+- **Women:** Wavorra, Lireassa, Spraynae, Faewen, Waelle, Nararwen, Cora, Salaelle, Naraline, Marissa, Haeliel, Ocelis, Faeline, Sea, Coralis, Faelara, Marulie, Searessa, Lunine, Newen
+- **Full names:** Thalassor Redleaf, Marwen of House Vesilis, Sprayon Whitetooth, Marissa Thalond, Thaeth Ashbrook, Theris Pearhaven, Maralanul Pearlear, Marissa of House Faelandor
+- **Towns:** Faehaven *(haven)*, Sealond *(harbour)*, Faestrand *(strand)*, Earfoam *(spray)*, Foamondo *(rock)*, Tidennor *(isle)*, Seastrand *(strand)*, Thalfoam *(spray)*, Maraelond *(harbour)*, Thaefoam *(spray)*, Marlond *(harbour)*, Caennor *(isle)*, Nealond, Naehaven, Naelond, Earondo
+- **Geography:** the Sunlit Water · Nenlin · the Heavens Spire · the Gwa Mountains · the Foamian Downs · the Thal Forest · the Green Reeds · the Endless Sea · Marae Bay · the Isle of Sea · Liraris · the Tide Gate · the Tide Meads · the Hollow of Pearl
+- **Realms:** Corlond, Marullond, The Grey Havens of Earennor, Realm of the Wild Isles, Realm of the Lucky Isles, The Grey Havens of Narafoam
 - **Ranks:** Captain/Captain, Lord of Havens/Lady of Havens, Sea-King/Sea-Queen, High King/High Queen
-- **Rulers:** Lord of Havens Maenor Weastrand Wave-Rider · Sea-Queen Pearlorra Pearhaven the Grey · High King Pearlennor Violetsong Pearl-Eyed · Captain Marelle Copperheart the Grey
-- **Gods:** Nealenor the Crowned, god of wisdom · Liromir the Merciful, god of rivers · Wamasiel the Reaper, god of the sun; Saint Coruin the Builder; faith: Children of Wuleth
-- **Mottos:** “Like the donkey, we persevere” · “Beyond the last wave” · “Mercy and constancy” · “Loyalty and grace” · “Steady as the tide”
-- **Orders and companies:** Fellowship of the Quill · Sisters of the Rising Sun · The Seals of Foam · The Laughing Chain (Skinners)
-- **Taverns, ships, weapons:** The Nine Harts · The Russet Boar · the *Lady Wunine* · the *Morning Star Runner* · Neasae · Chimerakeeper
-- **Battles and festivals:** Siege of Thalond · The Burning of Maronnor · Thaewa Fair · Night of Morning Star
+- **Rulers:** Lord of Havens Veseth Corhaven Wave-Rider · Sea-Queen Shalywen Pearhaven the Grey · High King Sprayrrin Violetsong Pearl-Eyed · Captain Thalassinae Copperheart the Grey
+- **Gods:** Naruluin the Laughing, god of war · Mael the Allfather, god of the moon · Earul the Silent, god of the hunt; Saint Tidennor the Builder; faith: Children of Foamiel
+- **Mottos:** “Iron and salt” · “Beyond the last wave” · “By duty alone” · “The sea calls us home” · “Steady as the tide”
+- **Orders and companies:** Fellowship of the Bow · Sisters of the High Moon · The Foxs of Lir · The Wild Arrow (Cordwainers)
+- **Taverns, ships, weapons:** The One Hares · The White Hare · the *Lady Gulea* · the *Moon Runner* · Caethae · Chimerakeeper
+- **Battles and festivals:** Siege of Thalondo · The Burning of Foamennor · Nen Fair · Night of Moon
 - **Arms:** Purpure, an owl Or; Bendy Purpure and Or, a lion passant Argent
 
 ## Drow (drow)
 
 Dark elves of the deep places: noble houses, poison and pride.
 
-- **Men:** Aluthar, Kyseth, Shyneth, Salvin, Chaevin, Rhyth, Velkyn, Zireth, Ilthar, Xirath, Tlamar, Quar, Yazrath, Vhalrath, Qyrzan, Quess, Xalix, Tlam, Ulralar, Xiathix
-- **Women:** Liraeth, Zhessyra, Quilylla, Quaxra, Erylaeth, Tystra, Vaella, Vhaless, Nhiliara, Qyrra, Velyne, Haerinra, Natzra, Kysyra, Chiara, Saene, Maevrae, Ulussae, Xalylla, Aliss
-- **Full names:** Ulvozz of House Nhalvrae, Ulra Viranaun, Belvin of House Pelzra, Pellaeth of House Jhaeder, Zhar of House Grivin, Elzra of House Velinra, Zavrith of House Sabriara, Viraeth Mauth
-- **Towns:** Ulkyn *(outpost)*, Ilorl *(bridge)*, Ilossa *(web)*, Vororl *(bridge)*, Griryn *(cavern)*, Xyndyss *(deep lake)*, Ilryn *(cavern)*, Phuzossa *(web)*, Viravyr *(fungus garden)*, Gracdyss *(deep lake)*, Ildyss *(deep lake)*, Zhathrae *(dark city)*, Shynvyr, Ulilth, Uleryn, Voryn
-- **Geography:** the Ul Underflow · the Xiazhydyss · the Xyn Stalagmite · the Sunken Spore-Wood · Nyaththrae · the Shyn Tunnels · the Endless Deep
-- **Realms:** Matriarchy of Erelilth, The Xyn Depths, Matriarchy of Cyrzan, The Ilth Depths, The Fertile Web, The Llur Depths
+- **Men:** Iliss, Kyseth, Shyneth, Zethar, Chaevin, Rhyth, Velkyn, Zireth, Ilthar, Ziss, Tlamar, Uliryl, Yazrath, Vhalrath, Qyrzan, Chaerath, Xalix, Tlam, Xathozz, Ulyssider
+- **Women:** Liraeth, Zhessyra, Quilylla, Grenae, Erylaeth, Zaethra, Vaella, Vhaless, Nhiliara, Qyrra, Velyne, Haerinra, Grestra, Kysyra, Sath, Zaeth, Ryriss, Vessith, Xalylla, Phyra
+- **Full names:** Ulvozz of House Nhavrae, Ulra Xynrae, Belvin of House Pezra, Pellaeth of House Vaeth, Zhar of House Xymar, Ezra of House Velinra, Zavrith of House Sabriara, Ulethinae Iliraevex
+- **Towns:** Ulkyn *(outpost)*, Iltorl *(bridge)*, Iltossa *(web)*, Vororl *(bridge)*, Uthrae *(dark city)*, Ithrae *(dark city)*, Ilryn *(cavern)*, Nyravyr *(fungus garden)*, Gracdyss *(deep lake)*, Ildyss *(deep lake)*, Nhalzan *(spire)*, Ssirvyr *(fungus garden)*, Shynvyr, Ulilth, Raeryszan, Voryn
+- **Geography:** the Grae Underflow · the Shyndyss · the Ssir Stalagmite · the Long Spore-Wood · Vorthrae · the Ssir Tunnels · the Wild Deep
+- **Realms:** Matriarchy of Zharzan, The Grae Depths, Matriarchy of Grazith, The Rylae Depths, The Drunken Web, The Vor Depths
 - **Ranks:** Patron/Matron, First Patron/First Matron, Weapons-Lord/Matron Mother, Underlord/Queen of the Deep
-- **Rulers:** First Patron Vass of House Zhuira Spider-Kissed · Matron Mother Szoreth Nral the Cruel · Underlord Phyrthar of House Jara the Exile · Matron Graxchyne of House Vexaun Spider-Kissed
-- **Gods:** Zazra Mother of Night, god of plague · Xeth the Winged, god of craft · Chaexth the Veiled, god of thieves; Saint Grestra the Martyr; faith: Church of the Stars
-- **Mottos:** “Power in shadow” · “Ry nyir — The heavens guards” · “Zhia zylu kyax — Fortune favours the bold” · “Trust is a blade” · “The cockerel guards”
-- **Orders and companies:** Order of the Briar · Shields of Ul · The Horses of Phi · Honourable Fellowship of Chandlers
-- **Taverns, ships, weapons:** The Silence Inn · The High Goat · the *Blue Wraith* · the *White Bell* · Belvess, the Sabre of Oath · the Old Flail
-- **Battles and festivals:** Massacre at Cyrvyr · Massacre at Velossa · Starstide · The Burning of the Arrow
+- **Rulers:** First Patron Graevin of House Saella Spider-Kissed · Matron Mother Szoreth Erelrae the Cruel · Underlord Phythar of House Ilystra the Exile · Matron Quilra of House Vexaun Spider-Kissed
+- **Gods:** Zith the Hunger Below, god of the forge · Zaeth the Crowned, god of fire · Chaeth the Veiled, god of thieves; Saint Grestra the Martyr; faith: Church of the Zenith
+- **Mottos:** “For light and constancy” · “The deep is patient” · “The web is patient” · “Never flee” · “Shyn zhar — Watch and ward”
+- **Orders and companies:** Order of the Lavender · Shields of Xynae · The Squirrels of Nhal · Honourable Fellowship of Heralds
+- **Taverns, ships, weapons:** The Dread Inn · The Moonlit Stag · the *Indigo Drake* · the *Ash Anvil* · Belvess, the Sabre of Oath · the Old Flail
+- **Battles and festivals:** Massacre at Shythrae · Massacre at Xynzan · Zenithtide · The Burning of the Well
 - **Arms:** Per chevron Purpure and Or, a dragon rampant Argent; Paly Vert and Or, a sun in splendour Argent
 
 ## Deep Dwarves (dwarf)
 
 Miners, smiths and engineers of the great halls under the mountains.
 
-- **Men:** Tharvum, Eberi, Glengrim, Yorvek, Harednar, Nalgrim, Thrarek, Mendak, Tharvek, Branbrand, Falvund, Balik, Dauri, Durgrim, Adnok, Ulmund, Didrik, Harirdain, Dokvund, Tagar
-- **Women:** Orda, Durika, Branbera, Dagna, Kurid, Gaudis, Nolda, Dangerd, Yorhild, Glenun, Thordis, Balhild, Zulbera, Kavild, Drakrinn, Thila, Brunbera, Norrid, Lokun, Kildra
-- **Full names:** Duna Tekdekdottir, Bazdain Korvundson, Furdra Grordakdottir, Haldrek of Clan Ormin, Rokrun of Clan Durgrim, Thirnok Thoradinson, Fargrun Greyforge, Vonnar Ivorygate
-- **Towns:** Dardrin *(shaft)*, Krorforge *(forge)*, Gundal *(valley)*, Gromzar *(throne)*, Tairdelve *(delving)*, Torak *(vein)*, Ganhiborg *(fortress)*, Brograk *(vein)*, Harfaidal *(valley)*, Morgate *(great gate)*, Droforge *(forge)*, Durozar *(throne)*, Morbar, Dunforge, Oredal, Bridum
-- **Geography:** the Brograk · the Baund Mirror · Mount Stone · the Stone Mountains · the Turk Hills · the Thur Pinewood · the Glak Deeps · the Sunken Stair · the Deeps of Az
-- **Realms:** Belgrund, The Deep Kingdom of Taigate, Unggrund, Kingdom under Kar, Deepgrund, Gronkar
+- **Men:** Rutdok, Hrodri, Thun, Skorim, Bronrim, Skagrim, Magrum, Dranri, Tharvek, Branvin, Bodradin, Balunok, Thurnar, Durgrim, Ynnok, Dagbur, Grundin, Donrik, Dokadin, Morn
+- **Women:** Karda, Halbera, Branvor, Dagna, Thrurgerd, Baldia, Balunbera, Drarbera, Skorda, Bernona, Rokla, Agnika, Takvor, Taksa, Audve, Thila, Kazbera, Athra, Hjorgun, Varra
+- **Full names:** Duna Gruldardottir, Koldain Korvundson, Thrurvild Brargardottir, Haldrek of Clan Belri, Sigsa of Clan Durgrim, Brandain Thoradinson, Lodta Greyforge, Nornar Ivorygate
+- **Towns:** Dadrin *(shaft)*, Thrargate *(great gate)*, Gundal *(valley)*, Gromzar *(throne)*, Zidrin *(shaft)*, Torak *(vein)*, Brurdum *(mine)*, Brograk *(vein)*, Zirdal *(valley)*, Morgate *(great gate)*, Stonehold *(hold)*, Barmount *(mountain)*, Morbar, Dunforge, Oredal, Bridum
+- **Geography:** the Hararak · the Zir Mirror · Mount Bar · the Thin Mountains · the Dun Hills · the Zir Pinewood · the Kar Deeps · the Windswept Stair · the Deeps of Iron
+- **Realms:** Grongrund, The Deep Kingdom of Azdal, Gundgrund, Kingdom under Durar, Dragrund, Gromkar
 - **Ranks:** Thane/Thane, Hold-Lord/Hold-Lady, Mountain King/Mountain Queen, High King/High Queen
-- **Rulers:** Hold-Lord Hrotnok Brightbeard Copperhead · Mountain Queen Ruthild Brightcrown the Mason · High King Branrik Thunderhorn the Grudge-Bearer · Thane Jarnun Firebreaker Goldbeard
-- **Gods:** Habrerdur Mother of Stone, god of death · Braungrim the Judge, god of justice · Denbalura the Hunter, god of song; Saint Mardek; faith: The Bleak Faith
-- **Mottos:** “Strike beneath the mountain” · “Swift as the crab” · “Brighter than the stars” · “What we ride, we keep” · “We build, we hold”
-- **Orders and companies:** Knights of Gurg · Knights of Hig · The Pigs of Dol · Guild of Wax-chandlers
-- **Taverns, ships, weapons:** The Pig's Head · The Mole and Hawk · the *Jade Kettle* · the *Vigilance* · Oedar, the Mace of Dream · Grarki
-- **Battles and festivals:** Battle of Torgrund · Massacre at Kazdrin · Harvest Home · The Flood Wake
+- **Rulers:** Hold-Lord Mulnok Brightbeard Copperhead · Mountain Queen Ruthild Brightcrown the Mason · High King Durum Thunderhorn the Grudge-Bearer · Thane Auda Firebreaker Goldbeard
+- **Gods:** Fadin the Laughing, god of spring · Braugrim the Judge, god of justice · Dogrim the All-Smith, god of the hearth; Saint Ulvor; faith: The Sweet Faith
+- **Mottos:** “Gold in the vein, iron in the heart” · “No Stone unbroken, no oath unkept” · “What we win, we keep” · “Measure twice, strike once” · “Hard as oak”
+- **Orders and companies:** Knights of Iron · Knights of Deep · The Owls of Bra · Guild of Glaziers
+- **Taverns, ships, weapons:** The Owl's Head · The Hart and Mole · the *Scarlet Well* · the *Patience* · Drodrim, the Mace of Dream · the Falchion of Tor
+- **Battles and festivals:** Battle of Stonethrum · Massacre at Durahold · Harvest Home · The Snow Wake
 - **Arms:** Barry Argent and Gules, a hand Gules; Per saltire Or and Sable, a cockerel Sable
 
 ## Hill Dwarves (dwarf)
 
 Brewers, herders and traders of the foothills; friendlier, shorter names.
 
-- **Men:** Ordo, Wur, Lomin, Brambo, Fadard, Nabock, Gable, Gidul, Pudbo, Wolo, Wolble, Rudul, Mack, Fadock, Nobo, Nobur, Medard, Pudin, Mundur, Rudbo
-- **Women:** Pudina, Bodbel, Nobina, Hobella, Bramda, Munbel, Faomi, Lomi, Tuth, Fada, Eolla, Nobi, Dobruth, Faori, Nulla, Eiruth, Tobeth, Naruth, Hiba, Rudruth
-- **Full names:** Rudi Widurdaughter, Wolbo Barrelscroll, Bula Ochreskull, Bodul Thorntower, Tobina Hillmantle, Bodur Hailmug, Gabeth Euldaughter, Tebo Goldhat
-- **Towns:** Milbarrow *(barrow)*, Copperbarrow *(barrow)*, Faibrew *(brewhouse)*, Peatbarrow *(barrow)*, Tanbarrow *(barrow)*, Boagofold *(sheepfold)*, Earstead *(steading)*, Ganhall *(hall)*, Hilhall *(hall)*, Copperby *(village)*, Brewstead *(steading)*, Regobarrow *(barrow)*, Daboelbarrow, Brewholm, Nirbrew, Bramuby
-- **Geography:** the Brull · the Still Water of Hill · Copperhorn · the Brull Mountains · the Fold Hills · the Copper Forest · the Green Deeps · Wirrod Gate · the Deeps of Ber
-- **Realms:** The Grudhe Hills, The Hill-Holds of Hilholm, The Barley Hills, Britabholm, The Moud Hills, Hillholm
+- **Men:** Lomul, Mellard, Lomin, Brambo, Fadard, Grock, Gable, Dobo, Pudbo, Wolo, Woble, Rudul, Grambo, Fadock, Nobo, Nobur, Boadock, Pudin, Mundur, Rudbo
+- **Women:** Pudina, Bodbel, Nobina, Hobella, Bramda, Munbel, Wola, Lomi, Tobella, Fada, Bradina, Nobi, Dobruth, Ruda, Holruth, Gromella, Tobeth, Muna, Grobina, Rudruth
+- **Full names:** Rudi Bradaughter, Wolbo Barrelscroll, Grobel Ochreskull, Bodul Thorntower, Tobina Hillmantle, Bodur Hailmug, Gabeth Holuldaughter, Brudur Goldhat
+- **Towns:** Heartholm *(hill farm)*, Copperbarrow *(barrow)*, Peatbarrow *(barrow)*, Barleyhall *(hall)*, Rambarrow *(barrow)*, Meadby *(village)*, Brastead *(steading)*, Hilhall *(hall)*, Copperby *(village)*, Brestead *(steading)*, Peathall *(hall)*, Ramby *(village)*, Peatbarrow, Brewholm, Heastead, Brewfold
+- **Geography:** the Ram · the Still Water of Ram · Foldhorn · the Ram Mountains · the Hearth Hills · the Hearth Forest · the Fold Deeps · Barley Gate · the Deeps of Brew
+- **Realms:** The Fold Hills, The Hill-Holds of Peatbarrow, The Bra Hills, Barleyholm, The Hill Hills, Hearthholm
 - **Ranks:** Headman/Headwife, Hill-Lord/Hill-Lady, Hill King/Hill Queen, High King/High Queen
-- **Rulers:** Hill-Lord Grerd Copperbone the Merry · Hill Queen Fadi Stoutscales the Merry · High King Gamur Ruboson Hearthkeeper · Headwife Oama Hearthkettle Ramhorn
-- **Gods:** Oenra the Merciful, god of justice · Harebo the Judge, god of thieves · Bira the Burning, god of trade; Saint Grobard of the Wells; faith: The Way of Brebon
-- **Mottos:** “Work, drink, sing” · “Chain and net” · “Hill and hearth” · “Rain cannot break us” · “Ready to watch”
-- **Orders and companies:** Wardens of the Wilds · Knights of Giwo · The Sons of Ordella · The Barren Anchor (Glaziers)
-- **Taverns, ships, weapons:** The Mole and Anchor · The Jade Bull · the *Umber Roc* · the *Pride of Giwo* · Wolard, the Lance of Song · Murnill
-- **Battles and festivals:** Sack of Tulstead · The Jade Ford · Harvest Home · The Blessing of the Gates
+- **Rulers:** Hill-Lord Ramock Copperbone the Merry · Hill Queen Fadi Stoutscales the Merry · High King Grudock Brudinson Hearthkeeper · Headwife Mella Hearthkettle Ramhorn
+- **Gods:** Bra the Smith, god of thieves · Hillur the Merciful, god of the hunt · Meadard the Wanderer, god of secrets; Saint Grobard of the Wells; faith: The Way of Copperock
+- **Mottos:** “Our word is our bond” · “A full cask, a full heart” · “Fold fold hill — Swift as the stallion” · “Hill and hearth” · “Copper barley brew — One wall, one people”
+- **Orders and companies:** Wardens of the Border · Knights of Mead · The Sons of Meth · The Cursed Bridge (Fullers)
+- **Taverns, ships, weapons:** The Wildcat and Bridge · The Pearl Horse · the *Ivory Wraith* · the *Pride of Mead* · Wolard, the Lance of Song · the Halberd of Green
+- **Battles and festivals:** Sack of Meabrew · The Pearl Ford · Harvest Home · The Blessing of the Forges
 - **Arms:** Per fess Sable and Argent, a tower Or; Per bend Vert and Argent, two swords in saltire Or
 
 ## Orc warbands (orc)
 
 Warbands of the badlands: few towns, many mouths, living off plunder.
 
-- **Men:** Burnok, Durdak, Mogdush, Brakrog, Ghaazag, Utgul, Basgor, Morgrot, Usdak, Gruuzrog, Prakgor, Kuugrub, Lurkug, Malgrot, Grukk, Brakka, Ragnuk, Koglok, Azahlok, Bandak
-- **Women:** Gruuzru, Ussha, Bogsha, Skarura, Mashola, Ghuzgogha, Tusruk, Thahura, Duru, Burola, Oblura, Braagha, Gnasha, Nugba, Marga, Krusha, Lurrza, Grukruk, Daaruk, Naazza
-- **Full names:** Azthak of the Irontower, Durgha of the Howlinggate, Ragak of the Tornhorn, Ushuza of the Windmoon, Jaruz of the Alderbanner, Killesh of the Manyfist, Maszug of the Redclaw, Yagasha of the Sprucesaddle
-- **Towns:** Skulzug *(wall of skulls)*, Thrakul *(den)*, Skulrok *(rock)*, Gasguz *(pen)*, Gormoth *(mire)*, Gaazug *(wall of skulls)*, Maanrok *(rock)*, Uahzug *(wall of skulls)*, Thrakzug *(wall of skulls)*, Lugash *(burnt place)*, Kragzug *(wall of skulls)*, Azugh *(stronghold)*, Thrakguz, Azarburgash, Skardur, Zugdur
-- **Geography:** the Dra Muck · Skull Mountain · the Gash Mountains · the Hanging Wood of Kahsh · the Stinking Thrak · Skullland · the Misty Steppe · the Green Badlands · the Grash Warrens
-- **Realms:** Luggash, The Pale Warband, The Tribes of the Silver Hand, The Merry Warband, Rotgash, The Bone Horde
+- **Men:** Ornar, Gasnash, Mognak, Krugrub, Zogarg, Riprok, Orbag, Thash, Brakbur, Gruuzgrub, Karlok, Kruuruk, Bashosh, Thrugash, Grukk, Brakka, Ragnuk, Shorlok, Ugukzug, Sharak
+- **Women:** Bragha, Brakza, Kragra, Durba, Dagola, Ghuzgha, Prakruk, Rugha, Gasza, Orbatha, Hakba, Muruga, Ozga, Fanguga, Ghurga, Bolza, Crarza, Grukesh, Sharogha, Ghasha
+- **Full names:** Zurmog of the Irontower, Gagha of the Howlinggate, Mogak of the Tornhorn, Brakga of the Windmoon, Zakuz of the Alderbanner, Arza of the Manyfist, Dagash of the Redclaw, Wurguza of the Sprucesaddle
+- **Towns:** Skulzug *(wall of skulls)*, Thrakul *(den)*, Skulrok *(rock)*, Gasguz *(pen)*, Gormoth *(mire)*, Murmoth *(mire)*, Skulguz *(pen)*, Zogash *(camp)*, Thrakzug *(wall of skulls)*, Lugash *(burnt place)*, Kragzug *(wall of skulls)*, Skarash *(burnt place)*, Thrakguz, Kragugh, Skardur, Zugdur
+- **Geography:** the Mok Muck · Skull Mountain · the Bur Mountains · the Hanging Wood of Krag · the Stinking Bone · Drakland · the High Steppe · the Pearl Badlands · the Narg Warrens
+- **Realms:** Ugagash, The Drowned Warband, The Tribes of the Grey Hand, The Wandering Warband, Drakgash, The Bur Horde
 - **Ranks:** Boss/Boss, Warboss/Warboss, Warlord/Warlord, Overlord/Overlord
-- **Rulers:** Warboss Gorduk of the Howlingaltar the Lucky · Warlord Durgha of the Galemoon Big-Mouth · Overlord Graasnash of the Poplarhand Bonecrusher · Boss Durgha of the Coppermaw Skullsplitter
-- **Gods:** Rutmahzuk the Big Fist, god of the sun · Zura the Eternal, god of war · Uguk the Many-Mouthed, god of song; Saint Vraknak of the Ravens; faith: Temple of the Moon
-- **Mottos:** “Wonder forgets nothing” · “I bind” · “Light at the last” · “Guuzg oathazg — Never yield” · “Burn it, take it”
-- **Orders and companies:** Shields of Bur · Knights of the Jade Donkey · The King's Men · The Bright Loom (Millers)
-- **Taverns, ships, weapons:** The Black Goose · The Hundred Donkeys · the *Thunderchaser* · the *Drought* · Ghuukbrok · Stagward
-- **Battles and festivals:** The Thunder Battle · The Drought Battle · Harvest Home · Foxglove Fair
+- **Rulers:** Warboss Hrukok of the Howlingaltar the Lucky · Warlord Durgha of the Galemoon Big-Mouth · Overlord Shaakgash of the Poplarhand Bonecrusher · Boss Durgha of the Coppermaw Skullsplitter
+- **Gods:** Ugogash the Twin, god of the dead · Zura the Eternal, god of war · Uguk the Many-Mouthed, god of song; Saint Tusruk of the Ravens; faith: Temple of the Zenith
+- **Mottos:** “Bone krash bur — The dusk guides us” · “More!” · “Never forget” · “Truth prevails” · “Brighter than the sky”
+- **Orders and companies:** Shields of Bog · Knights of the Azure Eel · The Archer's Men · The Western Sword (Chandlers)
+- **Taverns, ships, weapons:** The Indigo Wolf · The Five Eels · the *Icechaser* · the *Hail* · the Halberd of Grur · Stagward
+- **Battles and festivals:** The Ice Battle · The Hail Battle · Harvest Home · Rye Fair
 - **Arms:** Per pale Vert and Argent, two swords in saltire Argent; Per fess Purpure and Argent, a crown Or
 
 ## Ash-tribes (orc)
 
 Shaman-led orc tribes of the volcanic east: drums, fire and ancestor spirits.
 
-- **Men:** Hesrum, Hesom, Grom, Raumom, Draaka, Taakrak, Khath, Umath, Tuthakh, Drumrum, Norom, Khum, Nebrum, Maom, Sathoth, Zokh, Morom, Kham, Nebash, Heska
-- **Women:** Drumana, Tuthuma, Torith, Goana, Satka, Grora, Toraya, Khana, Rahuma, Hesana, Maath, Hetka, Sathuma, Groma, Ashana, Drena, Sunka, Zatra, Tonana, Mautka
-- **Full names:** Mortan Thornwind, Khaka of Clan Drumtan, Umarum of Clan Nebash, Khamith of Clan Dram, Khatan of Clan Rahom, Umara Redsong, Hakh of Clan Nukh, Raana of Clan Astan
-- **Towns:** Hemkal *(fire-camp)*, Maath *(ancestor-stone)*, Draator *(crag)*, Oakdretor *(crag)*, Uokash *(ash-field)*, Emberash *(ash-field)*, Drumkal *(fire-camp)*, Draamertor *(crag)*, Satkal *(fire-camp)*, Moroth *(ancestor-stone)*, Sathash *(ash-field)*, Maunaakal *(fire-camp)*, Uoshash, Saahustor, Morash, Sattor
-- **Geography:** the Kha Lava-Flow · the Burning Mountain of Mor · The Harpy's Teeth · the Ash-Plain of Mansu
-- **Realms:** The Ash-Tribes of Kaarukoth, The Tor Drum-Lands, The Maok Drum-Lands, The Ash Drum-Lands, The Kha Drum-Lands, The Khenkhu Drum-Lands
+- **Men:** Draktan, Rukrak, Yagtor, Hesh, Khaarum, Tonom, Khakh, Nakhash, Rakh, Haktan, Sartor, Khum, Sathoth, Drurtor, Charoth, Hesoth, Satdum, Rum, Rukhom, Torur
+- **Women:** Hakhesh, Mothesha, Sathari, Khash, Braka, Yagith, Drumith, Rukhaya, Drakana, Hakith, Brakana, Khathuma, Hesith, Yagaya, Drumesh, Mura, Tonra, Korana, Thulana, Naka
+- **Full names:** Gromak Thornwind, Khaka of Clan Thulka, Naktan of Clan Dhardum, Draka of Clan Mormak, Khaun of Clan Skalom, Murruma Redsong, Harak of Clan Druka, Rash of Clan Oghom
+- **Towns:** Drakal *(fire-camp)*, Sathash *(ash-field)*, Cinderkal *(fire-camp)*, Neboth *(ancestor-stone)*, Emberash *(ash-field)*, Drumkal *(fire-camp)*, Dradrum *(drum-ground)*, Satkal *(fire-camp)*, Moroth *(ancestor-stone)*, Emberoth *(ancestor-stone)*, Urukal *(fire-camp)*, Sadrum *(drum-ground)*, Urukoth, Sathoth, Morash, Sattor
+- **Geography:** the Kha Lava-Flow · the Burning Mountain of Drum · The Sea-Serpent's Teeth · the Ash-Plain of Drum
+- **Realms:** The Ash-Tribes of Mortor, The Ember Drum-Lands, The Tor Drum-Lands, The Cinder Drum-Lands, The Hash Drum-Lands, The Ash Drum-Lands
 - **Ranks:** Elder/Elder, Chieftain/Chieftain, Great Chief/Great Chief, Fire-King/Fire-Queen
-- **Rulers:** Chieftain Uakh of Clan Tonrum the Old Bone · Great Chief Khana Blackgrail the Drummer · Fire-King Oushakh of Clan Nebakh the Old Bone · Elder Tona of Clan Groth the Old Bone
-- **Gods:** Maatturum the Twin, god of love · Raukmaeth the Laughing, god of the wild · Uonom the Weaver, god of death; Saint Somrum of the Bridge; faith: Church of the Sun
-- **Mottos:** “The ancestors watch” · “Gold and wisdom” · “Where the pig walks, we keep faith” · “Diligence at the last” · “In prudence we provide”
-- **Orders and companies:** Order of Saint Tonith · The Thousand Barrels · The Golden Bisons · Free Brewers of Raa
-- **Taverns, ships, weapons:** The One Anchors · The Barren Raven · the *Hope* · the *Aurora Runner* · Blizzardbane · Homaath
-- **Battles and festivals:** The Burning of Maandrum · The Burning of Uruktor · The Blessing of the Swords · Auroratide
+- **Rulers:** Chieftain Satan of Clan Drakash the Old Bone · Great Chief Khana Blackgrail the Drummer · Fire-King Rarum of Clan Gurak the Old Bone · Elder Ukhitha of Clan Cindakh the Old Bone
+- **Gods:** Khashakh the Horned, god of dreams · Nash the Laughing, god of rivers · Urukrum the Silent, god of justice; Saint Sathoth of the Bridge; faith: Church of the Northern Star
+- **Mottos:** “Glory to the faithful” · “Ash tor kha dra — The hart does not yield” · “Without charity, nothing” · “Wake the dragon” · “San san dran — Sharper than the plough”
+- **Orders and companies:** Order of Saint Sathitha · The Two Pipes · The Cursed Otters · Free Pewterers of Tor
+- **Taverns, ships, weapons:** The Nine Rings · The Lost Whale · the *Defiance* · the *Star Runner* · Blizzardbane · the Flail of Ember
+- **Battles and festivals:** The Burning of Nebash · The Burning of Drumash · The Blessing of the Purses · Startide
 - **Arms:** Per pale Argent and Gules, a thistle Gules; Per chevron Vert and Argent, a horn Or
 
 ## Goblins (goblin)
 
 Small, quick and countless; they follow the orcs and steal everything else.
 
-- **Men:** Flecsnik, Zapzit, Ratgub, Fleck, Fleet, Skragzit, Wizwick, Pokgub, Grubnob, Peenik, Wikbler, Niezzit, Zeezit, Twitit, Snagbit, Zianob, Nibbler, Twitgob, Snikbler, Gobsnik
-- **Women:** Pokzza, Wizix, Skragla, Roxitta, Wikka, Ratitta, Zapla, Fleckella, Nibella, Fleckika, Keetikka, Blipka, Blipella, Bitee, Zizza, Poe, Ratika, Grizzle, Zapka, Pibza
-- **Full names:** Gobza Sharpbanner, Blipkit Russetfoot, Grubitta Olivehearth, Pokit Oliveknife, Zitka Maplegrin, Pibit Longgob, Snikibb Scraps, Snagob Pointyaltar
-- **Towns:** Popit *(pit)*, Grotpit *(pit)*, Rushole *(hole)*, Grotden *(den)*, Sniknest *(nest)*, Rusburrow *(burrow)*, Grotip *(rubbish tip)*, Nubnest *(nest)*, Bognest *(nest)*, Ratburrow *(burrow)*, Skabwarren *(warren)*, Niagkoden *(den)*, Spathole, Stintip, Keeblekburrow, Nuburrow
-- **Geography:** the Nub Heaps · the Skob Marshes · the Gne Scraplands · the Zeepwarren
-- **Realms:** The Reezz Warren, The Scrap-Kingdom of Zaburrow, The Mad Gang, The Long Gang, The Muck Warren, The Blind Gang
+- **Men:** Zitwick, Zapzit, Ratgub, Fleck, Piknob, Skragzit, Wizwick, Pokgub, Grubnob, Snagwick, Wibler, Ratzit, Gobgub, Twitcit, Snagbit, Gibnob, Nibbler, Snikbit, Snibler, Pibnob
+- **Women:** Snagida, Wizix, Skragla, Wikibb, Wikka, Ratitta, Zapla, Fleckella, Nibella, Fleckika, Grie, Blipka, Blipella, Skella, Zizza, Wizzella, Ratika, Grizzle, Zapka, Pibza
+- **Full names:** Gobza Sharpbanner, Blipkit Russetfoot, Grubitta Olivehearth, Pokit Oliveknife, Zitka Maplegrin, Pibit Longgob, Snikibb Scraps, Sneakzit Pointyaltar
+- **Towns:** Bognest *(nest)*, Grotpit *(pit)*, Rushole *(hole)*, Grotden *(den)*, Sniknest *(nest)*, Rusburrow *(burrow)*, Grotip *(rubbish tip)*, Nubnest *(nest)*, Ratburrow *(burrow)*, Skabwarren *(warren)*, Nuburrow *(burrow)*, Zibtip *(rubbish tip)*, Scrapheap, Stintip, Pikburrow, Nuburrow
+- **Geography:** the Gib Heaps · the Rust Marshes · the Grot Scraplands · the Snikwarren
+- **Realms:** The Zapik Warren, The Scrap-Kingdom of Bogburrow, The Hollow Gang, The Emerald Gang, The Grot Warren, The Bright Gang
 - **Ranks:** Big One/Big One, Boss/Boss, Big Boss/Big Boss, Biggest Boss/Biggest Boss
-- **Rulers:** Boss Gobler Sharpwheel the Sneaky · Big Boss Nibie Larchknife Knife-in-the-Dark · Biggest Boss Zenob Goldbridge the Bitey · Big One Nopee Longnose Knife-in-the-Dark
-- **Gods:** Snizsnik the Lightbringer, god of mountains · Boxix the Horned, god of secrets · Ziezianik the Wanderer, god of the sun; Saint Mugella; faith: The Deep Path
-- **Mottos:** “Hope is our bone” · “Sno reezz — I ride” · “Run fast, steal faster” · “Dare to keep faith” · “Never yield”
-- **Orders and companies:** Wardens of the South · Order of Saint Gnockie · The Deep Company · Fullers' Guild of Fli
-- **Taverns, ships, weapons:** The Badger and Compass · The Holly and Drum · the *Lady Flecka* · the *Gnockie* · Ziegazz · Gobler, the Glaive of Glory
-- **Battles and festivals:** Rout of Pikburrow · The Frost Battle · Muck Fair · The Blessing of the Tankards
+- **Rulers:** Boss Gobler Sharpwheel the Sneaky · Big Boss Nibie Larchknife Knife-in-the-Dark · Biggest Boss Snikwick Goldbridge the Bitey · Big One Gribella Longnose Knife-in-the-Dark
+- **Gods:** Gibik the Crowned, god of fate · Skabnob the Laughing, god of wine · Piknik the Burning, god of the wild; Saint Mugella; faith: The Western Path
+- **Mottos:** “What's yours is ours” · “Mine now” · “Light in darkness” · “Wake the unicorn” · “Many is strong”
+- **Orders and companies:** Wardens of the Wilds · Order of Saint Skabitta · The Western Company · Heralds' Guild of Snik
+- **Taverns, ships, weapons:** The Squirrel and Lock · The Cherry and Lute · the *Lady Witta* · the *Skabitta* · the Hammer of Muck · Gobler, the Glaive of Glory
+- **Battles and festivals:** Rout of Muchole · The Gale Battle · Snik Fair · The Blessing of the Scaless
 - **Arms:** Barry Or and Vert, a hand Vert; Chequy Azure and Or, a fleur-de-lis Argent
 
 ## Hill halflings (halfling)
 
 Small folk of the green hills: good food, long memories, short tempers.
 
-- **Men:** Ceenton, Merimton, Ceery, Coobert, Reetin, Teetus, Ullo, Ned, Dudo, Polus, Noon, Polin, Licky, Jickan, Lavick, Roby, Quilborn, Buwise, Jemund, Cuton
-- **Women:** Safbelle, Faynia, Polrose, Dudot, Pomae, Osrose, Musy, Puckina, Coomae, Ceena, Nelmae, Pansytta, Bela, Merebell, Meraly, Wilpy, Jempy, Camy, Biltet, Gila
-- **Full names:** Mersy Greenberry, Oenwise Gardner, Dibet Cloverwick, Faylo Picklecake, Samy Bunbridge, Roskin Bramblenet, Tillylla Goodlock, Poprin Baker
-- **Towns:** Meeburrow *(hillside homes)*, Barleyby *(hamlet)*, Pamibank *(bank)*, Butterhollow *(hollow)*, Tiocombe *(valley)*, Teapotby *(hamlet)*, Littlegreen *(common)*, Merrybank *(bank)*, Meradale *(dale)*, Feemead *(meadow)*, Beobrook *(stream)*, Cloverford *(ford)*, Ficoobank, Moptootwick, Cheddarwell, Underwick
-- **Geography:** the Barleywater · Bean Pond · the Lonely Downs · the Pear Spinney · the Clover Marshes · the Pickle Shires · the Hoop Fields
-- **Realms:** The Long Farthings, The Weeping Farthings, The Plum Shires, The Weet Shires, The Free Shires of Beocross, Greendale
+- **Men:** Lobert, Merimton, Roondock, Ralkin, Duwise, Peworth, Erham, Ned, Vinny, Permot, Lilo, Perrin, Roby, Jiwise, Nedock, Quinick, Nimleby, Linton, Rootdock, Roonell
+- **Women:** Quilbelle, Othol, Persy, Vinnet, Ralbell, Barsy, Minsy, Tellina, Ralbelle, Tiaby, Mabmae, Lobetta, Lilla, Bisa, Meraly, Tansinia, Elle, Largorose, Tomanne, Robet
+- **Full names:** Milpy Greenberry, Belick Gardner, Jubella Cloverwick, Othoham Picklecake, Caly Bunbridge, Lavlo Bramblenet, Saffella Goodlock, Fenkins Baker
+- **Towns:** Muffinford *(ford)*, Barleyby *(hamlet)*, Underfield *(field)*, Butterhollow *(hollow)*, Sunnyhedge *(hedgerow)*, Teapotby *(hamlet)*, Littlegreen *(common)*, Merrybank *(bank)*, Meroobank *(bank)*, Puddinford *(ford)*, Barleyhedge *(hedgerow)*, Cloverford *(ford)*, Tiaby, Teapocross, Cheddarwell, Underwick
+- **Geography:** the Whistlewater · Hobble Pond · the Red Downs · the Elm Spinney · the Thistle Marshes · the Nettle Shires · the Tumble Fields
+- **Realms:** The Sacred Farthings, The Iron Farthings, The Honey Shires, The Bean Shires, The Free Shires of Bramblebottom, Bickdale
 - **Ranks:** Thain/Thain, Mayor/Mayor, Master of the Shires/Mistress of the Shires, Lord of All the Shires/Lady of All the Shires
-- **Rulers:** Mayor Beapbert Rainleaf Pipe-Smoker · Mistress of the Shires Daly Barleykeg the Thrifty · Lord of All the Shires Peepleby Whitecrown the Merry · Thain Barnie Rowanleaf the Hospitable
-- **Gods:** Eefollo the Crowned, god of mountains · Dofoe the Allfather, god of the hearth · Hani the Sower, god of healing; Saint Nobdock the Hermit; faith: The Way of Lollo
-- **Mottos:** “Never trust a tall one” · “There is always room for one more” · “The apple sees all” · “Tee meraroib ti — The star sees all” · “By drum and lock”
-- **Orders and companies:** Knights of the Tankard · Order of the Sea-Serpent · Nedin's Weasels · Honourable Fellowship of Glaziers
-- **Taverns, ships, weapons:** The Owl and Weasel · The Whale and Seal · the *Twilight* · the *Lady Pipy* · Troutkiss · Habeu
-- **Battles and festivals:** The Bitter Field · The Ochre Ford · Sunny Fair · Night of Morning Star
+- **Rulers:** Mayor Beapbert Rainleaf Pipe-Smoker · Mistress of the Shires Danne Barleykeg the Thrifty · Lord of All the Shires Merilkin Whitecrown the Merry · Thain Rufie Rowanleaf the Hospitable
+- **Gods:** Teapotie the Lucky, god of song · Merelie the Lucky, god of harvest · Beanie the Lucky, god of wine; Saint Magias the Hermit; faith: The Way of Honeye
+- **Mottos:** “Small hands, big hearts” · “A full table, a quiet road” · “Coo peo — Blood remembers” · “To stand is to live” · “Stronger than famine”
+- **Orders and companies:** Knights of the Sickle · Order of the Troll · Oslo's Pikes · Honourable Fellowship of Bowyers
+- **Taverns, ships, weapons:** The Hawk and Pike · The Cockerel and Quill · the *Dusk* · the *Lady Garlina* · Troutkiss · the Spear of Mill
+- **Battles and festivals:** The Drowned Field · The Amber Ford · Barley Fair · Night of Night
 - **Arms:** Chequy Sable and Argent, a sun in splendour Argent; Barry Purpure and Argent, an oak tree Argent
 
 ## River halflings (halfling)
 
 Boat-dwelling halflings of the slow rivers: fishers, ferrymen and gossips.
 
-- **Men:** Tee, Mudy, Mudo, Bobock, Reedson, Weirey, Pusey, Salson, Mudard, Ducson, Lilson, Bee, Weiry, Lilock, Weey, Fery, Tird, Rushey, Salock, Wilo
-- **Women:** Lila, Ducky, Salelle, Duckey, Ottina, Wilette, Tada, Padey, Eelina, Rushette, Weirey, Fery, Witie, Saly, Wetette, Feeta, Tadelle, Ferey, Bobelle, Fockelle
-- **Full names:** Seecka Whitekettle, Tadson Reeder, Meette Ferryman, Reedson Pearlhearth, Tisey Brookwing, Terd Ferrysickle, Sotte Oakpaddle, Wilo Laurelbarrel
-- **Towns:** Bemferry *(ferry)*, Ruslanding *(landing)*, Woslonreach *(reach)*, Beetbend *(river bend)*, Reedferry *(ferry)*, Lilyreach *(reach)*, Eelweir *(weir)*, Willoweir *(weir)*, Otterbend *(river bend)*, Reedlanding *(landing)*, Wockounholm *(islet)*, Eelholm *(islet)*, Secferry, Wauweir, Ferryweir, Rusweir
-- **Geography:** the Peemree River · the Dark Pond · the Suswi Reeds · Balsus Eyot
-- **Realms:** The Eel Ferries, The Weir Ferries, The Reed Ferries, The River-Folk of Eelreach, The River-Folk of Neeferry, The River-Folk of Fifembend
+- **Men:** Rey, Bobley, Salo, Nedby, Reedy, Jibson, Wilson, Rudy, Weirwick, Pady, Finock, Wickin, Kipy, Dabton, Reey, Dabley, Ney, Gudson, Rudton, Rusho
+- **Women:** Ebba, Tadina, Sedgey, Finey, Ferelle, Ruswyn, Wrena, Quilly, Ottey, Gudly, Kipey, Cressina, Salie, Wada, Sedgena, Sette, Mina, Wadey, Boby, Minney
+- **Full names:** Reeley Whitekettle, Wadson Reeder, Relle Ferryman, Reedock Pearlhearth, Salelle Brookwing, Tey Ferrysickle, Saly Oakpaddle, Liley Laurelbarrel
+- **Towns:** Otterholm *(islet)*, Ruslanding *(landing)*, Eelferry *(ferry)*, Reedweir *(weir)*, Reedferry *(ferry)*, Lilyreach *(reach)*, Eelweir *(weir)*, Willoweir *(weir)*, Otterbend *(river bend)*, Reedlanding *(landing)*, Rusbend *(river bend)*, Eelholm *(islet)*, Rusholm, Eelholm, Ferryweir, Rusweir
+- **Geography:** the Willow River · the Lonely Pond · the Duck Reeds · Mud Eyot
+- **Realms:** The Rush Ferries, The Eel Ferries, The River-Folk of Reedbend, The River-Folk of Mudholm, The River-Folk of Reedferry, The River-Folk of Willowferry
 - **Ranks:** Count/Countess, Duke/Duchess, King/Queen, Emperor/Empress
-- **Rulers:** Duke Nicko Boatwright the Ferryman · Queen Fena Indigoline Dry-Feet · Emperor Salin Ducknet Eel-Catcher · Countess Mitte Ottercompass Dry-Feet
-- **Gods:** Burd the Merciful, god of love · Peley the Winged, god of wisdom · Ponlesy the Judge, god of spring; Saint Ducky of the Bridge; faith: The Gentle Faith
-- **Mottos:** “Truth prevails” · “No welcome without justice” · “Altar and horn” · “Without sacrifice, nothing” · “Fe seu — Fear nothing”
-- **Orders and companies:** The Jade Lances · Order of the Wormwood · The Free Lances of Pim · Free Wax-chandlers of Otter
-- **Taverns, ships, weapons:** The Jade Wolf · The Stoat and Drum · the *Drought* · the *Northern Secret* · Eelwrath · Lambreaver
-- **Battles and festivals:** Stand at Ducbend · The Indigo Ford · Feast of Saint Tady · The Indigo Market
+- **Rulers:** Duke Rey Boatwright the Ferryman · Queen Tena Indigoline Dry-Feet · Emperor Rudson Ducknet Eel-Catcher · Countess Reey Ottercompass Dry-Feet
+- **Gods:** Rey the Silent, god of fate · Peley the Winged, god of wisdom · Ney the Lightbringer, god of the dead; Saint Saly of the Bridge; faith: The Proud Faith
+- **Mottos:** “Under the morning star, patience” · “Eel mud lily ferry — What we raise, we keep” · “Diligence and truth” · “Dare to hope” · “Slow and steady floats the boat”
+- **Orders and companies:** The Violet Lances · Order of the Fennel · The Free Lances of Lily · Free Scriveners of Weir
+- **Taverns, ships, weapons:** The Violet Moth · The Spider and Chalice · the *Fog* · the *Scarlet Folly* · Eelwrath · Lambreaver
+- **Battles and festivals:** Stand at Otterholm · The Rust Ford · Feast of Saint Eeley the Healer · The Rust Market
 - **Arms:** Ermine, a bordure Or, a ram's head Or; Bendy Ermine and Argent, two keys in saltire Or

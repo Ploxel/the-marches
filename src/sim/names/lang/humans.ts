@@ -333,7 +333,7 @@ export const HUMANS: Language[] = [
     realms: ["Emirate of {Root}", "Sultanate of {Root}", "{Root}istan", "The Caliphate of {Root}", "Satrapy of {Root}", "The Oasis-Kingdom of {Root}"],
     epithets: ["the Magnificent", "the Just", "the Astronomer", "the Poet", "Lion of {Root}", "the Generous", "the Victorious", "the Lame", "the Patient", "Shadow of God", "the Navigator", "the Physician"],
     mottos: ["The stars guide the caravan", "Water is life, gold is power", "{Virtue} as the dunes", "Patience is the key to joy", "The wind carries our name", "Knowledge before swords"],
-    words: { Virtue: ["Endless", "Patient", "Shifting"] },
+    words: { Virtue: ["Patience", "Knowledge", "Hospitality", "Generosity", "Endurance"] },
     gods: { endings: ["ah", "ir", "at", "un"], titles: ["the Most High", "of the Morning Star", "the Merciful", "of the Burning Sun"] },
   },
   {

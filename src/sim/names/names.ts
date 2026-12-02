@@ -5,9 +5,10 @@
 import { AVOID_DEFAULT, languageById } from "./languages";
 import type { Gender, GeoKind, Language } from "./types";
 import { ELEMENTS } from "./lang/elements";
+import { nativeScore, soundsNative } from "./quality";
 import { SURNAMES } from "./lang/surnames";
 import {
-  MOTTO, PREP_PLACE, VERB, VERB3, BATTLE, CHARGES, DIVINE_TITLES, DIVISIONS, DOMAINS, FAITH, FESTIVAL, GUILD, MERCS, ORDER, ORDINARIES, REGION, SAINT_DEEDS, SEA, SHIP, TAVERN,
+  MOTTO, MOTTO_WORDS, BATTLE, CHARGES, DIVINE_TITLES, DIVISIONS, DOMAINS, FAITH, FESTIVAL, GUILD, MERCS, ORDER, ORDINARIES, REGION, SAINT_DEEDS, SEA, SHIP, TAVERN,
   TINCTURES, VOCAB, WEAPON_KIND, WEAPON_SUFFIX,
 } from "./vocab";
 
@@ -51,7 +52,12 @@ function join(a: string, b: string): string {
   if (isVowel(x) && isVowel(y)) return a + b.slice(1);
   const tail = (a.match(/[^aeiouy]+$/i)?.[0] ?? "").length;
   const head = (b.match(/^[^aeiouy]+/i)?.[0] ?? "").length;
-  if (tail + head >= 3) return a.slice(0, a.length - (tail - 1)) + b;
+  // At most two consonants meet at the seam: drop the first piece's last consonants (Ok+rd → Ord).
+  if (tail + head >= 3) {
+    const cut = Math.min(tail, tail + head - 2);
+    const a2 = a.slice(0, a.length - cut);
+    return a2 ? a2 + b : b;
+  }
   return a + b;
 }
 
@@ -66,7 +72,7 @@ function word(lang: Language, r: () => number, syl: number): string {
 
 /** Plain English words and slurs a generated name must not spell. */
 const BAD = /fuck|shit|cunt|nig|fag|rape|piss|cock|dick|anal|anus|^tits?$|^ass|slut|whore|nazi|hitler|jew|kike|spic|chink|gook|coon|wank|twat|porn|sex/i;
-const WORDS = new Set(["third", "can", "too", "moo", "pat", "het", "wan", "hon", "kok", "kik", "bone", "door", "dead", "head", "here", "there", "were", "hate", "hide", "mild", "meal", "real", "seal", "deal", "lord", "word", "ward", "wild", "gold", "cold", "bold", "told", "sold", "rare", "care", "dare", "mare", "more", "sore", "tore", "wore", "rain", "pain", "main", "sale", "tale", "male", "pale", "fail", "mail", "nail", "tail", "sail", "dome", "home", "come", "some", "none", "gone", "done", "lone", "tone", "fine", "line", "mine", "nine", "pine", "wine", "dine", "tide", "side", "ride", "wide", "bride", "pride", "wolf", "bear", "lion", "rose", "nose", "pose", "hose", "dose", "mole", "pole", "role", "sole", "hole", "dole", "dumb", "damn", "hell", "poop", "butt", "bum", "puke", "barf", "dork", "nerd", "geek", "loser", "idiot", "moron", "stupid", "ugly", "fat", "baby", "mama", "papa", "dada", "nana", "kaka", "caca", "doodoo", "pee", "poo", "toto", "dodo", "bobo", "lolo", "liver", "ben", "dot", "pus", "puke", "gut", "sick", "slug", "slob", "sucker", "loser"]);
+const WORDS = new Set(["third", "can", "too", "moo", "pat", "het", "wan", "hon", "kok", "kik", "bone", "door", "dead", "head", "here", "there", "were", "hate", "hide", "mild", "meal", "real", "seal", "deal", "lord", "word", "ward", "wild", "gold", "cold", "bold", "told", "sold", "rare", "care", "dare", "mare", "more", "sore", "tore", "wore", "rain", "pain", "main", "sale", "tale", "male", "pale", "fail", "mail", "nail", "tail", "sail", "dome", "home", "come", "some", "none", "gone", "done", "lone", "tone", "fine", "line", "mine", "nine", "pine", "wine", "dine", "tide", "side", "ride", "wide", "bride", "pride", "wolf", "bear", "lion", "rose", "nose", "pose", "hose", "dose", "mole", "pole", "role", "sole", "hole", "dole", "dumb", "damn", "hell", "poop", "butt", "bum", "puke", "barf", "dork", "nerd", "geek", "loser", "idiot", "moron", "stupid", "ugly", "fat", "baby", "mama", "papa", "dada", "nana", "kaka", "caca", "doodoo", "pee", "poo", "toto", "dodo", "bobo", "lolo", "liver", "ben", "dot", "pus", "puke", "gut", "sick", "slug", "slob", "sucker", "loser", "shush", "rar", "bin", "bie", "wit"]);
 
 function okWord(lang: Language, w: string, min = 4, max = lang.syllables[1] >= 3 ? 10 : 9): boolean {
   const low = w.toLowerCase();
@@ -82,14 +88,14 @@ function root(lang: Language, r: () => number, geo = false): string {
     if (r() < 0.55) return pick(r, lang.place.geoRoots);
     for (let t = 0; t < 10; t++) {
       const w = word(lang, r, 1 + (r() < 0.5 ? 1 : 0));
-      if (okWord(lang, w, 4, 8)) return cap(w);
+      if (okWord(lang, w, 4, 8) && soundsNative(lang, w)) return cap(w);
     }
     return pick(r, lang.place.geoRoots);
   }
   if (r() < 0.6) return pick(r, lang.place.roots);
   for (let t = 0; t < 10; t++) {
     const w = word(lang, r, 1 + (r() < 0.3 ? 1 : 0));
-    if (okWord(lang, w, 3, 7)) return cap(w);
+    if (okWord(lang, w, 3, 7) && soundsNative(lang, w, 0.15)) return cap(w);
   }
   return pick(r, lang.place.roots);
 }
@@ -105,23 +111,34 @@ export function givenName(langId: string, gender: Gender, seed: number): string 
   // Two-element names (Aethel+red, Vladi+mir) — the way most of these cultures really named people —
   // and hybrids: sounds + a second element (Bry+mund), or a first element + an ending (Thor+ir).
   const el = ELEMENTS[lang.id];
+  // The best-sounding candidate is kept in case none passes the sound check.
+  let best = "", bestScore = -Infinity;
+  const consider = (w: string, check: boolean): string | null => {
+    if (!okWord(lang, w, 3, 11)) return null;
+    if (!check || soundsNative(lang, w)) return cap(w);
+    const sc = nativeScore(lang, w);
+    if (sc > bestScore) { bestScore = sc; best = cap(w); }
+    return null;
+  };
   if (el && roll < 0.82) {
     for (let t = 0; t < 30; t++) {
       const r = rng(seed + t * 6151);
       const mode = roll < 0.5 ? 0 : roll < 0.7 ? 1 : 2;
       const first = mode === 1 ? word(lang, r, 1) : pick(r, el.first).toLowerCase();
       const second = mode === 2 ? pick(r, lang.endings[gender]) : pick(r, el[gender]);
-      const w = join(first, second);
-      if (okWord(lang, w, 3, 11)) return cap(w);
+      // Two real elements need no check beyond the seam; hybrids must sound native.
+      const ok = consider(join(first, second), mode !== 0 || /(\w{2,3})\1/.test(first + second));
+      if (ok) return ok;
     }
   }
   for (let t = 0; t < 40; t++) {
     const r = rng(seed + t * 7919);
     const [lo, hi] = lang.syllables;
     const syl = lo + Math.floor(r() * (hi - lo + 1)) - 1; // the ending is the last syllable
-    const w = join(word(lang, r, Math.max(1, syl)), pick(r, lang.endings[gender]));
-    if (okWord(lang, w)) return cap(w);
+    const ok = consider(join(word(lang, r, Math.max(1, syl)), pick(r, lang.endings[gender])), true);
+    if (ok) return ok;
   }
+  if (best) return best;
   return lang.classic ? pick(r0, lang.classic[gender]) : cap(pick(r0, lang.endings[gender]) + "a");
 }
 
@@ -190,9 +207,10 @@ function ruleSurname(lang: Language, gender: Gender, seed: number, r: () => numb
     case "house": return `House ${givenName(lang.id, r() < 0.5 ? "male" : "female", seed ^ 0xaa)}`;
     case "particle": return `${pick(r, d.length ? d : [lang.house.particle ?? "of"])} ${settlementName(lang.id, seed ^ 0x99, false)}`;
     case "built": {
-      for (let t = 0; t < 10; t++) {
-        const w = cap(join(word(lang, r, 1 + (r() < 0.45 ? 1 : 0)), pick(r, d)));
-        if (okWord(lang, w, 4, 12)) return w;
+      for (let t = 0; t < 20; t++) {
+        const stem = word(lang, r, 1 + (r() < 0.45 ? 1 : 0));
+        const w = cap(join(stem, pick(r, d)));
+        if (okWord(lang, w, 4, 12) && soundsNative(lang, stem, 0.2)) return w;
       }
       return cap(pick(r, lang.place.roots).toLowerCase() + d[0]);
     }
@@ -296,9 +314,9 @@ export function deity(langId: string, seed: number): { name: string; title: stri
   let name = "";
   for (let t = 0; t < 20 && !name; t++) {
     const w = cap(join(word(lang, r, 1 + (r() < 0.5 ? 1 : 0)), pick(r, ends)));
-    if (okWord(lang, w, 3, 9)) name = w;
+    if (okWord(lang, w, 3, 9) && soundsNative(lang, w, 0.2)) name = w;
   }
-  name ||= cap(pick(r, lang.place.roots));
+  name ||= cap(join(pick(r, lang.place.roots).toLowerCase(), pick(r, ends)));
   const title = r() < 0.5 && lang.gods ? pick(r, lang.gods.titles) : pick(r, DIVINE_TITLES);
   return { name, title, domain: pick(r, DOMAINS) };
 }
@@ -335,7 +353,7 @@ export function weaponName(langId: string, seed: number): string {
   if (roll < 0.85) return `the ${pick(r, VOCAB.Adj!)} ${kind}`;
   for (let t = 0; t < 10; t++) {
     const w = cap(word(lang, r, 2));
-    if (okWord(lang, w, 4, 9)) return w;
+    if (okWord(lang, w, 4, 9) && soundsNative(lang, w)) return w;
   }
   return `the ${kind} of ${root(lang, r)}`;
 }
@@ -363,8 +381,9 @@ export function blazon(seed: number): string {
  * A motto: the culture's own (a third of the time), the shared grammar of mottos (half), or a saying in the
  * people's own tongue with its meaning ("Dur grom akh — Stone remembers").
  */
-export function motto(langId: string, seed: number): string {
+export function motto(langId: string, seed0: number): string {
   const lang = languageById(langId);
+  const seed = nameSeed(seed0, lang.id, "motto");
   const r = rng(seed ^ 0x3077);
   const roll = r();
   if (roll < 0.33) return cap(fill(pick(r, lang.mottos), lang, seed));
@@ -374,9 +393,9 @@ export function motto(langId: string, seed: number): string {
   const words: string[] = [];
   for (let i = 0; i < Math.min(5, Math.max(2, Math.round(n * 0.75))); i++) {
     let w = "";
-    for (let t = 0; t < 8 && !w; t++) {
-      const x = word(lang, r, 1 + (r() < 0.35 ? 1 : 0));
-      if (x.length >= 2 && x.length <= 8 && !AVOID_DEFAULT.test(x) && !BAD.test(x)) w = x;
+    for (let t = 0; t < 16 && !w; t++) {
+      const x = word(lang, r, 1 + (r() < 0.4 ? 1 : 0));
+      if (x.length >= 3 && x.length <= 8 && !AVOID_DEFAULT.test(x) && !BAD.test(x) && soundsNative(lang, x, 0.3)) w = x;
     }
     words.push(w || pick(r, lang.place.roots).toLowerCase());
   }
@@ -388,7 +407,8 @@ export function motto(langId: string, seed: number): string {
  * {Saint} a saint, {God} a god, {GeoWord} a land word; {Adj}, {Beast}, {Tree}… from vocab.ts; any other slot
  * from the language's own words (its mottos).
  */
-export function fill(template: string, lang: Language, seed: number, geo = false, shared = false): string {
+export function fill(template: string, lang: Language, seed0: number, geo = false, shared = false): string {
+  const seed = nameSeed(seed0, lang.id);
   const r = rng(seed ^ 0xf111);
   const used = new Set<string>();
   let n = 0;
@@ -404,14 +424,11 @@ export function fill(template: string, lang: Language, seed: number, geo = false
       case "Place": w = settlementName(lang.id, s, false); break;
       case "Saint": w = saintName(lang.id, s); break;
       case "God": w = deity(lang.id, s).name; break;
-      case "Verb": w = pick(r, VERB); break;
-      case "Verb3": w = pick(r, VERB3); break;
-      case "When": w = pick(r, PREP_PLACE); break;
       case "GeoWord": w = pick(r, ["North", "South", "Marches", "Pass", "Wall", "Ford", "Deep", "Coast", "Border", "Gate", "Mountains", "Wilds"]); break;
       default: {
         // The language's own words for its mottos; shared words (capitalised) for everything else.
         const own = shared && r() < 0.6 ? undefined : lang.words[slot];
-        const list = own ?? VOCAB[slot] ?? lang.words[slot.toLowerCase()] ?? VOCAB[cap(slot)] ?? ["honour"];
+        const list = own ?? MOTTO_WORDS[slot] ?? VOCAB[slot] ?? lang.words[slot.toLowerCase()] ?? VOCAB[cap(slot)] ?? ["honour"];
         w = pick(r, list);
         for (let t = 0; t < 4 && used.has(w) && list.length > 1; t++) w = pick(r, list);
         if (slot[0] === slot[0]!.toLowerCase() && VOCAB[cap(slot)] && !lang.words[slot]) w = w.toLowerCase();

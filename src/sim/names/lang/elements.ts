@@ -36,7 +36,7 @@ export const ELEMENTS: Record<string, Elements> = {
   },
   fenfolk: {
     first: ["Ger", "Hid", "Jel", "Folk", "Wy", "Douw", "Aert", "Sjo", "Wout", "Joost", "Pie", "Maar", "Ee", "Tjal", "Bon", "Sib", "Rem", "Ub", "Lam", "Hen", "Oed", "Rink", "Tie", "Wil", "Gerb", "Haik", "Ids", "Jap", "Kor", "Okk", "Sjoe", "Tet"],
-    male: ["ert", "bout", "brand", "win", "mar", "ard", "o", "en", "rik", "olt", "and", "elm", "ger", "jan", "bren", "rd", "ke", "le", "mer", "es", "dert", "bald"],
+    male: ["ert", "bout", "brand", "win", "mar", "ard", "o", "en", "rik", "olt", "and", "elm", "ger", "jan", "bren", "ke", "le", "mer", "es", "dert", "bald"],
     female: ["ke", "tje", "a", "ina", "je", "ske", "lien", "trud", "mie", "da", "wyn", "elke", "rina", "ske", "tsje", "dina", "etje", "wiep", "rich"],
   },
   rusk: {
@@ -159,6 +159,9 @@ const MORE: Record<string, Partial<Elements>> = {
   sandborn: { first: ["Ahm", "Bas", "Dav", "Fir", "Ghaz", "Hak", "Isk", "Jaf", "Kav", "Lut", "Mir", "Nur", "Omar", "Qas", "Rust", "Shah", "Tah", "Vah", "Yus", "Zein"], male: ["ad", "ar", "ood", "an", "iz", "am", "ush", "deh"], female: ["eh", "ira", "aneh", "ine", "ana", "ide", "ara", "ush"] },
   saltborn: { first: ["Arz", "Bleiz", "Dew", "Erw", "Gael", "Iwen", "Jos", "Kaou", "Lukaz", "Malo", "Nedel", "Paol", "Riok", "Salaun", "Tual", "Yezek"], male: ["ann", "ic", "ec", "an", "ol", "uz"], female: ["ez", "enn", "ig", "a", "elle", "ane"] },
   woodfolk: { first: ["Eino", "Hann", "Inkeri", "Joni", "Kaar", "Lauri", "Mikk", "Niil", "Ossi", "Pek", "Riik", "Sant", "Teem", "Urh", "Vill", "Algir", "Ram", "Vyt", "Zyg", "Tom"], male: ["o", "i", "as", "us", "ko", "vi", "mo"], female: ["a", "i", "e", "ne", "ja", "le", "te"] },
+  seaelf: { first: ["Brine", "Cael", "Coral", "Dun", "Eir", "Fael", "Gul", "Hael", "Isl", "Kelp", "Lun", "Mael", "Naut", "Oce", "Pel", "Ril", "Sea", "Shal", "Spray", "Ther", "Ul", "Ves", "Wae", "Ysl"], male: ["andor", "aris", "ennon", "ilar", "orrin", "uan", "ellen", "arion"], female: ["ara", "enna", "ilis", "orra", "ywen", "aelle", "issa", "inae"] },
+  ashorc: { first: ["Brak", "Char", "Dhar", "Emb", "Gur", "Hakh", "Kor", "Lokh", "Murr", "Nakh", "Ogh", "Rukh", "Skal", "Thul", "Ukh", "Vor", "Yag", "Zhar", "Ash", "Cind", "Smok", "Drak"], male: ["gar", "dum", "akh", "ur", "mak", "tor", "nul", "ash"], female: ["ari", "uma", "esha", "ka", "ra", "na", "itha", "aya"] },
+  riverling: { first: ["Brook", "Cress", "Dab", "Ebb", "Fin", "Gud", "Hob", "Jib", "Kip", "Lob", "Minn", "Ned", "Ott", "Perch", "Quill", "Rud", "Sedge", "Tench", "Wad", "Wren"], male: ["kin", "wick", "ley", "o", "by", "ard", "ton", "y"], female: ["a", "ie", "elle", "ina", "ly", "wyn", "ette", "y"] },
   crag: { first: ["Andoni", "Bitor", "Danel", "Eder", "Ganix", "Haritz", "Imanol", "Jon", "Kepa", "Luken", "Manex", "Oinatz", "Peio", "Xabi", "Zigor"], male: ["tz", "ko", "an", "en", "ix", "ol"], female: ["ne", "a", "itz", "e", "ia", "ari"] },
   elven: { first: ["Aerin", "Bel", "Ciar", "Dael", "Ere", "Feyr", "Gwae", "Ilar", "Lae", "Maeg", "Nael", "Oril", "Phae", "Rael", "Sael", "Tirn", "Uval", "Vael", "Wyl", "Xil", "Yae", "Zeph"], male: ["andir", "ennor", "orin", "ithar", "aelor", "ivan", "amir", "unor"], female: ["anna", "ewyn", "ilith", "oriel", "ysse", "aenna", "imae", "ilaith"] },
   drow: { first: ["Aun", "Belv", "Chess", "Dril", "Elv", "Ghel", "Haer", "Iymr", "Jhul", "Krae", "Lael", "Mazr", "Nhil", "Olor", "Pell", "Quil", "Rauv", "Sabr", "Tzar", "Ulv", "Vhal", "Xun", "Yaz", "Zesh"], male: ["oz", "ryn", "dar", "aun", "ozz", "ym", "rath"], female: ["ae", "yne", "ra", "eth", "ira", "inra", "dra"] },
@@ -166,6 +169,34 @@ const MORE: Record<string, Partial<Elements>> = {
   orcish: { first: ["Agh", "Bash", "Crag", "Dag", "Fang", "Gnash", "Hak", "Jar", "Kill", "Lurk", "Mash", "Nug", "Obl", "Prak", "Rip", "Snag", "Tusk", "Uth", "Vrak", "Wurg", "Yag", "Zub"], male: ["gul", "bur", "nash", "grub", "dak", "rog", "zag", "kul"], female: ["ka", "gha", "sha", "ru", "za", "ga"] },
   halfling: { first: ["Bilt", "Dudo", "Erl", "Fosco", "Hug", "Isen", "Jem", "Kip", "Largo", "Mosc", "Nob", "Otho", "Pud", "Ror", "Seth", "Tod", "Ulf", "Wilc", "Bree", "Cam", "Dahl", "Fay", "Ivy", "Junip", "Kit", "Lob", "Mim", "Nim", "Pansy", "Quill", "Rue", "Saff", "Tilly", "Wyn"], male: ["o", "ick", "ard", "bert", "y", "kin", "son"], female: ["ie", "a", "y", "et", "ina", "bell", "mae", "ly"] },
 };
+/** A third helping for the peoples whose names were thinnest. */
+const EXTRA: Record<string, Partial<Elements>> = {
+  dwarven: {
+    first: ["Agn", "Bard", "Bodr", "Dalg", "Dorg", "Eitr", "Fjal", "Gald", "Gorm", "Hagr", "Hjorg", "Isarn", "Joth", "Kagr", "Karl", "Kvas", "Magn", "Mund", "Nidr", "Oddg", "Ragn", "Rolf", "Sindr", "Skald", "Snorr", "Stur", "Tyrd", "Ulb", "Vagn", "Vigr", "Yngr", "Bjarg", "Drom", "Fross", "Galm", "Hrod", "Jorm", "Kald", "Lodr", "Muld", "Ruld", "Strom", "Thrym", "Ugr", "Varg", "Bram", "Dorr", "Grom"],
+    male: ["ak", "bald", "bek", "bor", "dal", "din", "drik", "fast", "garn", "helm", "kil", "mar", "nir", "orm", "rak", "ram", "stein", "thor", "ulf", "vin", "vor", "wald", "unn", "ek"],
+    female: ["borg", "dra", "fra", "gerd", "gunn", "heid", "laug", "rinda", "runa", "thild", "ve", "veig", "vor", "unn", "a", "ja", "ny", "ra", "sa", "ta"],
+  },
+  orcish: {
+    first: ["Ark", "Brug", "Durz", "Ghaz", "Hork", "Kurg", "Murz", "Narg", "Orb", "Rukh", "Shag", "Snag", "Thrug", "Ulg", "Vrug", "Yarg", "Zurg", "Dush", "Gaz", "Gol", "Kar", "Mug", "Nub", "Ozg", "Rag", "Sha", "Ugl", "Zak"],
+    male: ["arg", "dak", "ghul", "gul", "kash", "mak", "nar", "ok", "rash", "rok", "shak", "tar", "uk", "urz", "zak", "zug"],
+    female: ["agha", "ash", "atha", "ga", "ka", "gra", "osha", "rusha", "uga", "urka", "za", "zha"],
+  },
+  halfling: {
+    first: ["Ambr", "Ard", "Bard", "Benn", "Bram", "Cal", "Cob", "Dain", "Dell", "Edd", "Ferd", "Garr", "Hal", "Harl", "Iv", "Jas", "Ket", "Lark", "Lyd", "Mabb", "Morr", "Nett", "Olly", "Perr", "Quin", "Ralf", "Sim", "Tibb", "Tom", "Tull", "Vinn", "Wat", "Will", "Aster", "Bess", "Bry", "Cis", "Dor", "Els", "Flor", "Gert", "Het", "Jin", "Kit", "Let", "Mag", "Nan", "Op", "Pru", "Ros", "Suk", "Tess", "Win"],
+    male: ["ric", "wick", "by", "ham", "ley", "well", "kins", "nell", "worth", "mond", "ias", "ry", "ford", "ock", "ton", "win"],
+    female: ["ie", "ina", "etta", "ella", "anne", "lyn", "rose", "mae", "bell", "dina", "ly", "isa", "a", "et"],
+  },
+  northfolk: {
+    first: ["Aesk", "Bolv", "Brynj", "Egil", "Eyst", "Finnb", "Gizur", "Grjot", "Hafl", "Hoskuld", "Hrut", "Illug", "Jokul", "Kalf", "Lyting", "Mord", "Ospak", "Ref", "Saem", "Skapt", "Starkad", "Thorg", "Ulfh", "Vemund", "Ari", "Bersi", "Gest", "Hord", "Ketil", "Ljot", "Ozur", "Sigt", "Tind", "Vagn"],
+    male: ["mund", "olf", "ar", "geir", "rek", "ketil", "bjorn", "grim", "steinn", "vard", "ulf", "kell", "thor", "valdi", "brandr", "frodi"],
+    female: ["hildr", "rid", "dis", "bjorg", "gunn", "ny", "veig", "laug", "unn", "elf", "katla", "frida", "ey", "thora", "gerd", "sif"],
+  },
+};
+for (const [id, more] of Object.entries(EXTRA)) {
+  const e = ELEMENTS[id];
+  if (!e) continue;
+  for (const k of ["first", "male", "female"] as const) for (const x of more[k] ?? []) if (!e[k].includes(x)) e[k].push(x);
+}
 for (const [id, more] of Object.entries(MORE)) {
   const e = ELEMENTS[id];
   if (!e) continue;
