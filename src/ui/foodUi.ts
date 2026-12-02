@@ -1,0 +1,94 @@
+// v0.5 food and markets in the interface: the top bar's Food, Materials and Mana, a town's
+// granary, and the Markets window.
+import type { FoodAccount } from "../sim/game/food";
+import { FAMINE_DEATHS, foodStored, granaryCap, realmStoreCap } from "../sim/game/food";
+import { FOOD_PRICE, MARKET_DUES, marketHolder, marketOf, type Market } from "../sim/game/markets";
+import { GROUP_COLORS, GROUP_NAMES, RESOURCES, casillaOutput, resourceOf } from "../sim/game/resources";
+import type { GameState } from "../sim/game/types";
+import { formatCount } from "../render/labels";
+import { partsTip } from "./tooltip";
+
+const BASE = import.meta.env.BASE_URL;
+export const resIcon = (id: string, cls = "resIcon") => `<img class="${cls}" src="${BASE}icons/resources/${id}.png" alt="" />`;
+
+/** The parts of a month's food account, for tooltips. */
+export function foodParts(a: FoodAccount): { label: string; value: number }[] {
+  return [
+    { label: "Grown", value: a.grown },
+    { label: "Eaten", value: -a.eaten },
+    { label: a.stores >= 0 ? "Taken from stores" : "Put into stores", value: a.stores },
+    { label: a.traded >= 0 ? "Bought at the market" : "Sold at the market", value: a.traded },
+    { label: "Missing (famine)", value: -a.missing },
+  ];
+}
+
+/** Monthly output of a realm's cells by resource, for the top bar and the Markets window. */
+export function realmOutput(state: GameState, realm: number): Map<string, number> {
+  const out = new Map<string, number>();
+  const o = state.countyOwner;
+  for (let c = 0; c < o.length; c++) {
+    if (o[c] !== realm) continue;
+    const units = casillaOutput(state, c);
+    if (units) {
+      const id = resourceOf(state, c)!.id;
+      out.set(id, (out.get(id) ?? 0) + units);
+    }
+  }
+  return out;
+}
+
+const MANA_SOURCES: Record<string, number> = { mana_crystals: 1, runestone: 0.5, spirit_herbs: 0.5, elderwood: 0.25 };
+
+/** Top bar: Food (stores and last month's net), Materials and Mana (monthly output). */
+export function topBarGoods(state: GameState, realm: number): { food: number; foodNet: number; foodTip: string; famine: boolean; materials: number; materialsTip: string; mana: number; manaTip: string } {
+  const r = state.realms[realm]!;
+  const acc = r.foodAcc;
+  const stored = foodStored(state, realm);
+  let granaries = 0, granaryRoom = 0;
+  for (let c = 0; c < state.geo.count; c++) {
+    const k = state.counties[c]!;
+    if (state.countyOwner[c] !== realm || !k.foodAcc) continue;
+    granaries += k.food ?? 0;
+    granaryRoom += granaryCap(k, k.foodAcc.eaten);
+  }
+  const net = acc ? acc.grown - acc.eaten : 0;
+  const m = r.capital >= 0 ? marketOf(state, r.capital) : undefined;
+  const note = `Stored: ${formatCount(granaries)} / ${formatCount(granaryRoom)} in your towns' granaries, ${formatCount(r.food ?? 0)} / ${formatCount(realmStoreCap(state, realm))} in the realm's stores. A unit feeds one person for a month.<br>`
+    + `Surplus fills the granaries, then the realm's stores, then is sold at the market${m ? ` (${m.name}, ×${(m.foodPrice / FOOD_PRICE).toFixed(2)} price)` : ""}. Shortfalls are taken back the same way, then bought while you have gold. What is still missing is famine: ${Math.round(FAMINE_DEATHS * 100)} % of the unfed die each month.`;
+  const foodTip = partsTip("Food last month", acc ? foodParts(acc) : [], net, "net", note, 0);
+  const out = realmOutput(state, realm);
+  const mats = RESOURCES.filter((x) => x.group === "materials" && out.get(x.id));
+  const materials = mats.reduce((s, x) => s + out.get(x.id)!, 0);
+  const materialsTip = partsTip("Materials a month", mats.map((x) => ({ label: x.name, value: out.get(x.id)! })), materials, "units",
+    "Timber, stone, clay, iron and the rest, from worked cells. Sold at your market for now; buildings will use them later.");
+  const manaParts = Object.entries(MANA_SOURCES).filter(([id]) => out.get(id)).map(([id, w]) => ({ label: RESOURCES.find((x) => x.id === id)!.name, value: out.get(id)! * w }));
+  const mana = manaParts.reduce((s, p) => s + p.value, 0);
+  const manaTip = partsTip("Mana a month", manaParts, mana, "", "Drawn from mana crystals, runestones, spirit herbs and elderwood. What mana does is still to be designed.");
+  return { food: stored, foodNet: net, foodTip, famine: (acc?.missing ?? 0) > 0, materials, materialsTip, mana, manaTip };
+}
+
+/** The Markets window body: your market, its prices, and your goods. */
+export function marketsWindow(state: GameState, realm: number, row: (l: string, v: string, tip?: string) => string, section: (t: string) => string): string {
+  const r = state.realms[realm]!;
+  const m = r.capital >= 0 ? marketOf(state, r.capital) : undefined;
+  if (!m) return `<div class="spSub">Your realm has no market yet: found a town first.</div>`;
+  const holder = state.realms[marketHolder(state, m)];
+  const who = holder?.alive ? holder.name : "nobody";
+  let h = row("Your market", m.name, `<div class="tipTitle">${m.name}</div>Markets are drawn around the greatest towns, by distance over land and sea. Every member sells its goods and food here; the holder of the market town takes ${Math.round(MARKET_DUES * 100)} % of all the trade as dues. Conquer the market town to hold the market.`);
+  h += row("Market town held by", who + (holder?.id === realm ? " (you: you take its dues)" : ""));
+  h += row("Trade last month", `${formatCount(m.trade)} gold`);
+  h += row("Food", `×${(m.foodPrice / FOOD_PRICE).toFixed(2)} price · ${formatCount(m.stock)} in the traders' stores`, `<div class="tipTitle">Food price</div>Dear when the region eats more than it grows (averaged over half a year), cheap when it has plenty. Traders' stores spoil a little each month.`);
+  const out = realmOutput(state, realm);
+  h += section("Prices here");
+  h += `<div class="spSub">×1 is the usual price. A good the region lacks is dear here — a good to bring in later by caravan; a good it has plenty of is cheap. Food is sold as one good, at the food price above.</div>`;
+  const rows = RESOURCES.filter((x) => x.group !== "food").map((x) => ({ x, p: m.prices[x.id] ?? 1, mine: out.get(x.id) ?? 0 })).sort((a, b) => (b.mine ? 1 : 0) - (a.mine ? 1 : 0) || b.p - a.p);
+  h += `<table class="spTable priceTable"><tr><th></th><th>Good</th><th>Price</th><th>You make</th></tr>` + rows.map(({ x, p, mine }) => {
+    const [cr, cg, cb] = GROUP_COLORS[x.group];
+    const arrow = p > 1.15 ? `<img class="tiny" src="${BASE}icons/economy/price_up.png" alt="up" />` : p < 0.87 ? `<img class="tiny" src="${BASE}icons/economy/price_down.png" alt="down" />` : "";
+    return `<tr class="${mine ? "me" : ""}" title="${GROUP_NAMES[x.group]} · base ${x.price} gold"><td>${resIcon(x.id)}</td><td style="color:rgb(${cr},${cg},${cb})">${x.name}</td><td>×${p.toFixed(2)} ${arrow}</td><td>${mine ? `${mine.toFixed(1)}/mo` : "—"}</td></tr>`;
+  }).join("") + `</table>`;
+  return h;
+}
+
+/** Name and colour hue of a market, for the map mode legend. */
+export const marketLabel = (m: Market) => m.name;

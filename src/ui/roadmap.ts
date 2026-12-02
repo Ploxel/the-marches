@@ -37,7 +37,7 @@ export const ROADMAP: Step[] = [
     items: [
       ["Slow realistic growth, war damage, refugees, siege hunger", true],
       ["Resources per cell — scarce and unequal, the root of trade", false],
-      ["Goods, markets and prices by scarcity; food in local, regional and market stores", false],
+      ["Markets and prices by scarcity; food in granaries, realm stores and the market, with famine", true],
       ["Caravans along roads; armies fed from the land and their supply lines", false],
       ["Weather you can see: moving clouds, storms, snow", false],
       ["Settings: music volume, interface scale, autosave, edge pan", true],

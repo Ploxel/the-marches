@@ -31,6 +31,9 @@ import { BUILDINGS, BUILDING_IDS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, 
 import { titlesOf } from "../sim/game/duchies";
 import { COUNTY_RADIUS, DUCHY_COST, DUCHY_MAX_COUNTIES, claimDuchyBlocker, countyTitleOf, duchyBlocker, duchyCandidates, duchyCountiesHeld, duchyOf, titleHeld } from "../sim/game/titles";
 import { askName } from "./nameDialog";
+import { FAMINE_DEATHS, GRANARY_MONTHS, granaryCap } from "../sim/game/food";
+import { FOOD_PRICE, MARKET_DUES, marketHolder, marketOf } from "../sim/game/markets";
+import { foodParts } from "./foodUi";
 import { EMPIRE_COST, KINGDOM_COST, RANK_TITLE, claimHighBlocker, empireOf, highBlocker, highCandidates, highPartsHeld, highTitleList, kingdomOf, realmRank, type HighTier } from "../sim/game/highTitles";
 import { FIELD_COST, FIELD_DAYS, fieldBlocker, fieldTown, fieldsAllowed, fieldsOf } from "../sim/game/fields";
 import { LEVY_SHARE, TAX_SHARE, vassalTribute } from "../sim/game/economy";
@@ -235,6 +238,9 @@ function onAction(act: string, arg: string): void {
     case "winMaa":
       openMenAtArms();
       return;
+    case "openWin":
+      openWindow(arg);
+      return;
     case "selectArmy":
       selectArmyHook(Number(arg));
       return;
@@ -356,6 +362,7 @@ function renderCounty(state: GameState, id: number): string {
       `Now ${formatCount(county.population)}.<br>${why}<br>Growth is slow (a few % a year at most); new towns fill mostly by migration from towns connected to them.`, 0);
     html += `<div class="spRow"${tipAttr(tip)}><span>Population <span class="rate">${sign(total)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
     if (county.devastation && county.devastation > 0.02) html += `<div class="spRow"><span>War damage</span>${bar(county.devastation * 100, "#d0573f")}<b>${Math.round(county.devastation * 100)}%</b></div>`;
+    html += granaryRow(state, id);
   } else if (county.population > 0) html += `<div class="spRow"><span>Population</span><b>${formatCount(county.population)}</b></div>`;
   html += `<div class="spRow"><span>Area</span><b>${formatCount(km2)} km²</b></div>`;
   html += holdingView(state, id, mine || owner.kind !== "minor");
@@ -488,6 +495,26 @@ function resourceRow(state: GameState, id: number): string {
   const tip = `<div class="tipTitle">${r.name}</div>${GROUP_NAMES[r.group]} · base price ${r.price} gold${derived.length ? ` · also gives ${derived.join(", ")}` : ""}<br>${use}<br>${units ? `Yields ${units.toFixed(2)} a month.` : "Not worked yet: found a town here or work the land."}`;
   const [cr, cg, cb] = GROUP_COLORS[r.group];
   return `<div class="spRow resRow"${tipAttr(tip)}><span>Resource</span><b><img class="resIcon" src="${import.meta.env.BASE_URL}icons/resources/${r.id}.png" alt="" style="border-color:rgb(${cr},${cg},${cb})" />${r.name}${units ? ` <span class="spSub">${units.toFixed(1)}/mo</span>` : ""}</b></div>`;
+}
+
+/** v0.5: a settlement's granary and last month's food, and its market. */
+function granaryRow(state: GameState, id: number): string {
+  const c = state.counties[id]!;
+  const m = marketOf(state, id);
+  let out = "";
+  if (c.foodAcc) {
+    const a = c.foodAcc;
+    const cap = granaryCap(c, a.eaten);
+    const net = a.grown - a.eaten;
+    const hungry = (c.hunger ?? 0) > 0.01;
+    const note = `This town feeds on its own cell and the fields it works. Its granary holds ${GRANARY_MONTHS} months of food, +1 per settlement level. A surplus fills it, then the realm's stores, then is sold; a shortfall is taken back the same way.${hungry ? `<br><b>Famine:</b> ${Math.round((c.hunger ?? 0) * 100)} % of its people went unfed last month; ${Math.round(FAMINE_DEATHS * 100)} % of them die and the town stops growing.` : ""}`;
+    out += `<div class="spRow"${tipAttr(partsTip("Food last month", foodParts(a), net, "net", note, 0))}><span>Granary <span class="rate" style="${net < 0 ? "color:var(--red)" : ""}">${net >= 0 ? "+" : ""}${formatCount(net)}/mo</span></span>${bar(((c.food ?? 0) / Math.max(1, cap)) * 100, hungry ? "#d0573f" : "#c9a55a")}<b>${formatCount(c.food ?? 0)} / ${formatCount(cap)}</b></div>`;
+  }
+  if (m && (c.foodAcc || m.centre === id)) {
+    const holder = state.realms[marketHolder(state, m)];
+    out += `<div class="spRow"${tipAttr(`<div class="tipTitle">${m.name}</div>Food ×${(m.foodPrice / FOOD_PRICE).toFixed(2)} price · trade ${formatCount(m.trade)} gold last month. The market town is held by ${holder?.alive ? holder.name : "nobody"}, who takes ${Math.round(MARKET_DUES * 100)} % dues. Prices in the Markets window.`)}><span>Market</span><b>${m.centre === id ? "★ " : ""}${m.name}</b></div>`;
+  }
+  return out;
 }
 
 /** v0.5: what draws (or doesn't draw) settlers to this casilla. */

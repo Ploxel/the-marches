@@ -3,6 +3,7 @@
 // inside realm borders (lines themselves are vector, see borders.ts), and a hatched
 // tint on counties being settled. Only counties whose owner changed (and
 // their neighbours) are repainted.
+import { fieldsOf } from "../sim/game/fields";
 import type { GameState } from "../sim/game/types";
 import { topLiege } from "../sim/game/territory";
 import { countyTax } from "../sim/game/economy";
@@ -17,13 +18,15 @@ const BAND_ALPHA = 90;
 const HOVER_BOOST = 45;
 
 /** Map modes (v0.3): what the overlay colours counties by. */
-export const MAP_MODES = ["political", "terrain", "land", "resources", "soil", "sites", "population", "wealth", "development", "control"] as const;
+export const MAP_MODES = ["political", "terrain", "land", "resources", "markets", "food", "soil", "sites", "population", "wealth", "development", "control"] as const;
 export type MapMode = (typeof MAP_MODES)[number];
 export const MAP_MODE_LABEL: Record<MapMode, string> = {
   political: "Political",
   terrain: "Terrain",
   land: "Land use",
   resources: "Resources",
+  markets: "Markets",
+  food: "Food",
   soil: "Soil",
   sites: "Good sites",
   population: "Population",
@@ -58,6 +61,14 @@ export function rampColor(t: number): [number, number, number] {
   const f = x - k;
   const a = RAMP[k]!, b = RAMP[k + 1]!;
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+function hsl(h: number, s: number, l: number): [number, number, number] {
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [f(0), f(8), f(4)];
 }
 
 function rgb(color: number): [number, number, number] {
@@ -150,7 +161,24 @@ export class TerritoryOverlay {
     this.repaintAll();
   }
 
+  /** Food mode: the town each cell feeds (−1 none), rebuilt on each repaint. */
+  private foodTown = new Int32Array(0);
+  private realmGranaries = new Map<number, number>();
+
   private repaintAll(): void {
+    if (this.mode === "food") {
+      const n = this.state.geo.count;
+      this.foodTown = new Int32Array(n).fill(-1);
+      this.realmGranaries.clear();
+      for (let c = 0; c < n; c++) {
+        const k = this.state.counties[c]!;
+        if (!k.foodAcc) continue;
+        const o = this.state.countyOwner[c]!;
+        this.realmGranaries.set(o, (this.realmGranaries.get(o) ?? 0) + (k.food ?? 0));
+        this.foodTown[c] = c;
+        for (const f of fieldsOf(this.state, c)) this.foodTown[f] = c;
+      }
+    }
     const d = DATA[this.mode];
     const n = this.state.geo.count;
     if (d) {
@@ -312,6 +340,32 @@ export class TerritoryOverlay {
       else {
         [r, g, b] = GROUP_COLORS[res.group];
         a = casillaOutput(this.state, county) > 0 ? 235 : 170;
+      }
+    } else if (this.mode === "markets") {
+      // v0.5: each market region in its own colour; the market towns stand out.
+      const m = this.state.cellMarket?.[county] ?? -1;
+      if (m < 0) [r, g, b, a] = [40, 34, 28, 90];
+      else if (this.state.markets![m]!.centre === county) [r, g, b, a] = [255, 214, 90, 255];
+      else {
+        [r, g, b] = hsl((m * 137.5) % 360, 0.55, 0.5);
+        a = this.state.countyOwner[county] ? 175 : 110;
+      }
+    } else if (this.mode === "food") {
+      // v0.5: months of food in each town's granary (its fields share its colour); famine in red.
+      const t = this.foodTown[county] ?? -1;
+      const k = t >= 0 ? this.state.counties[t]! : null;
+      const owner = this.state.realms[this.state.countyOwner[county]!];
+      if (!k?.foodAcc && owner?.foodAcc?.eaten) {
+        // Land no town feeds from: the realm's stores, dimmer.
+        const months = ((owner.food ?? 0) + (this.realmGranaries.get(owner.id) ?? 0)) / owner.foodAcc.eaten;
+        const f = Math.min(1, months / 4);
+        [r, g, b, a] = owner.foodAcc.missing > 0 ? [200, 40, 30, 150] : [Math.round(220 - 150 * f), Math.round(150 + 40 * f), Math.round(60 - 10 * f), 130];
+      } else if (!k?.foodAcc) [r, g, b, a] = [40, 34, 28, this.state.countyOwner[county] ? 110 : 70];
+      else if ((k.hunger ?? 0) > 0.01) [r, g, b, a] = [200, 40, 30, 230];
+      else {
+        const months = (k.food ?? 0) / Math.max(1, k.foodAcc.eaten);
+        const f = Math.min(1, months / 4);
+        [r, g, b, a] = [Math.round(220 - 150 * f), Math.round(150 + 40 * f), Math.round(60 - 10 * f), t === county ? 240 : 190];
       }
     } else if (this.mode === "sites") {
       // v0.5 good sites by what they offer: harbour blue, river teal, ore grey, rich soil green; plain land dim.

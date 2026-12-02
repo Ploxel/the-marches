@@ -4,6 +4,7 @@
 // unequal on purpose — scarcity is what will drive trade. Hidden (◆) resources are unknown until
 // the casilla is settled (exploration and prospecting come later). Fixed per match: rebuilt from
 // the world and the seed, then saved (mines will deplete).
+import { priceAt } from "./markets";
 import { valueNoise } from "../world/subcells";
 import { Terrain } from "../world/terrain";
 import type { GameState } from "./types";
@@ -196,8 +197,9 @@ export function goodsIncome(state: GameState, realmCasillas: readonly number[]):
     const units = casillaOutput(state, c);
     if (!units) continue;
     const r = resourceOf(state, c)!;
-    if (r.group !== "food") byName.set(r.name, (byName.get(r.name) ?? 0) + units * r.price * SALE_SHARE);
-    for (const d of Object.values(DERIVED)) if (d.from === r.id) byName.set(d.name, (byName.get(d.name) ?? 0) + units * d.share * d.price * SALE_SHARE);
+    const mul = priceAt(state, c, r.id); // v0.5: the market's price for it
+    if (r.group !== "food") byName.set(r.name, (byName.get(r.name) ?? 0) + units * r.price * mul * SALE_SHARE);
+    for (const d of Object.values(DERIVED)) if (d.from === r.id) byName.set(d.name, (byName.get(d.name) ?? 0) + units * d.share * d.price * mul * SALE_SHARE);
   }
   const parts = [...byName.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
   return { total: parts.reduce((s, p) => s + p.value, 0), parts };

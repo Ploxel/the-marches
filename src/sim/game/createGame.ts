@@ -16,6 +16,7 @@ import { SITE, generateSites } from "./sites";
 import { generateResources } from "./resources";
 import { foundCounty, organizeStartingCounties } from "./titles";
 import { seedKingdoms } from "./highTitles";
+import { generateMarkets } from "./markets";
 import { seedFields } from "./fields";
 
 const START_POPULATION = 1500;
@@ -233,6 +234,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
 
   organizeStartingCounties(state); // v0.5: each starting town founds its county
   seedKingdoms(state); // v0.5: AI kingdoms start as kings
+  generateMarkets(state); // v0.5: market regions around the greatest towns
   for (const r of state.realms) if (r?.alive && r.capital >= 0) seedFields(state, r.capital); // and works its best land
   fillLevies(state);
   state.changed.length = 0;

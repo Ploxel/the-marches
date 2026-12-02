@@ -15,6 +15,7 @@ import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./
 import { createTitle } from "./duchies";
 import { createDuchy, renameTitle, titlesTick } from "./titles";
 import { debugCommand } from "./debug";
+import { foodTick } from "./food";
 import { claimHighTitle, createHighTitle, highTitleList, highTitlesTick } from "./highTitles";
 import { migrationTick } from "./migration";
 import { abandonFields, fieldsTick, startFields } from "./fields";
@@ -250,6 +251,7 @@ function stepDay(state: GameState): void {
   prof("vassalsTick", () => vassalsTick(state));
   prof("titlesTick", () => titlesTick(state));
   prof("highTitlesTick", () => highTitlesTick(state));
+  prof("foodTick", () => foodTick(state));
   fieldsTick(state);
   townSpreadTick(state);
   prof("countiesTick", () => countiesTick(state));

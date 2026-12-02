@@ -43,6 +43,11 @@ export interface Realm {
   tyranny: number;
   /** v0.4: trained men available to recruit and reinforce men-at-arms (EU5's manpower). Missing in old saves. */
   manpower?: number;
+  /** v0.5 food: the realm's stores (units: a person fed for a month), last month's account, food trade and market dues (gold/month). */
+  food?: number;
+  foodAcc?: import("./food").FoodAccount;
+  foodTrade?: number;
+  marketDues?: number;
 }
 
 /** D-63: a group of counties (CK3 duchy), generated per match. */
@@ -104,6 +109,11 @@ export interface County {
   /** v0.5: land cleared and worked by hand (fields of a nearby town). */
   worked?: boolean;
   fieldWorks?: { daysLeft: number } | null;
+  /** v0.5 food: a settlement's granary, its last month's account, the unfed share last month and when the famine began (−1 none). */
+  food?: number;
+  foodAcc?: import("./food").FoodAccount;
+  hunger?: number;
+  hungerSince?: number;
   /** v0.4 navy: a ship on the slipway (missing in old saves). */
   shipyard?: { type: ShipType; daysLeft: number } | null;
   /** Levies available to raise right now (D-42). */
@@ -363,6 +373,10 @@ export interface GameState {
   /** v0.5: kingdom titles (made of duchies) and empire titles (made of kingdoms). Missing in old saves. */
   kingdoms?: Duchy[];
   empires?: Duchy[];
+  /** v0.5 markets (EU5 style), the market of each cell (−1 none) and the month food was last reckoned. */
+  markets?: import("./markets").Market[];
+  cellMarket?: Int32Array;
+  foodMonth?: number;
   nextHoldingId: number;
   claims: Claim[];
   realms: Realm[]; // index = id, realms[0] is a placeholder

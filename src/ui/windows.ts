@@ -17,6 +17,8 @@ import { OBLIGATION_TEXT } from "../sim/game/vassals";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { SKY_NAMES } from "../sim/world/weather";
 import { formatCount } from "../render/labels";
+import { marketsWindow, topBarGoods } from "./foodUi";
+import { foodStored } from "../sim/game/food";
 import { partsTip, tipAttr } from "./tooltip";
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
@@ -35,6 +37,7 @@ export interface WindowDef {
 export const WINDOWS: WindowDef[] = [
   { id: "realm", label: "Realm", blurb: "Your kingdom, its titles and laws", key: "F1" },
   { id: "economy", label: "Economy", blurb: "Treasury, income and expenses", key: "F2" },
+  { id: "markets", label: "Markets", blurb: "Your market: prices by scarcity, food and goods" },
   { id: "military", label: "Military", blurb: "Levies, armies and men-at-arms", key: "F3" },
   { id: "diplomacy", label: "Diplomacy", blurb: "Realms, pacts, wars and peace", key: "F4" },
   { id: "vassals", label: "Vassals", blurb: "Those who hold land of you", key: "F5" },
@@ -121,8 +124,19 @@ export function renderWindow(state: GameState, id: string): string {
         return row(countyName(state, c.id), `${g1(tax)} <span class="dim">· harvest ×${(hv.season * hv.weather).toFixed(2)} · ${SKY_NAMES[hv.w.sky].toLowerCase()}</span>`);
       }).join("");
       if (vassalsOf(state, p.id).length) h += row("Vassal tribute", `+${g1(vassalTribute(state, p))}`);
-      h += section("Goods and markets");
-      h += soonBox("More than gold: grain, timber, stone, iron, wool, salt, horses. Markets, trade routes and a Victoria-style budget with tax and spending levels, all tied to seasons and weather.");
+      // v0.5: food and goods.
+      const acc = p.foodAcc;
+      h += section("Food");
+      h += row("In store", `${formatCount(foodStored(state, p.id))}`, topBarGoods(state, p.id).foodTip);
+      if (acc) h += row("Last month", `grown ${formatCount(acc.grown)} · eaten ${formatCount(acc.eaten)}${acc.missing ? ` · <span style="color:var(--red)">missing ${formatCount(acc.missing)}</span>` : ""}`);
+      h += `<button class="spBtn wide" data-act="openWin" data-arg="markets">Markets and prices</button>`;
+      h += section("Later");
+      h += soonBox("Caravans between markets, minting coin from copper, silver and gold (with inflation), mines that run out, and a Victoria-style budget.");
+      return h;
+    }
+    case "markets": {
+      let h = head("Markets", "Prices by scarcity · EU5 style");
+      h += marketsWindow(state, p.id, row, section);
       return h;
     }
     case "military": {

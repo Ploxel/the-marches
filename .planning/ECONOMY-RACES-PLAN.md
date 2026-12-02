@@ -30,7 +30,13 @@
 - **Several markets (EU5 model)**, each centred on a great city; regions drawn from geography; the centre passes
   to the next great city or to whoever conquers it. Start with routes, grow into EU5 markets (needed once
   valuables trade).
-- **Food in 3 layers** (town granary → regional store → market).
+- **Food in 3 layers** (town granary → regional store → market). **Built 2026-12-02** (`food.ts`, `markets.ts`):
+  the "regional" layer is the realm's stores; a unit of food feeds a person for a month; food grown = people ×
+  1.15 × harvest/weather/levies, capped by what the land holds (×1.3) so burned fields starve a full town;
+  granary 3 months (+1/level), realm stores 1.5 months; surplus sold at 70 % of the market price, shortfall bought
+  at +30 %; famine kills 12 %/month of the unfed. Markets: ~18 regions (spacing √(land/14)), prices
+  √(region's share of buyers / share of supply) softened, clamped 0.4–2.5; food price from eaten/grown (6-month
+  average)^1.5; the market town's holder takes 8 % of trade. Next: caravans between markets, mints, depletion.
 - **Armies** carry supply wagons with their own stock, refilled along supply routes from your towns; foraging in
   enemy land is allowed and devastates it. Weapons are paid in gold (simulated purchase), not resources.
 - **Estates**: peasants, burghers, clergy, nobles, with needs that feed revolts (race-specific estates later).

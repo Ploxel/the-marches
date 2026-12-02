@@ -187,6 +187,8 @@ export function countyPopGrowth(state: GameState, county: County, atWar: boolean
   const realm = state.realms[state.countyOwner[county.id]!];
   if (!realm || county.occupier) return 0;
   const cap = countyPopCap(state, county);
+  // v0.5: a town in famine does not grow (its deaths are counted in food.ts).
+  if ((county.hunger ?? 0) > 0.01 && county.population <= cap) return 0;
   if (county.population > cap) return -(county.population - cap) * OVERCAP_DECLINE;
   let rate = GROWTH_PER_HEAD * (county.population + GROWTH_SEED[landUse(state, county)]) * (1 - county.population / Math.max(1, cap));
   if (atWar) rate *= WAR_GROWTH_FACTOR;
@@ -237,7 +239,7 @@ export function countiesTick(state: GameState): void {
     const besieged = enemyIn.has(i);
     // v0.5: war damage heals in peace; a besieged town goes hungry (1 % of its people a week).
     if (county.devastation && !county.occupier) county.devastation = Math.max(0, county.devastation - DEVASTATION_HEAL);
-    if (besieged && standing(county)) addCountyPop(state, i, -county.population * 0.01);
+    void besieged; // v0.5: a besieged town lives on its granary (food.ts)
     if (!besieged) county.control = Math.min(100, county.control + W * CONTROL_PER_DAY * holding.control * (ownIn.has(i) ? 2 : 1));
     if (!besieged && county.control > 50) {
       const farms = 1 + 0.3 * districtWeight(county, "farms");

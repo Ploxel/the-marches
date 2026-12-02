@@ -226,6 +226,12 @@
       .casPips i.theirs { background: #6b6b6b; border-color: #333; }
       .casPips i.here { outline: 2px solid #fff4d6; outline-offset: 1px; }
       .casPips .spSub { margin-left: 6px; }
+      /* ---------- Food and markets (v0.5) ---------- */
+      .priceTable td:first-child { width: 26px; }
+      .priceTable .resIcon { width: 20px; height: 20px; vertical-align: middle; }
+      .priceTable tr.me td { color: var(--ink); font-weight: 600; }
+      img.tiny { width: 13px; height: 13px; vertical-align: -2px; }
+      #foodStat.famine b { color: var(--red); }
       /* ---------- Settings and debug (v0.5) ---------- */
       #settingsBody { display: flex; flex-direction: column; gap: 6px; min-width: min(440px, calc(100vw - 80px)); }
       .setRow { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 3px 0; }
@@ -458,12 +464,10 @@
       <div id="tbChips">
         <div class="chip" id="goldStat"><img class="chipIcon" src="icons/economy/gold.png" alt="" /><b id="goldValue">0</b><span id="goldRate" class="rate"></span></div>
         <div class="chip" id="popStat"><img class="chipIcon" src="icons/economy/population.png" alt="" /><b id="popText">0</b><span id="popRate" class="rate"></span><div class="chipBar"><div id="popFill" class="barFill"></div></div></div>
-        <div class="chip" id="levyStat"><img class="chipIcon" src="icons/economy/levies.png" alt="" /><b id="levyText">0</b></div>
-        <div class="chip soon" data-tip="&lt;div class=&quot;tipTitle&quot;&gt;Prestige&lt;/div&gt;Renown won in war and at court; spent on titles, claims and men-at-arms.&lt;div class=&quot;tipNote&quot;&gt;In development.&lt;/div&gt;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.6 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg><b>—</b></div>
-        <div class="chip soon" data-tip="&lt;div class=&quot;tipTitle&quot;&gt;Piety&lt;/div&gt;Standing with the faith; spent on holy wars and the clergy.&lt;div class=&quot;tipNote&quot;&gt;In development.&lt;/div&gt;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c3 4 5 6 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-5 0 2 1 3 2 3 0-3 0-5 1-8z"/></svg><b>—</b></div>
-        <div class="chip soon" data-tip="&lt;div class=&quot;tipTitle&quot;&gt;Authority&lt;/div&gt;The crown&amp;#39;s hold over vassals and laws.&lt;div class=&quot;tipNote&quot;&gt;In development.&lt;/div&gt;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l1-10-5 4-4-7-4 7-5-4 1 10zM4 20h16"/></svg><b>—</b></div>
-        <div class="chip soon" data-tip="&lt;div class=&quot;tipTitle&quot;&gt;Mana&lt;/div&gt;The world&amp;#39;s magic, to be designed.&lt;div class=&quot;tipNote&quot;&gt;Future.&lt;/div&gt;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l6 9-6 9-6-9z M12 8l3 4-3 4-3-4z"/></svg><b>—</b></div>
-      </div>
+        <div class="chip" id="foodStat"><img class="chipIcon" src="icons/economy/food.png" alt="" /><b id="foodText">0</b><span id="foodRate" class="rate"></span></div>
+        <div class="chip" id="matStat"><img class="chipIcon" src="icons/economy/materials.png" alt="" /><b id="matText">0</b><span class="rate">/mo</span></div>
+        <div class="chip" id="manaStat"><img class="chipIcon" src="icons/economy/mana.png" alt="" /><b id="manaText">0</b><span class="rate">/mo</span></div>
+              </div>
     </div>
 
     <nav id="leftRail" class="panel" aria-label="Windows"></nav>

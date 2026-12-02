@@ -3,11 +3,12 @@
 // settlers in progress above it, event feed (bottom-right), toasts and end
 // screen.
 import { RANK_TITLE, realmRank } from "../sim/game/highTitles";
+import { topBarGoods } from "./foodUi";
 import { armyUpkeep, atWar, incomeParts, maxPopulation, populationGrowth, upkeepParts } from "../sim/game/economy";
 import type { GameEvent, GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, activeCalendar, formatDate, formatLongDate, formatTime } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
-import { advantage, armiesOf, assaultBlocker, dailySiege, fortLevel, siegeDaysNeeded, assaultCost, availableLevies, countyTerrain, garrison, menIn, supplyLimit } from "../sim/game/armies";
+import { advantage, assaultBlocker, dailySiege, fortLevel, siegeDaysNeeded, assaultCost, countyTerrain, garrison, menIn, supplyLimit } from "../sim/game/armies";
 import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap } from "../sim/game/counties";
@@ -199,11 +200,17 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
   // Control bar and the top bar's resources (v0.3)
   $("tbChips").classList.toggle("hidden", !player.alive);
   if (player.alive) {
-    const ready = availableLevies(state, player.id);
-    $("levyText").textContent = formatCount(ready);
-    const fielded = armiesOf(state, player.id).reduce((s, a) => s + a.size, 0);
-    $("levyStat").dataset.tip = partsTip("Levies ready", [{ label: "In your counties", value: ready }], ready, "men",
-      `${formatCount(fielded)} men in the field. Levies are peasants called up from your counties; they refill over about four months. Men-at-arms are trained troops you pay for.`, 0);
+    // v0.5: Food (stores and last month's net), Materials and Mana (monthly output). Levies live in the Military window.
+    const g = topBarGoods(state, player.id);
+    $("foodText").textContent = formatCount(g.food);
+    $("foodRate").textContent = `${g.foodNet >= 0 ? "+" : ""}${formatCount(g.foodNet)}/mo`;
+    $("foodRate").style.color = g.foodNet < 0 ? "var(--red)" : "";
+    $("foodStat").classList.toggle("famine", g.famine);
+    $("foodStat").dataset.tip = g.foodTip;
+    $("matText").textContent = g.materials.toFixed(1);
+    $("matStat").dataset.tip = g.materialsTip;
+    $("manaText").textContent = g.mana.toFixed(1);
+    $("manaStat").dataset.tip = g.manaTip;
   }
   const cap = maxPopulation(player, state);
   $("goldValue").textContent = formatCount(Math.floor(player.gold));

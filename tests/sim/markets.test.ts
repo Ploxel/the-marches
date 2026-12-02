@@ -1,0 +1,79 @@
+import { describe, expect, test } from "vitest";
+import { step } from "../../src/sim/game/step";
+import { foodTick, foodStored } from "../../src/sim/game/food";
+import { marketHolder, marketOf, updatePrices, PRICE_MAX } from "../../src/sim/game/markets";
+import { RESOURCES } from "../../src/sim/game/resources";
+import { started } from "./helpers";
+import { raiseArmy } from "../../src/sim/game/armies";
+import { countyPopCap } from "../../src/sim/game/counties";
+import type { GameState } from "../../src/sim/game/types";
+
+/** Run the food reckoning for the next month. */
+function nextMonth(state: GameState): void {
+  state.foodMonth = (state.foodMonth ?? 0) - 1;
+  foodTick(state);
+}
+
+describe("v0.5 food in three layers", () => {
+  test("a realm starts with food in store and nobody starves in a normal first year", () => {
+    const state = started(21, true);
+    const p = state.realms[state.playerId]!;
+    for (let d = 0; d < 365; d++) step(state);
+    expect(foodStored(state, p.id)).toBeGreaterThan(0);
+    const famished = state.counties.filter((c) => state.countyOwner[c.id] === p.id && (c.hunger ?? 0) > 0.05);
+    expect(famished.length).toBe(0);
+  });
+
+  test("a town cut off with an empty granary goes hungry and loses people", () => {
+    const state = started(22, true);
+    const p = state.realms[state.playerId]!;
+    step(state);
+    const town = state.counties[p.capital]!;
+    const enemy = state.realms.find((r) => r?.alive && r.kind === "kingdom" && r.id !== p.id)!;
+    // An enemy army in the town: besieged, cut off from the realm's stores and the market.
+    state.counties[enemy.capital]!.levies = 2000;
+    const army = raiseArmy(state, enemy.id, enemy.capital, { levyShare: 1, regiments: [], commander: 0 })!;
+    army.county = p.capital;
+    town.food = 0;
+    const before = town.population;
+    nextMonth(state);
+    expect(town.hunger ?? 0).toBeGreaterThan(0.3);
+    expect(town.population).toBeLessThan(before);
+  });
+
+  test("burned fields can't feed a full town: the stores are drawn down", () => {
+    const state = started(23, true);
+    const p = state.realms[state.playerId]!;
+    step(state);
+    const town = state.counties[p.capital]!;
+    // A full town: its people need all the land it has.
+    for (const c of state.counties) if (state.countyOwner[c.id] === p.id) c.population = countyPopCap(state, c);
+    nextMonth(state);
+    const fed = town.foodAcc!.grown;
+    for (const c of state.counties) if (state.countyOwner[c.id] === p.id) c.devastation = 1;
+    nextMonth(state);
+    expect(town.foodAcc!.grown).toBeLessThan(fed);
+  });
+});
+
+describe("v0.5 markets", () => {
+  test("every cell belongs to a market, and its centre is a town", () => {
+    const state = started(24, true);
+    expect(state.markets!.length).toBeGreaterThan(5);
+    expect(state.cellMarket!.every((m) => m >= 0)).toBe(true);
+    for (const m of state.markets!) expect(state.counties[m.centre]!.holdings.length).toBeGreaterThan(0);
+  });
+
+  test("a good is dearer where it is scarce; the centre's holder takes dues", () => {
+    const state = started(25, true);
+    for (let d = 0; d < 120; d++) step(state);
+    updatePrices(state);
+    const prices = RESOURCES.map((r) => state.markets!.map((m) => m.prices[r.id]!));
+    const spread = prices.filter((row) => Math.max(...row) > 1.2 && Math.min(...row) < 0.9);
+    expect(spread.length).toBeGreaterThan(3); // unequal land, unequal prices
+    for (const row of prices) for (const v of row) expect(v).toBeLessThanOrEqual(PRICE_MAX);
+    const m = marketOf(state, state.realms[state.playerId]!.capital)!;
+    const holder = state.realms[marketHolder(state, m)];
+    if (holder?.alive && holder.kind !== "minor" && m.trade > 0) expect(holder.marketDues ?? 0).toBeGreaterThan(0);
+  });
+});

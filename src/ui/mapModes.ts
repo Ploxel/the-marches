@@ -3,7 +3,7 @@
 // Hotkey M cycles forward, Shift+M back.
 import { MAP_MODES, MAP_MODE_LABEL, type MapMode } from "../render/territoryOverlay";
 
-const KEYS: Record<MapMode, string> = { political: "P", terrain: "T", land: "Land", resources: "Res", soil: "Soil", sites: "Sites", population: "Pop", wealth: "$", development: "Dev", control: "Ctl" };
+const KEYS: Record<MapMode, string> = { political: "P", terrain: "T", land: "Land", resources: "Res", markets: "Mkt", food: "Food", soil: "Soil", sites: "Sites", population: "Pop", wealth: "$", development: "Dev", control: "Ctl" };
 
 export function initMapModes(onMode: (m: MapMode) => void): { set(m: MapMode): void; cycle(dir: number): void; current(): MapMode; legend(l: { unit: string; max: number } | null): void } {
   const bar = document.getElementById("modeBtns")!;
@@ -13,7 +13,7 @@ export function initMapModes(onMode: (m: MapMode) => void): { set(m: MapMode): v
     b.type = "button";
     b.className = "modeBtn";
     // v0.5: the user's map-mode icons next to the short key.
-    b.innerHTML = `<img src="${import.meta.env.BASE_URL}icons/mapmodes/${m === "land" ? "land_use" : m}.png" alt="" />${KEYS[m]}`;
+    b.innerHTML = `<img src="${import.meta.env.BASE_URL}icons/mapmodes/${m === "land" ? "land_use" : m === "food" ? "supply" : m}.png" alt="" />${KEYS[m]}`;
     b.title = m === "land"
       ? "Land use map (M to cycle): red towns and temples, grey castles, gold worked fields, pale green fields being cleared, dull green unworked land of a realm, dark unclaimed"
       : m === "resources"
