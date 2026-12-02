@@ -98,11 +98,12 @@ export function initPanels(issueCommand: Issue, placeHolding: (county: number, k
   });
 }
 
-export function openCounty(county: number): void {
+export function openCounty(county: number, tab?: string): void {
   if (mode?.kind !== "county" || mode.county !== county) {
     holdingTab = 0;
     picking = false;
   }
+  if (tab) countyTab = tab as CountyTab;
   mode = { kind: "county", county };
   built = "";
 }

@@ -8,6 +8,8 @@ import { createGame, spawnBlocker } from "./sim/game/createGame";
 import { applyCommands, step, stepHour } from "./sim/game/step";
 import { settings } from "./ui/settings";
 import { initMinimize } from "./ui/minimize";
+import { initAlerts, renderAlerts } from "./ui/alerts";
+import { recordHistory } from "./ui/history";
 import { ResourceIcons } from "./render/resourceIcons";
 import { writeAutosave } from "./ui/autosave";
 import { dateOf } from "./sim/game/calendar";
@@ -36,7 +38,7 @@ import { MapDecor } from "./render/mapDecor";
 import { RiverLayer } from "./render/rivers";
 import { RoadLayer } from "./render/roads";
 import { SubGrid } from "./sim/world/subcells";
-import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openCountyId, openMenAtArms, openRaise, openWar, renderPanels } from "./ui/panels";
+import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openCountyId, openMenAtArms, openRaise, openWar, openWindow, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
 import { closeTopModal, gameMenuOpen, initMenus, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
 import { setMood } from "./ui/music";
@@ -154,6 +156,11 @@ async function bootstrap(): Promise<void> {
   );
 
   initMinimize();
+  initAlerts({
+    openCounty: (c, tab) => openCounty(c, tab),
+    openWindow: (id) => openWindow(id),
+    selectArmy: (id) => (session.armies.selected = id),
+  });
   initHud({
     onSpeed: (s) => (speed = s),
     onRaise: () => openRaiseNear(-1),
@@ -649,6 +656,7 @@ async function bootstrap(): Promise<void> {
   let autosavedAt = { session: null as unknown, month: 0 };
   const $dbg = document.getElementById("dbgTarget")!;
   let hudAcc = 0;
+  let alertTick = 0;
   let menuTime = 0;
   let lastZoomKey = NaN;
   let lastLitSpeed = speed;
@@ -744,6 +752,8 @@ async function bootstrap(): Promise<void> {
       hudAcc = 0;
       renderHud(state, session.armies.selected, session.fleets.selected);
       renderBattleReport(state);
+      recordHistory(state);
+      if (++alertTick % 6 === 0) renderAlerts(state);
       renderPanels(state);
       if (settings.debug) {
         const c = openCountyId();

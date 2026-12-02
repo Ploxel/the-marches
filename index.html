@@ -242,6 +242,40 @@
       .infLegend div { display: flex; justify-content: space-between; gap: 8px; }
       .infLegend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .infLegend .me { color: var(--gold); font-weight: 600; }
+      /* Window charts (v0.5 design pass) */
+      .bigStat { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; padding: 8px 10px; border-radius: 5px; background: rgba(255,255,255,0.035); border: 1px solid rgba(214,178,110,0.14); }
+      .bigStat > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+      .bigStat span { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+      .bigStat b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+      .bigStat em { font-style: normal; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+      .bigStat em.up { color: var(--green); } .bigStat em.down { color: var(--red); }
+      .statGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: none; }
+      .statGrid .bigStat b { font-size: 16px; }
+      .spark { flex: none; }
+      .stackBar { display: flex; flex: none; height: 12px; border-radius: 3px; overflow: hidden; background: rgba(255,255,255,0.05); }
+      .stackBar span { display: block; height: 100%; }
+      .legend { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; flex: none; }
+      .legend div { display: flex; justify-content: space-between; gap: 8px; }
+      .legend b { font-weight: 500; font-variant-numeric: tabular-nums; }
+      .meter { flex: 1; height: 7px; border-radius: 4px; background: rgba(255,255,255,0.07); overflow: hidden; min-width: 60px; }
+      .meter div { height: 100%; border-radius: 4px; }
+      .meterRow { display: flex; align-items: center; gap: 8px; flex: none; font-size: 12px; }
+      .meterRow > span { width: 92px; color: var(--muted); flex: none; }
+      .meterRow > b { font-weight: 500; font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
+      .actions { display: flex; gap: 6px; flex: none; margin-top: 4px; }
+      .actions .spBtn { flex: 1; }
+      /* Alerts (v0.5 design pass): what needs you, under the top bar */
+      #alerts { position: fixed; top: 70px; left: 64px; z-index: 6; display: flex; gap: 6px; flex-wrap: wrap; max-width: 50vw; pointer-events: none; }
+      body.inMenu #alerts { display: none; }
+      .alert { pointer-events: auto; position: relative; width: 38px; height: 38px; border-radius: 50%; padding: 4px; cursor: pointer; background: radial-gradient(circle at 50% 40%, #3a3024, #1c1712); border: 2px solid; box-shadow: 0 2px 8px rgba(0,0,0,0.5); transition: transform 0.12s; }
+      .alert:hover { transform: scale(1.1); }
+      .alert img { width: 100%; height: 100%; object-fit: contain; display: block; }
+      .alert.red { border-color: #d0573f; animation: alertPulse 1.6s ease-in-out infinite; }
+      .alert.amber { border-color: #e2a84a; }
+      .alert.green { border-color: #7fb069; }
+      .alert i { position: absolute; right: -4px; bottom: -3px; min-width: 15px; height: 15px; border-radius: 8px; background: #d0573f; color: #fff; font: 700 10px/15px "Segoe UI", sans-serif; font-style: normal; text-align: center; padding: 0 3px; }
+      .alert.green i { background: #4f7d3f; } .alert.amber i { background: #a8742a; }
+      @keyframes alertPulse { 0%, 100% { box-shadow: 0 2px 8px rgba(0,0,0,0.5), 0 0 0 0 rgba(208,87,63,0.6); } 50% { box-shadow: 0 2px 8px rgba(0,0,0,0.5), 0 0 0 6px rgba(208,87,63,0); } }
       /* Cell window tabs (v0.5 design pass) */
       .cTabs { display: flex; gap: 2px; flex: none; border-bottom: 1px solid rgba(226,176,74,0.25); margin: 0 0 4px; }
       .cTab { flex: 1; background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted); font-family: var(--serif); font-size: 13px; letter-spacing: 0.04em; padding: 6px 2px 5px; cursor: pointer; }
@@ -505,6 +539,7 @@
     </div>
 
     <nav id="leftRail" class="panel" aria-label="Windows"></nav>
+    <div id="alerts" aria-label="Alerts"></div>
     <aside id="outliner" class="panel hidden" aria-label="Outliner"></aside>
 
     <div id="hoverCard" class="panel hidden">

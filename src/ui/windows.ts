@@ -8,7 +8,7 @@ import { armiesOf, availableLevies, maxArmies } from "../sim/game/armies";
 import { manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf, rulerOf } from "../sim/game/characters";
 import { countiesOf, countyName, levyCap } from "../sim/game/counties";
-import { countyTax, domainLimit, incomeParts, upkeepParts, vassalTribute, TAX_SHARE } from "../sim/game/economy";
+import { countyTax, domainLimit, incomeParts, upkeepParts, TAX_SHARE } from "../sim/game/economy";
 import { DAYS_PER_WEEK, formatDate } from "../sim/game/calendar";
 import { harvestFactors } from "../sim/game/climate";
 import { titlesOf } from "../sim/game/duchies";
@@ -20,6 +20,11 @@ import { formatCount } from "../render/labels";
 import { marketsWindow, topBarGoods } from "./foodUi";
 import { foodStored } from "../sim/game/food";
 import { partsTip, tipAttr } from "./tooltip";
+import { bigStat, legend, meter, sparkline, stackBar } from "./charts";
+import { history } from "./history";
+import { fold } from "./fold";
+import { RANK_REALM, RANK_TITLE, empiresOf, kingdomsOf, realmRank } from "../sim/game/highTitles";
+import { warsOf } from "../sim/game/diplomacy";
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 const g1 = (n: number) => (Math.abs(n) >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(1));
@@ -66,24 +71,25 @@ export function renderWindow(state: GameState, id: string): string {
   const def = WINDOWS.find((w) => w.id === id);
   switch (id) {
     case "realm": {
+      // v0.5 design pass: the numbers first, their change, reasons in tooltips, actions at the bottom.
       const ruler = rulerOf(state, p.id);
-      const titles = titlesOf(state, p.id);
-      const held = countiesOf(state, p.id).reduce((s, c) => s + c.holdings.length, 0);
-      let h = head(p.name, `Kingdom · ${p.counties} cells`, p.color);
-      h += `<button class="spBtn wide" data-act="rename" data-arg="realm:${p.id}">✎ Rename your realm</button>`;
-      h += row("Ruler", ruler ? ruler.name : "—");
+      const held = countiesOf(state, p.id).reduce((s, c) => s + c.holdings.filter((x) => x.kind !== "castle").length, 0);
+      const lim = domainLimit(state, p);
+      const rank = realmRank(state, p.id);
+      const hist = history();
+      const prev = hist.length >= 2 ? hist[hist.length - 2]!.people : p.population;
+      let h = head(p.name, `${RANK_TITLE[rank]}${ruler ? ` ${ruler.name}` : ""} · ${RANK_REALM[rank]} · ${p.counties} cells`, p.color);
+      h += `<div class="statGrid">`;
+      h += bigStat("People", formatCount(p.population), `${p.population >= prev ? "+" : ""}${formatCount(p.population - prev)} last month`, p.population >= prev, sparkline(hist.map((x) => x.people), "#7fb069", 70, 26));
+      h += bigStat("Land", `${((blocArea(state, p.id) / state.world.landArea) * 100).toFixed(1)}%`, "of Sundermark", null);
+      h += `</div>`;
+      h += `<div class="meterRow"${tipAttr(partsTip("Domain limit", [], lim, "settlements", "Settlements you hold yourself. Above the limit, income falls 4 % per settlement. Stewardship and titles raise it."))}><span>Domain</span>${meter(held, lim, held > lim ? "#d0573f" : "#d9a441")}<b>${held} / ${lim}</b></div>`;
       h += row("Capital", p.capital >= 0 ? countyName(state, p.capital) : "—");
-      h += row("Land", `${((blocArea(state, p.id) / state.world.landArea) * 100).toFixed(1)}% of Sundermark`);
-      h += row("People", formatCount(p.population));
-      h += row("Domain", `${held} / ${domainLimit(state, p)} settlements`, partsTip("Domain limit", [], domainLimit(state, p), "settlements", "Settlements you hold yourself. Above the limit, income falls 4 % per settlement. Stewardship and titles raise it."));
-      h += section(`Titles (${titles.length})`);
-      const ct = countyTitlesOf(state, p.id);
-      if (ct.length) h += `<div class="spSub">${ct.length} county titles: ${ct.slice(0, 6).map((t) => t.name.replace("County of ", "")).join(", ")}${ct.length > 6 ? "…" : ""}</div>`;
-      h += titles.length ? titles.map((d) => row(d.name, "Duchy")).join("") : `<div class="spSub">No duchy titles yet: hold most of a duchy's cells to create one (cell window).</div>`;
-      h += section("Laws and succession");
-      h += soonBox("Crown authority, succession (partition, primogeniture, elective) and realm laws.");
-      h += section("Dynasty");
-      h += soonBox("House, heirs, marriages and dynasty legacies.");
+      const emp = empiresOf(state, p.id), kin = kingdomsOf(state, p.id), duc = titlesOf(state, p.id), ct = countyTitlesOf(state, p.id);
+      const tline = (tier: string, list: { name: string }[]) => list.map((t) => `<div class="spRow"><span>${t.name}</span><b class="spSub">${tier}</b></div>`).join("");
+      h += fold("realmTitles", "Titles", tline("Empire", emp) + tline("Kingdom", kin) + tline("Duchy", duc) + (ct.length ? `<div class="spSub">${ct.length} county titles: ${ct.slice(0, 8).map((t) => t.name.replace("County of ", "")).join(", ")}${ct.length > 8 ? "…" : ""}</div>` : ""), true, `${emp.length + kin.length + duc.length + ct.length}`);
+      h += fold("realmSoon", "Laws, succession and dynasty", soonBox("Crown authority, succession (partition, primogeniture, elective), realm laws; house, heirs, marriages and legacies."), false);
+      h += `<div class="actions"><button class="spBtn" data-act="rename" data-arg="realm:${p.id}">✎ Rename realm</button><button class="spBtn" data-act="openWin" data-arg="vassals">Vassals</button></div>`;
       return h;
     }
     case "character": {
@@ -103,35 +109,38 @@ export function renderWindow(state: GameState, id: string): string {
       return h;
     }
     case "economy": {
+      // v0.5 design pass: treasury and its monthly change on top, then where the gold comes from and goes.
       const inc = incomeParts(state, p);
       const up = upkeepParts(state, p);
       const income = inc.reduce((s, x) => s + x.value, 0);
       const upkeep = up.reduce((s, x) => s + x.value, 0);
       const net = income - upkeep;
       const toPay = (DAYS_PER_WEEK - (state.tick % DAYS_PER_WEEK)) % DAYS_PER_WEEK || DAYS_PER_WEEK;
-      let h = head("Economy", `Treasury and budget · ${formatDate(state.tick)}`);
-      h += row("Treasury", `${formatCount(Math.floor(p.gold))} gold`);
-      h += row("Balance", `<span style="color:${net < 0 ? "var(--red)" : "var(--green)"}">${net >= 0 ? "+" : ""}${g1(net)}</span> gold/month`);
-      h += row("Next payday", `in ${toPay} day${toPay === 1 ? "" : "s"} (weekly)`, partsTip("Weekly payday", [], (net * DAYS_PER_WEEK) / 30, "gold", "The treasury is paid once a week, seven days of the month's balance at a time."));
-      h += section("Income");
-      h += inc.map((x) => row(x.label, `${x.value >= 0 ? "+" : "−"}${g1(Math.abs(x.value))}`)).join("");
-      h += section("Expenses");
-      h += up.length ? up.map((x) => row(x.label, `−${g1(x.value)}`)).join("") : `<div class="spSub">No expenses.</div>`;
-      h += section("Richest counties");
+      const hist = history();
+      let h = head("Economy", formatDate(state.tick));
+      h += bigStat("Treasury", `${formatCount(Math.floor(p.gold))}`, `${net >= 0 ? "+" : ""}${g1(net)} gold / month`, net >= 0, sparkline(hist.map((x) => x.gold), net >= 0 ? "#d9a441" : "#d0573f"),
+        tipAttr(`<div class="tipTitle">Treasury</div>Paid once a week, seven days of the month's balance at a time (next payday in ${toPay} day${toPay === 1 ? "" : "s"}). The line shows the last ${hist.length} months.`));
+      const gains = inc.filter((x) => x.value > 0);
+      const costs = [...up, ...inc.filter((x) => x.value < 0).map((x) => ({ label: x.label, value: -x.value }))];
+      const gainSum = gains.reduce((s, x) => s + x.value, 0);
+      const costSum = costs.reduce((s, x) => s + x.value, 0);
+      const scale = Math.max(gainSum, costSum, 1);
+      const RED = ["#d0573f", "#e07b39", "#c46a8e", "#a8742a", "#9b5d4a", "#b04a5a", "#7a5a40"];
+      const costParts = costs.map((x, i) => ({ ...x, color: RED[i % RED.length] }));
+      h += section(`Income <span class="spSub">+${g1(gainSum)} / month</span>`) + stackBar(gains, scale) + fold("ecoIncome", "Income by source", legend(gains, (v) => `+${g1(v)}`), false);
+      h += section(`Expenses <span class="spSub">−${g1(costSum)} / month</span>`) + stackBar(costParts, scale) + (costs.length ? fold("ecoCosts", "Expenses by kind", legend(costParts, (v) => `−${g1(v)}`), false) : `<div class="spSub">No expenses.</div>`);
+      // Food.
+      const acc = p.foodAcc;
+      const fnet = acc ? acc.grown - acc.eaten : 0;
+      h += section("Food");
+      h += bigStat("In store", formatCount(foodStored(state, p.id)), `${fnet >= 0 ? "+" : ""}${formatCount(fnet)} / month${acc?.missing ? " · famine" : ""}`, fnet >= 0 && !acc?.missing, sparkline(hist.map((x) => x.food), "#7fb069"), tipAttr(topBarGoods(state, p.id).foodTip));
       const counties = countiesOf(state, p.id).map((c) => ({ c, tax: countyTax(state, c) })).sort((a, b) => b.tax - a.tax).slice(0, 8);
-      h += counties.map(({ c, tax }) => {
+      h += fold("ecoRich", "Richest cells", counties.map(({ c, tax }) => {
         const hv = harvestFactors(state, c.id);
         return row(countyName(state, c.id), `${g1(tax)} <span class="dim">· harvest ×${(hv.season * hv.weather).toFixed(2)} · ${SKY_NAMES[hv.w.sky].toLowerCase()}</span>`);
-      }).join("");
-      if (vassalsOf(state, p.id).length) h += row("Vassal tribute", `+${g1(vassalTribute(state, p))}`);
-      // v0.5: food and goods.
-      const acc = p.foodAcc;
-      h += section("Food");
-      h += row("In store", `${formatCount(foodStored(state, p.id))}`, topBarGoods(state, p.id).foodTip);
-      if (acc) h += row("Last month", `grown ${formatCount(acc.grown)} · eaten ${formatCount(acc.eaten)}${acc.missing ? ` · <span style="color:var(--red)">missing ${formatCount(acc.missing)}</span>` : ""}`);
-      h += `<button class="spBtn wide" data-act="openWin" data-arg="markets">Markets and prices</button>`;
-      h += section("Later");
-      h += soonBox("Caravans between markets, minting coin from copper, silver and gold (with inflation), mines that run out, and a budget with tax and spending levels.");
+      }).join(""), false);
+      h += fold("ecoSoon", "Coming", soonBox("Caravans between markets, minting coin from copper, silver and gold (with inflation), mines that run out, and a budget with tax and spending levels."), false);
+      h += `<div class="actions"><button class="spBtn" data-act="openWin" data-arg="markets">Markets and prices</button></div>`;
       return h;
     }
     case "markets": {
@@ -140,24 +149,25 @@ export function renderWindow(state: GameState, id: string): string {
       return h;
     }
     case "military": {
+      // v0.5 design pass: what you can field, as meters; armies; actions at the bottom.
       const mine = armiesOf(state, p.id);
-      let h = head("Military", `${mine.length} / ${maxArmies(p)} armies in the field`);
       const levyTotal = countiesOf(state, p.id).reduce((s, c) => s + levyCap(state, c), 0);
-      h += row("Levies ready", `${formatCount(availableLevies(state, p.id))} / ${formatCount(levyTotal)}`, partsTip("Levies", [], levyTotal, "men", "Peasants called to arms from your counties; they refill over about four months."));
-      h += row("Men-at-arms", `${regimentsOfRealm(state, p.id).length} / ${regimentCap(state, p)} regiments`, partsTip("Regiment limit", regimentCapParts(state, p), regimentCap(state, p), "regiments", "Expandable: more counties, barracks and duchy titles.", 0));
-      h += row("Manpower", `${formatCount(manpowerOf(state, p))} / ${formatCount(maxManpower(state, p))}`, partsTip("Manpower", [], maxManpower(state, p), "trained men", "3 % of your people. Recruiting and reinforcing men-at-arms draws on it; it refills over about two years.", 0));
-      h += `<div class="row2"><button class="spBtn" data-act="winRaise" ${mine.length >= maxArmies(p) ? "disabled" : ""}>Raise army</button><button class="spBtn" data-act="winMaa">Men-at-arms</button></div>`;
+      const ready = availableLevies(state, p.id);
+      const inField = mine.reduce((s, a) => s + a.size, 0);
+      const regs = regimentsOfRealm(state, p.id);
+      const cap = regimentCap(state, p);
+      let h = head("Military", `${mine.length} / ${maxArmies(p)} armies in the field`);
+      h += bigStat("Men in the field", formatCount(inField), `${mine.length} arm${mine.length === 1 ? "y" : "ies"} · ${warsOf(state, p.id).length} war${warsOf(state, p.id).length === 1 ? "" : "s"}`, null);
+      h += `<div class="meterRow"${tipAttr(partsTip("Levies", [], levyTotal, "men", "Peasants called to arms from your cells; they refill over about four months. While away, their fields yield less."))}><span>Levies ready</span>${meter(ready, levyTotal, "#d9a441")}<b>${formatCount(ready)}</b></div>`;
+      h += `<div class="meterRow"${tipAttr(partsTip("Manpower", [], maxManpower(state, p), "trained men", "3 % of your people. Recruiting and reinforcing men-at-arms draws on it; it refills over about two years.", 0))}><span>Manpower</span>${meter(manpowerOf(state, p), maxManpower(state, p), "#7fb069")}<b>${formatCount(manpowerOf(state, p))}</b></div>`;
+      h += `<div class="meterRow"${tipAttr(partsTip("Regiment limit", regimentCapParts(state, p), cap, "regiments", "Expandable: more cells, barracks and duchy titles.", 0))}><span>Regiments</span>${meter(regs.length, cap, "#5b9bd5")}<b>${regs.length} / ${cap}</b></div>`;
       h += section("Armies");
       h += mine.length
         ? mine.map((a) => `<button class="spBtn wide listBtn" data-act="selectArmy" data-arg="${a.id}">${formatCount(a.size)} men · ${countyName(state, a.county)}<small>${a.state}${a.path.length ? ` → ${countyName(state, a.path[a.path.length - 1]!)}` : ""}</small></button>`).join("")
         : `<div class="spSub">No army in the field.</div>`;
-      const regs = regimentsOfRealm(state, p.id);
-      if (regs.length) {
-        h += section("Regiments");
-        h += regs.map((r) => row(UNITS[r.type].label, `${Math.round(r.size)} men · exp ${Math.round((r.experience ?? 0) * 100)} %${r.army ? " · in the field" : " · at home"}`)).join("");
-      }
-      h += section("Sieges and supply");
-      h += soonBox("Siege engines, breaches and assaults; food carried by armies and supply depots.");
+      if (regs.length) h += fold("milRegs", "Regiments", regs.map((r) => row(UNITS[r.type].label, `${Math.round(r.size)} men · exp ${Math.round((r.experience ?? 0) * 100)} %${r.army ? " · in the field" : " · at home"}`)).join(""), false, `${regs.length}`);
+      h += fold("milSoon", "Coming", soonBox("Siege engines, breaches and assaults; food carried by armies and supply depots."), false);
+      h += `<div class="actions"><button class="spBtn primary" data-act="winRaise" ${mine.length >= maxArmies(p) ? "disabled" : ""}>Raise army</button><button class="spBtn" data-act="winMaa">Men-at-arms</button></div>`;
       return h;
     }
     case "vassals": {
