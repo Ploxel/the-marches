@@ -5,7 +5,7 @@
 import { countyTitlesOf } from "../sim/game/titles";
 import type { GameState } from "../sim/game/types";
 import { armiesOf, availableLevies, maxArmies } from "../sim/game/armies";
-import { manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
+import { regimentFull, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf, rulerOf } from "../sim/game/characters";
 import { countiesOf, countyName, levyCap } from "../sim/game/counties";
 import { countyTax, domainLimit, incomeParts, upkeepParts, TAX_SHARE } from "../sim/game/economy";
@@ -40,6 +40,10 @@ export interface WindowDef {
 }
 
 /** The rail, top to bottom (Victoria 3's left menu, CK3's windows). */
+/** The market the Markets window shows (−1: the player's own). Set by a click in the Markets map mode. */
+let marketFocus = -1;
+export const setMarketFocus = (m: number) => (marketFocus = m);
+
 export const WINDOWS: WindowDef[] = [
   { id: "realm", label: "Realm", blurb: "Your kingdom, its titles and laws", key: "F1" },
   { id: "economy", label: "Economy", blurb: "Treasury, income and expenses", key: "F2" },
@@ -147,7 +151,7 @@ export function renderWindow(state: GameState, id: string): string {
     }
     case "markets": {
       let h = head("Markets", "Trade, influence and prices");
-      h += marketsWindow(state, p.id, row, section);
+      h += marketsWindow(state, p.id, row, section, marketFocus);
       return h;
     }
     case "military": {
@@ -161,13 +165,13 @@ export function renderWindow(state: GameState, id: string): string {
       let h = head("Military", `${mine.length} / ${maxArmies(p)} armies in the field`);
       h += bigStat("Men in the field", formatCount(inField), `${mine.length} arm${mine.length === 1 ? "y" : "ies"} · ${warsOf(state, p.id).length} war${warsOf(state, p.id).length === 1 ? "" : "s"}`, null);
       h += `<div class="meterRow"${tipAttr(partsTip("Levies", [], levyTotal, "men", "Peasants called to arms from your cells; they refill over about four months. While away, their fields yield less."))}><span>Levies ready</span>${meter(ready, levyTotal, "#d9a441")}<b>${formatCount(ready)}</b></div>`;
-      h += `<div class="meterRow"${tipAttr(partsTip("Manpower", [], maxManpower(state, p), "trained men", "3 % of your people. Recruiting and reinforcing men-at-arms draws on it; it refills over about two years.", 0))}><span>Manpower</span>${meter(manpowerOf(state, p), maxManpower(state, p), "#7fb069")}<b>${formatCount(manpowerOf(state, p))}</b></div>`;
+      h += `<div class="meterRow"${tipAttr(partsTip("Manpower", [], maxManpower(state, p), "trained men", "Three in ten of your people, less the men already serving. It grows with your population; regiments fill from it.", 0))}><span>Manpower</span>${meter(manpowerOf(state, p), maxManpower(state, p), "#7fb069")}<b>${formatCount(manpowerOf(state, p))}</b></div>`;
       h += `<div class="meterRow"${tipAttr(partsTip("Regiment limit", regimentCapParts(state, p), cap, "regiments", "Expandable: more cells, barracks and duchy titles.", 0))}><span>Regiments</span>${meter(regs.length, cap, "#5b9bd5")}<b>${regs.length} / ${cap}</b></div>`;
       h += section("Armies");
       h += mine.length
         ? mine.map((a) => `<button class="spBtn wide listBtn" data-act="selectArmy" data-arg="${a.id}">${formatCount(a.size)} men · ${countyName(state, a.county)}<small>${a.state}${a.path.length ? ` → ${countyName(state, a.path[a.path.length - 1]!)}` : ""}</small></button>`).join("")
         : `<div class="spSub">No army in the field.</div>`;
-      if (regs.length) h += fold("milRegs", "Regiments", regs.map((r) => row(UNITS[r.type].label, `${Math.round(r.size)} men · exp ${Math.round((r.experience ?? 0) * 100)} %${r.army ? " · in the field" : " · at home"}`)).join(""), false, `${regs.length}`);
+      if (regs.length) h += fold("milRegs", "Regiments", regs.map((r) => row(`${UNITS[r.type].label} <span class="spSub">level ${r.level ?? 1}</span>`, `${Math.round(r.size)}/${regimentFull(r)} men · exp ${Math.round((r.experience ?? 0) * 100)} %${r.army ? " · in the field" : " · at home"}`)).join(""), false, `${regs.length}`);
       h += fold("milSoon", "Coming", soonBox("Siege engines, breaches and assaults; food carried by armies and supply depots."), false);
       h += `<div class="actions"><button class="spBtn primary" data-act="winRaise" ${mine.length >= maxArmies(p) ? "disabled" : ""}>Raise army</button><button class="spBtn" data-act="winMaa">Men-at-arms</button></div>`;
       return h;

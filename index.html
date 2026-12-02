@@ -74,6 +74,11 @@
       .tierIcon { width: 18px; height: 18px; vertical-align: -4px; margin-right: 5px; }
       .skyIcon { width: 18px; height: 18px; vertical-align: -4px; margin-right: 4px; }
       .spClose img, .penBtn img { width: 14px; height: 14px; display: block; }
+      .regRow { display: grid; grid-template-columns: minmax(0, 1fr) 56px 62px auto; align-items: center; gap: 6px; font-size: 12px; flex: none; }
+      .regRow > .spSub { grid-column: 1 / -1; margin-top: -3px; }
+      .regRow .bar { width: 100%; min-width: 0; }
+      .regRow > b { text-align: right; font-variant-numeric: tabular-nums; }
+      .regRow .spBtn { padding: 2px 6px; font-size: 11px; }
       .shipIcon { width: 28px; height: 28px; display: block; margin: 0 auto 2px; }
       .portraitBig.framed { position: relative; }
       .pFrame { position: absolute; inset: -8%; width: 116%; height: 116%; pointer-events: none; }

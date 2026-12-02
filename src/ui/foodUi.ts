@@ -69,14 +69,15 @@ export function topBarGoods(state: GameState, realm: number): { food: number; fo
 }
 
 /** The Markets window body: your market, its prices, and your goods. */
-export function marketsWindow(state: GameState, realm: number, row: (l: string, v: string, tip?: string) => string, section: (t: string) => string): string {
+export function marketsWindow(state: GameState, realm: number, row: (l: string, v: string, tip?: string) => string, section: (t: string) => string, focus = -1): string {
   const r = state.realms[realm]!;
-  const m = r.capital >= 0 ? marketOf(state, r.capital) : undefined;
+  // A market clicked on the map (Markets map mode), else your own.
+  const m = focus >= 0 ? state.markets?.[focus] : r.capital >= 0 ? marketOf(state, r.capital) : undefined;
   if (!m) return `<div class="spSub">Your realm has no market yet: found a town first.</div>`;
   const holder = state.realms[marketHolder(state, m)];
   const who = holder?.alive ? holder.name : "nobody";
   const info = (html: string) => `<i class="infoTip"${tipAttr(html)}>i</i>`;
-  let h = row(`Your market${info(`<div class="tipTitle">${m.name}</div>Markets are drawn around the greatest towns, by distance over land and sea. Every member sells its goods and food here.`)}`, m.name);
+  let h = row(`${r.capital >= 0 && marketOf(state, r.capital) === m ? "Your market" : "Market"}${info(`<div class="tipTitle">${m.name}</div>Markets are drawn around the greatest towns, by distance over land and sea. Every member sells its goods and food here.`)}`, m.name);
   h += row("Market town held by", who + (holder?.id === realm ? " (you)" : ""));
   h += row("Trade last month", `${formatCount(m.trade)} gold`);
   h += row("Food price", `×${(m.foodPrice / FOOD_PRICE).toFixed(2)}`, `<div class="tipTitle">Food price</div>Dear when the region eats more than it grows (averaged over half a year), cheap when it has plenty. ${formatCount(m.stock)} in the traders' stores, which spoil a little each month.`);

@@ -156,7 +156,7 @@ export function startClaim(state: GameState, realm: Realm, county: number): bool
  * becomes its lord's. Each town works on one cell at a time (progress shown on the map: a
  * green dot), about one every two to three months, faster for bigger, higher-level towns.
  */
-export const TOWN_REACH = 2;
+export const TOWN_REACH = 3; // user: more passive expansion, fewer settlers
 export const SPREAD_WEEKS = 12;
 const standingTownAt = (state: GameState, c: number) => state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle");
 

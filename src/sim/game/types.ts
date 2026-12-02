@@ -142,6 +142,10 @@ export interface Regiment {
   experience?: number;
   /** Army it marches with, 0 when at home. */
   army: number;
+  /** v0.5: level 1–5; a regiment holds its type's size × level men (missing in old saves = 1). */
+  level?: number;
+  /** v0.5: men already paid for (at purchase or upgrade) still to come from manpower — they cost no more gold. */
+  recruits?: number;
 }
 
 export interface Character {
@@ -295,6 +299,7 @@ export type Command =
   | { kind: "move"; army: number; county: number }
   | { kind: "disband"; army: number }
   | { kind: "buyRegiment"; type: RegimentType }
+  | { kind: "upgradeRegiment"; regiment: number }
   | { kind: "buildShip"; county: number; ship: ShipType }
   | { kind: "moveFleet"; fleet: number; county: number }
   | { kind: "boardFleet"; army: number; fleet: number }

@@ -6,7 +6,7 @@ import { spreadCandidates } from "../sim/game/territory";
 import type { GameState } from "../sim/game/types";
 
 /** Zoom (px per tile) from which the marks show. */
-export const EXPANSION_MARKS_FROM = 1.2;
+export const EXPANSION_MARKS_FROM = 0.8;
 
 export class ExpansionMarks {
   readonly container = new Container();
@@ -28,7 +28,10 @@ export class ExpansionMarks {
     this.key = key;
     const g = this.g;
     g.clear();
+    // Sized with the cells (they grow as you zoom in), never smaller than a few pixels.
     const s = 1 / pxPerTile;
+    const cellR = (c: number) => Math.sqrt(state.geo.counties[c]!.area) / 2;
+    const size = (c: number, k: number, minPx: number) => Math.max(minPx * s, cellR(c) * k);
     const me = state.playerId;
     const seat = (c: number) => {
       const t = state.geo.counties[c]!.seat;
@@ -43,18 +46,20 @@ export class ExpansionMarks {
         targets.add(k.spread.cell);
         const [x, y] = seat(k.spread.cell);
         // A ring that fills as the town draws the cell in, around a green dot.
-        const R = 4.2 * s;
-        g.circle(x, y, R).stroke({ width: 1.6 * s, color: 0x1a1510, alpha: 0.55 });
+        const R = size(k.spread.cell, 0.5, 9);
+        const w = Math.max(2 * s, R * 0.28);
+        g.circle(x, y, R).stroke({ width: w, color: 0x1a1510, alpha: 0.5 });
         const end = -Math.PI / 2 + Math.PI * 2 * Math.min(1, k.spread.progress);
-        g.moveTo(x, y - R).arc(x, y, R, -Math.PI / 2, end).stroke({ width: 1.6 * s, color: 0x8fd16a });
-        g.circle(x, y, 2.2 * s).fill(0x6fbf4a).stroke({ width: 0.8 * s, color: 0x1a1510 });
+        g.moveTo(x, y - R).arc(x, y, R, -Math.PI / 2, end).stroke({ width: w, color: 0x8fd16a });
+        g.circle(x, y, R * 0.45).fill(0x6fbf4a).stroke({ width: w * 0.4, color: 0x1a1510 });
       }
       if (k.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle")) for (const c of spreadCandidates(state, t)) yellow.add(c);
     }
     for (const c of yellow) {
       if (targets.has(c)) continue;
       const [x, y] = seat(c);
-      g.circle(x, y, 1.6 * s).fill({ color: 0xe8c35a, alpha: 0.9 }).stroke({ width: 0.6 * s, color: 0x1a1510, alpha: 0.7 });
+      const r = size(c, 0.2, 4);
+      g.circle(x, y, r).fill({ color: 0xe8c35a, alpha: 0.9 }).stroke({ width: r * 0.3, color: 0x1a1510, alpha: 0.7 });
     }
   }
 }

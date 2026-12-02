@@ -5,6 +5,7 @@
 import { availableLevies, armiesOf, countyTerrain, fortLevel, garrison, maxArmies, siegeDaysNeeded, supplyLimit } from "../sim/game/armies";
 import { FUTURE_DISTRICTS, HOLDING_LEVEL_NAMES, HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtSlots, districtsOf, holdingTier, levelOf, levelWeight } from "../sim/game/districts";
 import { EMPTY_ICON, LOCK_ICON, holdingScene } from "./holdingArt";
+import { MAX_REGIMENT_LEVEL, regimentFull, upgradeRegimentBlocker, upgradeRegimentCost } from "../sim/game/actions";
 import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, TOWN_SPACING, buildBlocker, holdingBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
 import { charactersOf } from "../sim/game/characters";
 import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
@@ -23,7 +24,7 @@ import { atWar as realmAtWar, countyTax, countyTaxParts } from "../sim/game/econ
 import { partsTip, tipAttr } from "./tooltip";
 import { SHIPS, SHIP_TYPES, isPort, shipBlocker } from "../sim/game/navy";
 import { leviesAway } from "../sim/game/levies";
-import { PORTRAIT_SVG, renderWindow } from "./windows";
+import { PORTRAIT_SVG, renderWindow, setMarketFocus } from "./windows";
 import { weatherLine, weatherTip } from "./weatherUi";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
 import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
@@ -132,9 +133,16 @@ export function openDiplomacy(): void {
   mode = mode?.kind === "diplomacy" ? null : { kind: "diplomacy" };
   built = "";
 }
+/** v0.5: the Markets window on a given market (clicked in the Markets map mode). */
+export function openMarket(m: number): void {
+  setMarketFocus(m);
+  mode = { kind: "window", id: "markets" };
+  built = "";
+}
 /** v0.3: a window of the left rail (windows.ts); clicking its button again closes it. */
 export function openWindow(id: string): void {
   if (id === "diplomacy") return openDiplomacy();
+  if (id === "markets") setMarketFocus(-1);
   mode = mode?.kind === "window" && mode.id === id ? null : { kind: "window", id };
 }
 /** Which rail window is open ("diplomacy" included), if any. */
@@ -290,6 +298,9 @@ function onAction(act: string, arg: string): void {
     case "buy":
       issue({ kind: "buyRegiment", type: arg as never });
       break;
+    case "upgradeReg":
+      issue({ kind: "upgradeRegiment", regiment: Number(arg) });
+      break;
     case "raise": {
       if (mode?.kind !== "raise") return;
       const share = Number((document.getElementById("raiseLevy") as HTMLInputElement).value) / 100;
@@ -336,7 +347,7 @@ function renderCounty(state: GameState, id: number): string {
       const sp = state.counties[t]!.spread;
       if (!sp || sp.cell !== id) continue;
       const by = state.realms[state.countyOwner[t]!]!;
-      html += `<div class="spRow"${tipAttr(`<div class="tipTitle">Spreading</div>Towns draw in the free land within two cells of them, one cell at a time — faster for bigger, higher-level towns. On the map: a green dot with a filling ring; yellow dots are free land your towns could take next.`)}><span>${countyName(state, t)} (${by.name}) spreads here</span>${bar(sp.progress * 100, "#6fbf4a")}<b>${Math.round(sp.progress * 100)}%</b></div>`;
+      html += `<div class="spRow"${tipAttr(`<div class="tipTitle">Spreading</div>Towns draw in the free land within three cells of them, one cell at a time — faster for bigger, higher-level towns. On the map: a green dot with a filling ring; yellow dots are free land your towns could take next.`)}><span>${countyName(state, t)} (${by.name}) spreads here</span>${bar(sp.progress * 100, "#6fbf4a")}<b>${Math.round(sp.progress * 100)}%</b></div>`;
     }
     if (claim) {
       const by = state.realms[claim.realm]!;
@@ -767,7 +778,7 @@ function renderMaa(state: GameState): string {
   const mp = manpowerOf(state, p), mpMax = maxManpower(state, p);
   let html = header("Men-at-arms", `Trained, permanent troops · ${owned.length}/${cap} regiments`);
   html += `<div class="spRow"${tipAttr(partsTip("Regiment limit", regimentCapParts(state, p), cap, "regiments", "Expandable: more counties, barracks and duchy titles each allow more regiments.", 0))}><span>Regiments</span><b>${owned.length} / ${cap}</b></div>`;
-  html += `<div class="spRow"${tipAttr(partsTip("Manpower", [{ label: "Trained men available", value: mp }], mpMax, "max", `3 % of your people can be trained as soldiers. Recruiting a regiment takes its men from here, and so does replacing losses; it refills over about two years.`, 0))}><span>Manpower</span>${bar((mp / Math.max(1, mpMax)) * 100, "#86b46c")}<b>${formatCount(mp)} / ${formatCount(mpMax)}</b></div>`;
+  html += `<div class="spRow"${tipAttr(partsTip("Manpower", [{ label: "Three in ten of your people", value: mpMax }, { label: "Already serving in regiments", value: -(mpMax - mp) }], mp, "in reserve", `The men who could serve but are not yet in a regiment. It grows with your population. New and upgraded regiments fill from it over a few weeks (already paid for); losses are replaced from it too, at a cost in gold.`, 0))}><span>Manpower</span>${bar((mp / Math.max(1, mpMax)) * 100, "#86b46c")}<b>${formatCount(mp)} / ${formatCount(mpMax)}</b></div>`;
   html += `<div class="spRow"><span>Knights</span><b>${owned.filter((r) => r.type === "knights").length} / ${knightCap(state, p)} lances</b><span class="spSub">one per castle</span></div>`;
   html += `<table class="spTable"><tr><th>Type</th><th title="Damage per man">Dmg</th><th title="Toughness per man">Tgh</th><th title="Discipline">Disc</th><th title="km per day">Spd</th><th>Own</th><th></th></tr>`;
   html += `<tr class="dim"><td>${LEVY.label}</td><td>${LEVY.damage}</td><td>${LEVY.toughness}</td><td>${LEVY.discipline}</td><td>${LEVY.speed}</td><td>—</td><td class="spSub">75 % eff.</td></tr>`;
@@ -777,12 +788,19 @@ function renderMaa(state: GameState): string {
     const n = owned.filter((r) => r.type === t).length;
     const tip = `<div class="tipTitle">${u.label}</div>${u.blurb}<table><tr><td>Men per regiment</td><td>${u.size}</td></tr><tr><td>Counters</td><td>${u.counters.map((c) => UNITS[c].label).join(", ") || "—"}</td></tr><tr><td>Charge shock</td><td>${u.shock || "—"}</td></tr><tr><td>Ranged</td><td>${u.ranged ? "shoots over the line" : "—"}</td></tr><tr><td>Upkeep</td><td>${u.upkeep}/mo raised, half at home</td></tr></table>`;
     html += `<tr${tipAttr(tip)}><td>${u.label}</td><td>${u.damage}</td><td>${u.toughness}</td><td>${u.discipline}</td><td>${u.speed}</td><td>${n}</td>
-      <td><button class="spBtn" data-act="buy" data-arg="${t}" ${why ? "disabled" : ""} title="${why ?? `${u.cost} gold, ${u.size} manpower`}">Buy<small>${u.cost}g · ${u.size}</small></button></td></tr>`;
+      <td><button class="spBtn" data-act="buy" data-arg="${t}" ${why ? "disabled" : ""} title="${why ?? `${u.cost} gold; its ${u.size} men come from manpower over a few weeks`}">Buy<small>${u.cost}g</small></button></td></tr>`;
   }
   html += `</table><div class="spSub">Only as many men fight at once as the field is wide: quality beats numbers. Counters strike harder at what they counter. Regiments gain experience in battle.</div>`;
   if (owned.length) {
     html += `<div class="spSection">Your regiments</div>`;
-    html += owned.map((r) => `<div class="spRow"><span>${UNITS[r.type].label}</span><b>${Math.round(r.size)}/${UNITS[r.type].size}</b><span class="spSub">exp ${Math.round((r.experience ?? 0) * 100)} % · ${r.army ? "in the field" : "at home"}</span></div>`).join("");
+    html += owned.map((r) => {
+      const why = upgradeRegimentBlocker(state, p, r);
+      const lvl = r.level ?? 1;
+      const full = regimentFull(r);
+      return `<div class="regRow"><span><b>${UNITS[r.type].label}</b> <span class="spSub">level ${lvl}</span></span>${bar((r.size / full) * 100, r.size >= full ? "#86b46c" : "#c9a55a")}<b>${Math.round(r.size)}/${full}</b>`
+        + `<button class="spBtn" data-act="upgradeReg" data-arg="${r.id}" ${why ? "disabled" : ""} title="${why ?? `Level ${lvl + 1}: room for ${UNITS[r.type].size} more men (from manpower)`}">${lvl >= MAX_REGIMENT_LEVEL ? "Max" : `↑ ${upgradeRegimentCost(r)}g`}</button>`
+        + `<span class="spSub">exp ${Math.round((r.experience ?? 0) * 100)} % · ${r.army ? "in the field" : "at home"}${r.size < full ? " · filling" : ""}</span></div>`;
+    }).join("");
   }
   return html;
 }

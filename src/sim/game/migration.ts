@@ -27,7 +27,10 @@ const standing = (state: GameState, c: number) => state.counties[c]!.holdings.so
 export function settlementConnections(state: GameState): Map<number, Conn[]> {
   const towns: number[] = [];
   for (let c = 0; c < state.counties.length; c++) if (standing(state, c)) towns.push(c);
-  const sig = `${towns.join(",")}|${Object.keys(state.roads).length}`;
+  // Road levels count too (a better road shortens the way): a stale cache made a loaded game drift.
+  let roadSig = 0;
+  for (const r of Object.values(state.roads)) roadSig = (Math.imul(roadSig, 31) + r.a * 7 + r.b * 13 + (r.level ?? 0)) | 0;
+  const sig = `${towns.join(",")}|${roadSig}`;
   const hit = cache.get(state);
   if (hit && hit.sig === sig) return hit.links;
   const isTown = new Set(towns);

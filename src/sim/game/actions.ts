@@ -7,7 +7,7 @@ import { CASTLE_COST, isTownHolding } from "./castles";
 import { casillasOf } from "./ownership";
 import { foundCounty } from "./titles";
 import { addCountyPop } from "./counties";
-import type { BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType } from "./types";
+import type { BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType, Regiment } from "./types";
 import { titlesOf } from "./duchies";
 
 const REGIMENT_REFILL_PER_DAY = 1;
@@ -29,14 +29,37 @@ export function regimentCap(state: GameState, realm: Realm): number {
   return regimentCapParts(state, realm).reduce((s, p) => s + p.value, 0);
 }
 
-/** v0.4 (EU5 manpower): trained men a realm can field — 3 % of its people; refills in about two years. */
-export const MANPOWER_SHARE = 0.03;
-const MANPOWER_REFILL_DAYS = 720;
+/**
+ * v0.5 manpower (user 2026-12-02): almost a third of the people can serve. Manpower is that reserve less the men
+ * already in your regiments — it grows with the population, not on a timer. New and upgraded regiments,
+ * and those that lost men, fill from it over the following weeks; buying a regiment needs gold, not manpower.
+ */
+export const MANPOWER_SHARE = 0.3;
+export const MAX_REGIMENT_LEVEL = 5;
 export function maxManpower(_state: GameState, realm: Realm): number {
   return Math.round(realm.population * MANPOWER_SHARE);
 }
+/** Men a regiment holds when full: its type's size × its level. */
+export const regimentFull = (r: Regiment) => UNITS[r.type].size * (r.level ?? 1);
 export function manpowerOf(state: GameState, realm: Realm): number {
-  return realm.manpower ?? maxManpower(state, realm);
+  let serving = 0;
+  for (const r of state.regiments) if (r.owner === realm.id) serving += r.size;
+  return Math.max(0, maxManpower(state, realm) - serving);
+}
+export const upgradeRegimentCost = (r: Regiment) => Math.round(UNITS[r.type].cost * 0.5 * (r.level ?? 1));
+export function upgradeRegimentBlocker(_state: GameState, realm: Realm, r: Regiment | undefined): string | null {
+  if (!r || r.owner !== realm.id) return "No such regiment.";
+  if ((r.level ?? 1) >= MAX_REGIMENT_LEVEL) return `Already at level ${MAX_REGIMENT_LEVEL}.`;
+  if (realm.gold < upgradeRegimentCost(r)) return `Not enough gold — need ${upgradeRegimentCost(r)}.`;
+  return null;
+}
+/** Raise a regiment's level: it can hold one more company of men, who come from manpower. */
+export function upgradeRegiment(state: GameState, realm: Realm, r: Regiment | undefined): boolean {
+  if (upgradeRegimentBlocker(state, realm, r)) return false;
+  realm.gold -= upgradeRegimentCost(r!);
+  r!.level = (r!.level ?? 1) + 1;
+  r!.recruits = (r!.recruits ?? 0) + UNITS[r!.type].size;
+  return true;
 }
 
 export function regimentsOfRealm(state: GameState, realmId: number) {
@@ -57,15 +80,15 @@ export function buyBlocker(state: GameState, realm: Realm, type: RegimentType): 
   if (regimentsOfRealm(state, realm.id).length >= regimentCap(state, realm)) return "Regiment limit reached — more counties raise it.";
   if (type === "knights" && regimentsOfRealm(state, realm.id).filter((r) => r.type === "knights").length >= knightCap(state, realm)) return "One lance of knights per castle you hold.";
   if (realm.gold < UNITS[type].cost) return `Not enough gold — need ${UNITS[type].cost}.`;
-  if (manpowerOf(state, realm) < UNITS[type].size) return `Not enough manpower — need ${UNITS[type].size} trained men.`;
   return null;
 }
 
 export function buyRegiment(state: GameState, realm: Realm, type: RegimentType): boolean {
   if (buyBlocker(state, realm, type)) return false;
   realm.gold -= UNITS[type].cost;
-  realm.manpower = manpowerOf(state, realm) - UNITS[type].size;
-  state.regiments.push({ id: state.nextRegimentId++, owner: realm.id, type, size: UNITS[type].size, army: 0, experience: 0 });
+  // The regiment is formed now and fills from manpower over the next weeks (the men are paid for).
+  const size = Math.min(UNITS[type].size, manpowerOf(state, realm) * 0.5);
+  state.regiments.push({ id: state.nextRegimentId++, owner: realm.id, type, size, army: 0, experience: 0, level: 1, recruits: UNITS[type].size - size });
   return true;
 }
 
@@ -138,27 +161,30 @@ export function convertHolding(state: GameState, realm: Realm, county: number, h
 
 /** Daily: regiments at home slowly refill to full strength; new recruits dilute their experience (v0.4). */
 export function militaryTick(state: GameState): void {
-  // Manpower grows back toward 3 % of the people.
-  for (const realm of state.realms) {
-    if (!realm?.alive || realm.kind === "minor") continue;
-    const max = maxManpower(state, realm);
-    realm.manpower = Math.min(max, manpowerOf(state, realm) + max / MANPOWER_REFILL_DAYS);
-  }
+  // v0.5: manpower is derived (a fifth of the people less the men serving); each realm's is worked out once.
+  const reserve = new Map<number, number>();
   for (const r of state.regiments) {
-    const full = UNITS[r.type].size;
+    const full = regimentFull(r);
     if (r.size >= full) continue;
     // CK3: regiments in the field reinforce too while on their own land, at half the pace; never in battle.
     const army = r.army ? state.armies.find((a) => a.id === r.army) : undefined;
     if (army && (army.battle || state.countyOwner[army.county] !== r.owner)) continue;
     const realm = state.realms[r.owner];
-    // Losses are replaced from manpower and paid for in gold (EU5); short of either, the regiment stays short.
-    const perMan = (UNITS[r.type].cost / full) * REINFORCE_COST_SHARE;
-    const affordable = realm ? Math.max(0, realm.gold) / Math.max(0.01, perMan) : 0;
-    const add = Math.min(full - r.size, REGIMENT_REFILL_PER_DAY * (full / 100) * (army ? 0.5 : 1), realm ? manpowerOf(state, realm) : 0, affordable);
+    if (realm && !reserve.has(realm.id)) reserve.set(realm.id, manpowerOf(state, realm));
+    const pool = realm ? reserve.get(realm.id)! : 0;
+    // New recruits (already paid for) come fast; losses are replaced more slowly and cost gold.
+    const base = UNITS[r.type].size;
+    const paid = r.recruits ?? 0;
+    const perMan = (UNITS[r.type].cost / base) * REINFORCE_COST_SHARE;
+    const affordable = paid > 0 ? Infinity : realm ? Math.max(0, realm.gold) / Math.max(0.01, perMan) : 0;
+    const rate = paid > 0 ? base * 0.05 : REGIMENT_REFILL_PER_DAY * (base / 100);
+    const add = Math.min(full - r.size, rate * (army ? 0.5 : 1), pool, affordable);
     if (add <= 0) continue;
     if (realm) {
-      realm.manpower = manpowerOf(state, realm) - add;
-      realm.gold -= add * perMan;
+      reserve.set(realm.id, pool - add);
+      const fromPaid = Math.min(paid, add);
+      r.recruits = paid - fromPaid;
+      realm.gold -= (add - fromPaid) * perMan;
     }
     r.experience = ((r.experience ?? 0) * r.size) / (r.size + add);
     r.size += add;

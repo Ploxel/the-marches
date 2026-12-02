@@ -40,7 +40,7 @@ import { MapDecor } from "./render/mapDecor";
 import { RiverLayer } from "./render/rivers";
 import { RoadLayer } from "./render/roads";
 import { SubGrid } from "./sim/world/subcells";
-import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openCountyId, openMenAtArms, openRaise, openWar, openWindow, renderPanels } from "./ui/panels";
+import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openCountyId, openMarket, openMenAtArms, openRaise, openWar, openWindow, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
 import { closeTopModal, gameMenuOpen, initMenus, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
 import { setMood } from "./ui/music";
@@ -634,7 +634,14 @@ async function bootstrap(): Promise<void> {
       s.commands.push({ kind: "spawn", county });
       return;
     }
-    if (s.phase === "play") openCounty(county);
+    if (s.phase === "play") {
+      // v0.5 (user): a click opens what the map mode is about — a market's window in the Markets mode,
+      // the cell's overview (land, people, granary) in the data modes.
+      const mapMode = session.overlay.mapMode;
+      const m = s.cellMarket?.[county] ?? -1;
+      if (mapMode === "markets" && m >= 0) openMarket(m);
+      else openCounty(county, mapMode === "political" ? undefined : "overview");
+    }
   }
 
   // ---------- loop ----------
@@ -737,7 +744,7 @@ async function bootstrap(): Promise<void> {
     session.rivers.update(camera.scale, view);
     session.resIcons.update(overlay.mapMode === "resources", camera.scale, view);
     session.caravans.update(camera.scale, day, view);
-    session.expansion.update(camera.scale, !mainMenuOpen() && overlay.mapMode === "political");
+    session.expansion.update(camera.scale, !mainMenuOpen() && (overlay.mapMode === "political" || overlay.mapMode === "land"));
     // Mountains step back while resource icons are shown, so the icons read.
     session.decor.over.alpha = session.resIcons.container.visible ? 0.3 : 1;
     if (frame % 10 === 0 || zoomed) session.roads.update(camera.scale, view);

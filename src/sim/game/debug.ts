@@ -1,6 +1,6 @@
 // Debug mode (user 2026-12-02): testing shortcuts behind a Settings toggle, to be
 // removed before release. Not balanced, not saved as a rule: it just edits the match.
-import { maxManpower } from "./actions";
+import { maxManpower, regimentFull } from "./actions";
 import { endWar, makeVassal } from "./diplomacy";
 import { topLiege } from "./territory";
 import type { GameState } from "./types";
@@ -15,7 +15,12 @@ export function debugCommand(state: GameState, op: DebugOp, target: number): voi
       p.gold += 1000;
       break;
     case "manpower":
-      p.manpower = maxManpower(state, p);
+      // Fill every regiment of the player's to full strength.
+      for (const r of state.regiments) if (r.owner === p.id) {
+        r.size = regimentFull(r);
+        r.recruits = 0;
+      }
+      void maxManpower;
       break;
     case "finish":
       // Every construction of the player's: holdings, districts and fields.

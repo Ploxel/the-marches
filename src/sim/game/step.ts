@@ -7,7 +7,7 @@ import { spawnPlayer } from "./createGame";
 import { botsTick } from "./bots";
 import { armiesTick, assault, assignCommander, disbandArmy, mergeArmies, orderMove, raiseArmy, splitArmy } from "./armies";
 import { economyTick } from "./economy";
-import { buyRegiment, convertHolding, foundHolding, militaryTick, startBuilding, upgradeHolding } from "./actions";
+import { buyRegiment, convertHolding, foundHolding, militaryTick, startBuilding, upgradeHolding, upgradeRegiment } from "./actions";
 import { countiesTick, countyName } from "./counties";
 import { charactersTick } from "./characters";
 import { blocArea, claimsTick, startClaim, townSpreadTick } from "./territory";
@@ -76,6 +76,9 @@ function applyCommand(state: GameState, cmd: Command): void {
     }
     case "buyRegiment":
       if (playing) buyRegiment(state, player, cmd.type);
+      return;
+    case "upgradeRegiment":
+      if (playing) upgradeRegiment(state, player, state.regiments.find((r) => r.id === cmd.regiment));
       return;
     case "build":
       if (playing) startBuilding(state, player, cmd.county, cmd.building, cmd.holding);
