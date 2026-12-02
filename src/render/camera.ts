@@ -99,6 +99,25 @@ export class Camera {
     if (dx || dy) this.panBy(dx * PAN_SPEED * dtSeconds, dy * PAN_SPEED * dtSeconds);
   }
 
+  /**
+   * Main-menu backdrop: zoomed in so the map fills the screen, gliding slowly
+   * from one side to the other and back. `t` is seconds spent in the menu.
+   */
+  drift(t: number): void {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    this.targetScale = null;
+    this.scale = Math.max(vw / this.mapW, vh / this.mapH) * 1.9;
+    const mw = this.mapW * this.scale;
+    const mh = this.mapH * this.scale;
+    const across = 0.5 - 0.5 * Math.cos((t / 80) * Math.PI); // 80 s each way, eased at the ends
+    const bob = 0.5 + 0.35 * Math.sin((t / 47) * Math.PI);
+    this.x = -(mw - vw) * across;
+    this.y = -(mh - vh) * bob;
+    this.world.scale.set(this.scale);
+    this.world.position.set(this.x, this.y);
+  }
+
   screenToTile(sx: number, sy: number): { x: number; y: number } {
     return { x: (sx - this.x) / this.scale, y: (sy - this.y) / this.scale };
   }

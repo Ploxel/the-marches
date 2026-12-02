@@ -616,12 +616,14 @@ async function bootstrap(): Promise<void> {
   let acc = 0;
   let frame = 0;
   let hudAcc = 0;
+  let menuTime = 0;
   let lastZoomKey = NaN;
   let lastLitSpeed = speed;
   app.ticker.add((ticker) => {
     const { state, overlay, overlayTex, labels, markers, camera } = session;
     const dt = Math.min(ticker.deltaMS, 250);
-    camera.update(dt / 1000);
+    if (mainMenuOpen()) camera.drift((menuTime += dt / 1000));
+    else camera.update(dt / 1000);
     if (state.commands.length) applyCommands(state);
     // v0.4: the sim steps hour by hour (battles are fought in hours); `acc` counts game hours.
     acc += (dt / 1000) * SPEED_DAYS_PER_SECOND[speed]! * 24;

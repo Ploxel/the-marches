@@ -24,6 +24,59 @@ answered in later sessions and moved up into "Decided".
 - **World name:** "Avantrere" is to be replaced (name pending).
 - **Icons:** more icons will come from the user later; use placeholders until then.
 
-## Open questions (MMO)
+## MMO — decided (2026-12-02)
 
-See the session's question list; answers go into "Decided".
+1. **One character per player.** It moves on the map. No territory and no
+   followers at the start; followers can come later. A player can earn a house
+   in a town, then land. With land the player becomes a lord (count or duke),
+   under whichever king they serve.
+2. **King mode is earned in the world:** by inheritance, conquest or an election
+   among players. It is community effort: in practice a clan (organised on
+   Discord, forums…) gets landholders to the point where the admins give one of
+   them king mode. Free; nothing is bought.
+3. **Counts and dukes don't need king mode.** They raise armies and develop
+   their land. Even landless players with their own shop have things to do, so
+   there are many play modes.
+4. **Realms with no human king are run by the AI**, and players can be their
+   subjects and vassals. The AI should learn from Crusader Kings 3 (the user
+   will give access to the CK3 game files to study its logic). AI realms keep
+   acting in the world. A **GM mode** lets the admins steer wars and their
+   course, for continuity of the story and to avoid mass chaos.
+5. **People as dots.** The population is aggregated; each person is a dot. Click
+   a dot to get a procedurally generated generic person, a persistent NPC (a
+   shopkeeper, a bartender), or a player. Jobless villagers cost almost
+   nothing (home → work → home). Important NPCs are detailed and do cost server
+   time. Possibly simulate a job and a small family per person, not hunger.
+6. **Time:** one game day = 6 real hours (4 h day, 2 h night), so 4 game days
+   per real day. A game year (365 days) ≈ 91 real days, about 3 months; a
+   season ≈ 23 real days; 4 game years per real year.
+7. **Death:** permadeath with succession (as in the archived VISION-player-dot:
+   a vitality budget). Each character has a total lifetime; every death and
+   respawn spends from it, so dying little makes a character last longer. When
+   it runs out you play your heir; with no heir you create a new character.
+8. **One world** for everyone (a true MMORPG). Player count per world: as many
+   as the low graphics demand allows.
+9. **PvP** is fairly free outside towns during declared wars; inside towns by
+   duel. PvP is not the main draw: beast hunting, adventures and dungeons are.
+   Players may **hide their name** so others can't tell a player from an NPC
+   (optional).
+10. **Caravans are automatic** between towns. A player can make a business of
+    escorting or raiding them. Trade is simulated (a spreadsheet, in effect);
+    nobody hauls goods by hand.
+11. **New character:** choose race, gender, profession (classes, each making
+    sense where it spawns), and the kingdom or situation to start in.
+12. **Clans** can become dynasties, or stay guilds: adventuring clubs,
+    goldsmiths, and so on.
+13. **Single-player stays** as its own mode: the conquest/strategy game (this
+    one). The MMORPG is separate.
+14. **Business model:** ideally a one-time purchase; free at first until there
+    are players. King mode is never sold.
+
+## Single player — next work (agreed order)
+
+1. Empire title tier (rank = highest title). The multi-human sim refactor waits
+   until the empire work is done.
+2. Vassal realms on the map, CK3 style: top liege colour from afar, each
+   vassal's own colour and border when zoomed in, then duchies and counties.
+3. General settings.
+4. Then food and resources together.
