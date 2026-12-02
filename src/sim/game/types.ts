@@ -185,6 +185,8 @@ export interface Army {
   battle: number;
   /** v0.4 navy: the fleet carrying this army (0 or missing = on land / hired ships). */
   fleet?: number;
+  /** v0.5: tick a fleeing army was last caught (it can be caught again a week later). */
+  caughtTick?: number;
 }
 
 /** v0.4 navy (after EU5). */

@@ -75,7 +75,7 @@ export function marketsWindow(state: GameState, realm: number, row: (l: string, 
   if (!m) return `<div class="spSub">Your realm has no market yet: found a town first.</div>`;
   const holder = state.realms[marketHolder(state, m)];
   const who = holder?.alive ? holder.name : "nobody";
-  const info = (html: string) => `<i class="info"${tipAttr(html)}>i</i>`;
+  const info = (html: string) => `<i class="infoTip"${tipAttr(html)}>i</i>`;
   let h = row(`Your market${info(`<div class="tipTitle">${m.name}</div>Markets are drawn around the greatest towns, by distance over land and sea. Every member sells its goods and food here.`)}`, m.name);
   h += row("Market town held by", who + (holder?.id === realm ? " (you)" : ""));
   h += row("Trade last month", `${formatCount(m.trade)} gold`);
@@ -104,10 +104,10 @@ export function marketsWindow(state: GameState, realm: number, row: (l: string, 
         + (r.open ? `Last month: ${formatCount(r.value)} gold of trade.<br>Sent: ${r.goods.filter((g) => g.from === m.id).map((g) => name(g.id)).join(", ") || "nothing"}<br>Brought: ${r.goods.filter((g) => g.from !== m.id).map((g) => name(g.id)).join(", ") || "nothing"}${r.food ? `<br>Grain: ${formatCount(r.food)} ${r.foodFrom === m.id ? "sent" : "brought"}` : ""}` : "<b>Closed</b>: occupied land or an army at war stands on the way.");
       return `<div class="spRow routeRow"${tipAttr(tip)}><span><img class="tinyRes" src="${BASE}icons/${bySea ? "holdings/port" : "units/supply_wagon"}.png" alt="" /> ${other.name.replace(" market", "")}</span><b>${r.open ? `<span class="rOut">${out}</span><span class="rArrow">⇄</span><span class="rIn">${inn}</span> ${formatCount(r.value)}g${food}` : `<span style="color:var(--red)">closed by war</span>`}</b></div>`;
     }).join("");
-    h += section(`Caravans${`<i class="info"${tipAttr(`<div class="tipTitle">Caravans</div>Each month, wagons and ships carry goods from the market where they are cheap to the one where they are dear (evening out prices), and grain to where food is short. Their trade adds to both markets' profit. War on the way closes a route. Left of ⇄: what leaves for there; right: what comes here.`)}>i</i>`}`) + rows;
+    h += section(`Caravans${`<i class="infoTip"${tipAttr(`<div class="tipTitle">Caravans</div>Each month, wagons and ships carry goods from the market where they are cheap to the one where they are dear (evening out prices), and grain to where food is short. Their trade adds to both markets' profit. War on the way closes a route. Left of ⇄: what leaves for there; right: what comes here.`)}>i</i>`}`) + rows;
   }
   const out = realmOutput(state, realm);
-  h += section(`Prices here${`<i class="info"${tipAttr(`<div class="tipTitle">Prices</div>×1 is the usual price. A good the region lacks is dear here (later: bring it in by caravan); a good it has plenty of is cheap. Food is sold as one good, at the food price.`)}>i</i>`}`);
+  h += section(`Prices here${`<i class="infoTip"${tipAttr(`<div class="tipTitle">Prices</div>×1 is the usual price. A good the region lacks is dear here (later: bring it in by caravan); a good it has plenty of is cheap. Food is sold as one good, at the food price.`)}>i</i>`}`);
   const rows = RESOURCES.filter((x) => x.group !== "food").map((x) => ({ x, p: m.prices[x.id] ?? 1, mine: out.get(x.id) ?? 0 })).sort((a, b) => (b.mine ? 1 : 0) - (a.mine ? 1 : 0) || b.p - a.p);
   h += `<table class="spTable priceTable"><tr><th></th><th>Good</th><th>Price</th><th>You make</th></tr>` + rows.map(({ x, p, mine }) => {
     const [cr, cg, cb] = GROUP_COLORS[x.group];

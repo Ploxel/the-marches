@@ -29,8 +29,8 @@ const TERRAIN_DEFENCE: Record<number, [string, number]> = {
   [Terrain.Mountains]: ["Mountains", 8],
 };
 const RIVER_CROSSING = -4;
-/** A beaten side smaller than this share of the victors is wiped out, not routed. */
-const WIPE_RATIO = 0.15;
+/** A beaten side left with less than this share of the victors' men is wiped out, not routed. */
+const WIPE_RATIO = 0.1;
 
 function seatTerrain(state: GameState, county: number): number {
   return state.world.terrain[state.geo.counties[county]!.seat]!;
@@ -240,12 +240,16 @@ function pursuitPower(state: GameState, armies: Army[]): number {
 function catchRouted(state: GameState): void {
   for (const r of state.armies) {
     if (r.state !== "routed" || r.size <= 0 || r.fleet) continue;
+    if (r.caughtTick !== undefined && state.tick - r.caughtTick < 7) continue;
     const hunter = state.armies.find((e) => e.owner !== r.owner && e.county === r.county && e.state !== "routed" && !e.battle && e.size >= r.size * 0.5 && atWar(state, e.owner, r.owner));
     if (!hunter) continue;
-    const men = Math.round(r.size);
-    applyLosses(state, r, r.size);
+    // v0.5 fix: a caught rout loses a share of its men (more to horsemen), not every man.
+    r.caughtTick = state.tick;
+    const share = Math.min(0.5, 0.2 + pursuitPower(state, [hunter]) / Math.max(1, r.size) * 0.01);
+    const men = Math.round(r.size * share);
+    applyLosses(state, r, men);
     if (r.owner === state.playerId || hunter.owner === state.playerId) {
-      state.events.push({ tick: state.tick, kind: r.owner === state.playerId ? "attacked" : "conquest", text: `${state.realms[r.owner]!.name}'s fleeing army (${men} men) is caught and cut down at ${countyName(state, r.county)}.`, realm: hunter.owner, about: [r.owner, hunter.owner] });
+      state.events.push({ tick: state.tick, kind: r.owner === state.playerId ? "attacked" : "conquest", text: `${state.realms[r.owner]!.name}'s fleeing army is caught at ${countyName(state, r.county)}: ${men} men are cut down.`, realm: hunter.owner, about: [r.owner, hunter.owner] });
     }
   }
 }
@@ -301,9 +305,10 @@ function startBattles(state: GameState): void {
 function endBattle(state: GameState, b: Battle): void {
   const loserSide = b.loser === -1 ? null : b.loser;
   const notes: string[] = [];
-  // v0.4 stackwipe (CK3): broken before the main fight, or left a fraction of the victors — no one escapes.
+  // Stackwipe only when the beaten side is truly crushed — a tenth of the victors or less (v0.5 fix: breaking
+  // early used to wipe whole armies, so 1,300 men could vanish against 700). Otherwise it retreats.
   const winnerMen = loserSide === null ? 0 : sideMen(sideArmies(state, b, (1 - loserSide) as 0 | 1));
-  const crushed = loserSide !== null && (b.phaseBroken === "maneuver" || sideMen(sideArmies(state, b, loserSide)) < winnerMen * WIPE_RATIO);
+  const crushed = loserSide !== null && sideMen(sideArmies(state, b, loserSide)) < winnerMen * WIPE_RATIO;
   for (const side of [0, 1] as const) {
     for (const a of sideArmies(state, b, side)) {
       a.battle = 0;
@@ -318,7 +323,9 @@ function endBattle(state: GameState, b: Battle): void {
           notes.push(`An army of ${state.realms[a.owner]!.name} was wiped out.`);
           applyLosses(state, a, a.size);
         } else {
-          notes.push(`${state.realms[a.owner]!.name}'s army retreats.`);
+          notes.push(b.phaseBroken === "maneuver"
+            ? `${state.realms[a.owner]!.name}'s army broke before the lines closed (its morale gave way) and retreats.`
+            : `${state.realms[a.owner]!.name}'s army retreats.`);
           routArmy(state, a);
         }
       } else {
@@ -392,9 +399,9 @@ export function battlesTick(state: GameState): void {
     if (b.phase === "pursuit") {
       const loser = b.loser === 0 ? s0 : s1;
       const winner = b.loser === 0 ? s1 : s0;
-      // The broken side flees: a share of it is cut down each day, more with cavalry chasing.
+      // The broken side flees: a share of it is cut down each hour, more with cavalry chasing (v0.5: hourly rates, was per day).
       const men = sideMen(loser);
-      const lost = Math.min(men * 0.4, men * 0.05 + pursuitPower(state, winner) * 0.003);
+      const lost = Math.min(men * 0.06, men * 0.015 + pursuitPower(state, winner) * 0.0008);
       for (const a of loser) applyLosses(state, a, (lost * a.size) / Math.max(men, 1));
       b.losses[b.loser as 0 | 1] += lost;
       if (b.phaseDay >= PURSUIT_DAYS) endBattle(state, b);
@@ -415,7 +422,7 @@ export function battlesTick(state: GameState): void {
     learn(f1);
 
     if (b.phase === "maneuver" && (sideMen(s0) < MIN_ARMY || sideMen(s1) < MIN_ARMY || sideMorale(s0) < ROUT_MORALE || sideMorale(s1) < ROUT_MORALE)) {
-      // Broken before the lines even closed: a rout that turns into a massacre.
+      // Broken before the lines closed: the side gives way and flees (pursued like any rout).
       b.loser = sideMorale(s0) < sideMorale(s1) ? 0 : 1;
       b.phaseBroken = "maneuver";
       b.phase = "pursuit";

@@ -96,3 +96,18 @@ describe("CK3-style sieges", () => {
     expect(assaultBlocker(state, army)).toMatch(/walls hold/);
   });
 });
+
+describe("v0.5 fixes: no armies vanishing", () => {
+  test("a bigger army of levies and knights beats a smaller one, and the loser retreats instead of vanishing", () => {
+    for (const seed of [31, 32, 33, 34]) {
+      const r = fight([1100, [["knights", 200]]], [700, []], seed);
+      expect(r.aWins).toBe(true);
+      expect(r.bLost).toBeLessThan(0.8); // the beaten 700 lose many, but they run — not wiped out
+    }
+  });
+  test("losing 1,300 against 2,000 is a defeat, not annihilation", () => {
+    const r = fight([1300, []], [2000, []]);
+    expect(r.aWins).toBe(false);
+    expect(r.aLost).toBeLessThan(0.8);
+  });
+});

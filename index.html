@@ -305,7 +305,7 @@
       details.fold > summary:hover { color: var(--ink); }
       .foldNote { margin-left: auto; font-weight: 400; letter-spacing: 0.02em; text-transform: none; font-size: 11px; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
       .foldBody { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 6px; }
-      .info { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--muted); color: var(--muted); font-size: 9.5px; line-height: 12px; text-align: center; font-style: normal; font-weight: 700; margin-left: 6px; cursor: help; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
+      .infoTip { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--muted); color: var(--muted); font-size: 9.5px; line-height: 12px; text-align: center; font-style: normal; font-weight: 700; margin-left: 6px; cursor: help; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
       #foodStat.famine b { color: var(--red); }
       /* ---------- Settings and debug (v0.5) ---------- */
       #settingsBody { display: flex; flex-direction: column; gap: 6px; min-width: min(440px, calc(100vw - 80px)); }
@@ -512,7 +512,7 @@
       #feed.open { width: 340px; }
       #feed.open #feedList { max-height: 45vh; overflow-y: auto; }
       .evDate { display: block; color: var(--muted); font-size: 10px; }
-      .ev { opacity: 0.92; }
+      .ev { opacity: 0.92; flex: none; } /* never squashed when the list is full (v0.5 fix) */
       .ev.attacked { color: #f08a72; }
       .ev.eliminated { color: var(--gold); }
 

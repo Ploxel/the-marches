@@ -347,7 +347,9 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
     }
     if (d.alive && d.counties === 0) eliminate(state, d, war.attacker);
   } else if (winner === 1) {
-    const pay = Math.max(0, Math.min(a.gold, a.income * REPARATIONS_MONTHS));
+    // v0.5 (user: reparations cost nothing when the loser had no gold): the bill is due in full; what
+    // the treasury lacks becomes debt.
+    const pay = Math.max(a.income * REPARATIONS_MONTHS, a.counties * 3);
     a.gold -= pay;
     d.gold += pay;
     text = `${d.name} beats back ${a.name}, who pays ${Math.round(pay)} gold in reparations.`;
