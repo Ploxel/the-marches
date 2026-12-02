@@ -48,6 +48,8 @@ export interface Realm {
   foodAcc?: import("./food").FoodAccount;
   foodTrade?: number;
   marketDues?: number;
+  /** v0.5: gold/month spent buying food for armies (a running average). */
+  provisions?: number;
 }
 
 /** D-63: a group of counties (CK3 duchy), generated per match. */
@@ -193,6 +195,9 @@ export interface Army {
   fleet?: number;
   /** v0.5: tick a fleeing army was last caught (it can be caught again a week later). */
   caughtTick?: number;
+  /** v0.5 supply: food in the wagons (a unit feeds a man for a month), and how it was fed today. */
+  supplies?: number;
+  supplyState?: "home" | "line" | "forage" | "cut" | "starving" | "sea";
 }
 
 /** v0.4 navy (after EU5). */

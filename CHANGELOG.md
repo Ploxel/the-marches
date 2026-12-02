@@ -6,6 +6,9 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Added
 
+- **Army supply**: every army carries wagons with about **60 days of food**. On your land they refill from the town it stands in, your stores and the capital's granary — food your people then lack — or with food **bought at the market** when the stores are empty (shown as *Army provisions* in upkeep). Within **5 cells of your land**, through land with no enemy army, a **supply line** refills them at half pace; an enemy army across the line cuts it. In **enemy land** an army low on food **forages**: it feeds itself but **burns the land** (devastation), and burned land feeds less, so it must move on. With empty wagons it **starves**: 1.5 % of its men a day and morale fall. The army panel shows food, days left and how it is fed; an alert warns when an army is low or starving.
+- **New upkeep that follows your choices**: a **court** by rank (count 2, duke 5, king 12, emperor 24 gold/month, plus 0.05 per cell), **garrisons** for every town by its fort level (castle, walls, capital), and the **keep of buildings** (0.3 per district level, 0.6 per settlement level above the first). AI realms now spend about a third of their income on upkeep.
+
 - **Food in three layers**: each month a town's land (its own cell and the fields it works) grows food — a little more than its people eat, more at harvest, less in winter, bad weather, war damage and while levies are away — and its people eat it. A surplus fills the town's **granary** (3 months, +1 per settlement level), then the **realm's stores** (1.5 months for all your people), and the rest is **sold at the market**. A shortfall is taken back the same way, then **bought** while you have gold. What is still missing is **famine**: 12 % of the unfed die each month and the town stops growing (a warning in the chronicle). A **besieged town is cut off**: it lives on its granary (this replaces the flat 1 %/week siege hunger).
 - **Markets**: the land is split into ~18 market regions around the greatest towns, by travel distance over land and sea. **Prices follow scarcity**: a good the region lacks is dear there (up to ×2.5), one it is full of is cheap (down to ×0.4); food is dear where the region eats more than it grows. Your goods sell at your market's price, and **15 % of all its trade is profit shared by influence**: 80 % of a market's influence takes 80 % of its profit. Influence comes from your people in the region (towns count double) and development; the holder of the market town gets +50 % of everyone else's. The Markets window shows the shares as a pie chart.
 - **Top bar: Gold, Population, Food, Materials, Mana** — food in store and last month's net (red in famine), materials and mana made each month, each with its breakdown. Levies moved to the Military window.
@@ -182,6 +185,7 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ### Fixed
 
+- A men-at-arms regiment bought with no manpower to fill it (0 men) was deleted at once; it now waits for its recruits.
 - Granted counties no longer lose their population.
 - Vassal colours are a different hue from the liege, with hatching over vassal land.
 - Event feed shows only events touching your realm and vassals (plus fallen kingdoms).

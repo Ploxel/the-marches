@@ -10,6 +10,7 @@ import { armyUpkeep, atWar, incomeParts, maxPopulation, populationGrowth, upkeep
 import type { GameEvent, GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, activeCalendar, dateOf, formatDate, formatLongDate, formatTime } from "../sim/game/calendar";
 import { formatCount } from "../render/labels";
+import { SUPPLY_DAYS, SUPPLY_LINE_STEPS, SUPPLY_TEXT, supplyDays, supplyMax } from "../sim/game/supply";
 import { advantage, assaultBlocker, dailySiege, fortLevel, siegeDaysNeeded, assaultCost, countyTerrain, garrison, menIn, supplyLimit } from "../sim/game/armies";
 import { regimentsOf } from "../sim/game/armyUnits";
 import { charactersOf } from "../sim/game/characters";
@@ -273,6 +274,18 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
     $("armyAdv").title = "Commander martial + terrain + traits. Each point of advantage over the enemy is +3 % damage.";
     $("armyUpkeep").textContent = `${armyUpkeep(state, army).toFixed(1)} gold/mo`;
     $("armyMorale").style.width = `${Math.round(army.morale * 100)}%`;
+    // v0.5 supply: food in the wagons and how the army is fed.
+    const fmax = supplyMax(army);
+    const fnow = army.supplies ?? fmax;
+    const days = supplyDays(army);
+    const fst = army.supplyState ?? "home";
+    const low = days < 15;
+    $("armyFood").style.width = `${Math.round((fnow / fmax) * 100)}%`;
+    $("armyFood").classList.toggle("low", low);
+    $("armyFoodDays").textContent = `${Math.round(days)} days`;
+    $("armyFoodState").textContent = SUPPLY_TEXT[fst];
+    $("armyFoodState").classList.toggle("bad", fst === "starving" || fst === "cut" || low);
+    $("armyFoodRow").title = `Wagons hold ${formatCount(fnow)} of ${formatCount(fmax)} food (${SUPPLY_DAYS} days when full). On your land they refill from your granaries and stores, or food bought at market. Within ${SUPPLY_LINE_STEPS} cells of your land, through land clear of enemy armies, a supply line refills them at half pace. In enemy land the army forages when low, burning the land. Empty wagons: men starve and desert.`;
     // Supply (D-51), siege (D-52), merge/split (D-53), battle (D-48).
     const men = menIn(state, army.county, army.owner);
     const limit = supplyLimit(state, army.county, army.owner);

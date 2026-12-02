@@ -6,6 +6,7 @@
 // debt breaks morale and makes men desert. Ideas drawn from Fantasy Map
 // Simulator's province economy and CK3; constants our own.
 import { castleUpkeep, isTownHolding } from "./castles";
+import { courtUpkeep, holdingsUpkeep } from "./expenses";
 import { goodsIncome } from "./resources";
 import { COUNTY_TITLE_TAX, countyTitleOf } from "./titles";
 import { highTitleTax } from "./highTitles";
@@ -222,6 +223,14 @@ export function upkeepParts(state: GameState, realm: Realm): Part[] {
   if (roads) parts.push({ label: "Roads", value: roads });
   const castles = castleUpkeep(state, realm.id);
   if (castles) parts.push({ label: "Castles", value: castles });
+  // v0.5: court, garrisons, buildings and army provisions.
+  if (realm.kind !== "minor") {
+    parts.push({ label: "Court", value: courtUpkeep(state, realm.id) });
+    const h = holdingsUpkeep(state, realm.id);
+    if (h.garrisons) parts.push({ label: "Garrisons", value: h.garrisons });
+    if (h.buildings) parts.push({ label: "Buildings", value: h.buildings });
+  }
+  if ((realm.provisions ?? 0) > 0.05) parts.push({ label: "Army provisions", value: realm.provisions! });
   return parts;
 }
 

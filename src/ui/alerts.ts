@@ -2,6 +2,7 @@
 // the top bar tells you what needs you — famine, debt, enemies in your land, sieges — and
 // what you could do now — a duchy or kingdom to form, fields to clear. Red = act now, amber =
 // watch, green = an opportunity. Each has a tooltip and takes you there on click.
+import { supplyDays } from "../sim/game/supply";
 import type { GameState } from "../sim/game/types";
 import { countyName } from "../sim/game/counties";
 import { domainLimit } from "../sim/game/economy";
@@ -75,6 +76,13 @@ export function computeAlerts(state: GameState): Alert[] {
     text: `${sieges.map((c) => countyName(state, c)).slice(0, 4).join(", ")} besieged. A besieged town lives on its granary; relieve it before it falls.`, go: { county: sieges[0]! } });
   if (enemies.length) out.push({ id: "enemies", level: "red", icon: "war/occupation", count: enemies.length, title: "Enemies in your land",
     text: `Enemy armies at ${enemies.map((c) => countyName(state, c)).slice(0, 4).join(", ")}: they burn the fields they occupy.`, go: { county: enemies[0]! } });
+  // v0.5 supply: armies starving or nearly out of food.
+  const hungryArmies = armiesOf(state, p.id).filter((a) => a.supplyState === "starving" || supplyDays(a) < 10);
+  if (hungryArmies.length) {
+    const starving = hungryArmies.some((a) => a.supplyState === "starving");
+    out.push({ id: "armyfood", level: starving ? "red" : "amber", icon: "army/attrition", count: hungryArmies.length, title: starving ? "Armies starving" : "Armies low on food",
+      text: starving ? "An army's wagons are empty: its men die and desert every day. Bring it within reach of your land, or forage in enemy land." : "An army has under 10 days of food. Bring it within reach of a supply line before its wagons run dry.", go: { army: hungryArmies[0]!.id } });
+  }
   // Money.
   const net = p.income - p.upkeep;
   if (p.gold < 0) out.push({ id: "debt", level: "red", icon: "economy/debt", title: "In debt",

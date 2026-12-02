@@ -5,11 +5,13 @@
 // suffer attrition above a county's supply limit, and besiege counties —
 // slowly, or by costly assault. Armies in one county can merge or split.
 import { castleCover, holdingZone } from "./castles";
-import { MAX_LEVEL, districtLevel, districtWeight, levelOf } from "./districts";
+import { districtWeight } from "./districts";
+import { fortLevel } from "./expenses";
 import { Terrain } from "../world/terrain";
 import { MinHeap } from "./heap";
 import { addCountyPop, countiesOf, countyName, holdingStats } from "./counties";
 import { characterById } from "./characters";
+import { supplyTick } from "./supply";
 import { applyLosses, groupsOf, recountArmy, regimentsOf } from "./armyUnits";
 
 import { countiesOfRealm, countyDistance, sameRealm, vassalsOf } from "./territory";
@@ -385,17 +387,7 @@ export function garrison(state: GameState, county: number): number {
 
 // ---------- sieges (v0.4, after CK3): fort levels, siege engines, events, breaches ----------
 
-/** How fortified a county is: its main holding (castle 1 + level, city or temple 1, rural 0), walls 1 + level, the capital +1. */
-export function fortLevel(state: GameState, county: number): number {
-  const data = state.counties[county]!;
-  const built = data.holdings.some((h) => h.daysLeft <= 0);
-  const principal = data.holdings.find((h) => h.daysLeft <= 0);
-  // A castle's level raises its fort (CK3): +1 per level above the first.
-  const holding = !built ? 0 : data.kind === "castle" ? 1 + levelOf(principal!) : 1;
-  const owner = state.realms[state.countyOwner[county]!];
-  const walls = Math.min(MAX_LEVEL, districtLevel(data, "walls"));
-  return holding + (walls ? 1 + walls : 0) + (owner?.capital === county ? 1 : 0);
-}
+export { fortLevel };
 
 /** Siege progress needed (in days at the base rate of 1/day): 30 + 25 per fort level, more with development. */
 /** v0.5 casillas: open country without a settlement is taken in a few days, not besieged. */
@@ -660,9 +652,10 @@ export function armiesTick(state: GameState): void {
   }
 
   attritionTick(state);
+  supplyTick(state);
 
   const gone = state.armies.filter((a) => a.size < 1 || !state.realms[a.owner]!.alive);
   for (const a of gone) releaseArmy(state, a);
   if (gone.length) state.armies = state.armies.filter((a) => !gone.includes(a));
-  state.regiments = state.regiments.filter((r) => r.size >= 5 && state.realms[r.owner]!.alive);
+  state.regiments = state.regiments.filter((r) => (r.size >= 5 || (r.recruits ?? 0) > 0) && state.realms[r.owner]!.alive);
 }
