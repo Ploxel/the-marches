@@ -16,6 +16,7 @@ import { FOOD_PRICE, MARKET_PROFIT, marketOf, updateInfluence, updatePrices } fr
 import { dateOf } from "./calendar";
 import { countyName } from "./counties";
 import { casillaOutput, resourceOf } from "./resources";
+import { caravanTrade, flowFood } from "./caravans";
 import type { County, GameState } from "./types";
 
 /** Food a person working the land grows in an average month, over the one unit they eat (a normal year's margin). */
@@ -100,6 +101,8 @@ export function foodTick(state: GameState): void {
     m.foodMade = 0;
     m.foodEaten = 0;
   }
+  // v0.5 caravans: grain shipped from markets with plenty to markets short of food.
+  flowFood(state);
   const realmAcc = new Map<number, FoodAccount>();
   const accOf = (r: number) => {
     let a = realmAcc.get(r);
@@ -218,6 +221,9 @@ export function foodTick(state: GameState): void {
     const m = marketOf(state, c);
     if (m && r.group !== "food") m.trade += units * r.price * (m.prices[r.id] ?? 1);
   }
+  // Prices settle (caravans move goods first); the caravans' trade counts for both ends.
+  updatePrices(state);
+  caravanTrade(state);
   // The market's profit, split by influence (80 % influence takes 80 % of it).
   updateInfluence(state);
   for (const m of markets) {
@@ -226,7 +232,6 @@ export function foodTick(state: GameState): void {
       if (r?.alive) r.marketDues = (r.marketDues ?? 0) + m.trade * MARKET_PROFIT * share;
     }
   }
-  updatePrices(state);
   // A warning when the realm's food will not last.
   const p = state.realms[state.playerId];
   if (p?.alive && p.foodAcc && p.foodAcc.grown < p.foodAcc.eaten && foodStored(state, p.id) < p.foodAcc.eaten - p.foodAcc.grown && !first) {

@@ -3,6 +3,7 @@
 import type { FoodAccount } from "../sim/game/food";
 import { FAMINE_DEATHS, foodStored, granaryCap, realmStoreCap } from "../sim/game/food";
 import { CENTRE_INFLUENCE, FOOD_PRICE, MARKET_PROFIT, marketHolder, marketOf, type Market } from "../sim/game/markets";
+import { routesOfMarket } from "../sim/game/caravans";
 import { GROUP_COLORS, GROUP_NAMES, RESOURCES, casillaOutput, resourceOf } from "../sim/game/resources";
 import type { GameState } from "../sim/game/types";
 import { formatCount } from "../render/labels";
@@ -89,6 +90,22 @@ export function marketsWindow(state: GameState, realm: number, row: (l: string, 
   h += section(`Influence${info(`<div class="tipTitle">Market influence</div>${Math.round(MARKET_PROFIT * 100)} % of the trade is profit, split by influence: 80 % influence takes 80 % of it. Influence comes from your people in the region (towns count double) and development; whoever holds the market town (★) gets +${Math.round(CENTRE_INFLUENCE * 100)} % of everyone else's.`)}`);
   h += `<div class="infPie">${pie(slices)}<div class="infLegend">${slices.map((x) => `<div class="${x.me ? "me" : ""}"><span><i class="swatch" style="background:${x.color}"></i>${x.name}${x.star ? " ★" : ""}</span><b>${Math.round(x.s * 100)} %</b></div>`).join("")}</div></div>`;
   h += row("Your share of the profit", `${Math.round(mine * 100)} % · ${formatCount(profit * mine)} gold/mo`);
+  // v0.5 caravans: the routes from this market, what they carry and whether war has closed them.
+  const routes = routesOfMarket(state, m.id);
+  if (routes.length) {
+    const name = (id: string) => RESOURCES.find((x) => x.id === id)?.name ?? id;
+    const rows = routes.map((r) => {
+      const other = state.markets![r.a === m.id ? r.b : r.a]!;
+      const bySea = r.sea.some((x) => x);
+      const out = r.goods.filter((g) => g.from === m.id).sort((a, b) => b.amount - a.amount).slice(0, 3).map((g) => resIcon(g.id, "tinyRes")).join("");
+      const inn = r.goods.filter((g) => g.from !== m.id).sort((a, b) => b.amount - a.amount).slice(0, 3).map((g) => resIcon(g.id, "tinyRes")).join("");
+      const food = r.food > 0 ? (r.foodFrom === m.id ? " · grain out" : " · grain in") : "";
+      const tip = `<div class="tipTitle">${m.name} ⇄ ${other.name}</div>${bySea ? "By land and sea" : "By land"} · ${Math.round(r.km)} km.<br>`
+        + (r.open ? `Last month: ${formatCount(r.value)} gold of trade.<br>Sent: ${r.goods.filter((g) => g.from === m.id).map((g) => name(g.id)).join(", ") || "nothing"}<br>Brought: ${r.goods.filter((g) => g.from !== m.id).map((g) => name(g.id)).join(", ") || "nothing"}${r.food ? `<br>Grain: ${formatCount(r.food)} ${r.foodFrom === m.id ? "sent" : "brought"}` : ""}` : "<b>Closed</b>: occupied land or an army at war stands on the way.");
+      return `<div class="spRow routeRow"${tipAttr(tip)}><span><img class="tinyRes" src="${BASE}icons/${bySea ? "holdings/port" : "units/supply_wagon"}.png" alt="" /> ${other.name.replace(" market", "")}</span><b>${r.open ? `<span class="rOut">${out}</span><span class="rArrow">⇄</span><span class="rIn">${inn}</span> ${formatCount(r.value)}g${food}` : `<span style="color:var(--red)">closed by war</span>`}</b></div>`;
+    }).join("");
+    h += section(`Caravans${`<i class="info"${tipAttr(`<div class="tipTitle">Caravans</div>Each month, wagons and ships carry goods from the market where they are cheap to the one where they are dear (evening out prices), and grain to where food is short. Their trade adds to both markets' profit. War on the way closes a route. Left of ⇄: what leaves for there; right: what comes here.`)}>i</i>`}`) + rows;
+  }
   const out = realmOutput(state, realm);
   h += section(`Prices here${`<i class="info"${tipAttr(`<div class="tipTitle">Prices</div>×1 is the usual price. A good the region lacks is dear here (later: bring it in by caravan); a good it has plenty of is cheap. Food is sold as one good, at the food price.`)}>i</i>`}`);
   const rows = RESOURCES.filter((x) => x.group !== "food").map((x) => ({ x, p: m.prices[x.id] ?? 1, mine: out.get(x.id) ?? 0 })).sort((a, b) => (b.mine ? 1 : 0) - (a.mine ? 1 : 0) || b.p - a.p);

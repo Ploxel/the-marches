@@ -81,3 +81,41 @@ describe("v0.5 markets", () => {
     expect(m.influence![state.playerId] ?? 0).toBeGreaterThan(0);
   });
 });
+
+describe("v0.5 caravans", () => {
+  test("neighbouring markets are joined by routes, by land or sea, that carry goods from cheap to dear", async () => {
+    const { buildTradeRoutes } = await import("../../src/sim/game/caravans");
+    const state = started(26, true);
+    buildTradeRoutes(state);
+    const routes = state.tradeRoutes!;
+    expect(routes.length).toBeGreaterThanOrEqual(state.markets!.length - 1);
+    for (const r of routes) {
+      expect(r.path[0]).toBe(state.markets![r.a]!.centre);
+      expect(r.path[r.path.length - 1]).toBe(state.markets![r.b]!.centre);
+      expect(r.sea.length).toBe(r.path.length - 1);
+    }
+    expect(routes.some((r) => r.sea.some((s) => s))).toBe(true);
+    for (let d = 0; d < 200; d++) step(state);
+    const busy = routes.filter((r) => r.goods.length);
+    expect(busy.length).toBeGreaterThan(0);
+    // Goods leave the cheaper market: on the whole, they arrive where they still sell dearer.
+    const ratios: number[] = [];
+    for (const r of busy) for (const g of r.goods) {
+      const to = g.from === r.a ? r.b : r.a;
+      ratios.push(state.markets![to]!.prices[g.id]! / state.markets![g.from]!.prices[g.id]!);
+    }
+    expect(ratios.reduce((a, b) => a + b, 0) / ratios.length).toBeGreaterThanOrEqual(1);
+    expect(busy.every((r) => r.value > 0)).toBe(true);
+  });
+
+  test("an occupied cell on the way closes the route", async () => {
+    const { buildTradeRoutes } = await import("../../src/sim/game/caravans");
+    const state = started(27, true);
+    buildTradeRoutes(state);
+    const r = state.tradeRoutes!.find((x) => x.path.length > 2)!;
+    state.counties[r.path[1]!]!.occupier = state.playerId;
+    updatePrices(state);
+    expect(r.open).toBe(false);
+    expect(r.goods.length).toBe(0);
+  });
+});

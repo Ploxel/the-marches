@@ -376,6 +376,8 @@ export interface GameState {
   /** v0.5 markets (EU5 style), the market of each cell (−1 none) and the month food was last reckoned. */
   markets?: import("./markets").Market[];
   cellMarket?: Int32Array;
+  /** v0.5 caravans: trade routes between neighbouring markets (built with the markets). */
+  tradeRoutes?: import("./caravans").TradeRoute[];
   foodMonth?: number;
   nextHoldingId: number;
   claims: Claim[];

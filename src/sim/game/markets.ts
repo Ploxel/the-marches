@@ -7,6 +7,7 @@
 // comes from the people and towns a realm has in the region; the holder of the market town
 // gets a large bonus, so conquering it pays. Caravans between markets come later.
 import { MinHeap } from "./heap";
+import { flowGoods } from "./caravans";
 import { countyName, countyPopCap } from "./counties";
 import { RESOURCES, casillaOutput, resourceOf } from "./resources";
 import type { GameState } from "./types";
@@ -141,6 +142,10 @@ export function generateMarkets(state: GameState): void {
   updateInfluence(state);
 }
 
+/** Base prices by id (built on first use: resources.ts and this module import each other). */
+let RES_PRICE: Map<string, number> | null = null;
+const basePrice = (id: string) => (RES_PRICE ??= new Map(RESOURCES.map((r) => [r.id, r.price]))).get(id) ?? 1;
+
 /** Monthly: prices follow each region's supply against its people, relative to the whole world. */
 export function updatePrices(state: GameState): void {
   const markets = state.markets ?? [];
@@ -159,20 +164,21 @@ export function updatePrices(state: GameState): void {
     const units = casillaOutput(state, c);
     if (units) supply.get(resourceOf(state, c)!.id)![m]! += units;
   }
+  const worldSupply = new Map<string, number>();
+  for (const [id, s] of supply) worldSupply.set(id, s.reduce((a, b) => a + b, 0));
+  // The region's share of the world's buyers against its share of the supply (softened by a
+  // little trade from elsewhere, so one mine more or less doesn't swing a price to its limit).
+  const priceOf = (good: string, m: number) => {
+    const sW = worldSupply.get(good)!;
+    if (!(sW > 0 && popW > 0 && pop[m]! > 0)) return 1;
+    const soft = 0.3 / n;
+    return Math.min(PRICE_MAX, Math.max(PRICE_MIN, Math.sqrt((pop[m]! / popW + soft) / (supply.get(good)![m]! / sW + soft))));
+  };
+  // v0.5 caravans: goods move from cheap to dear along open routes before prices settle.
+  flowGoods(state, supply, priceOf, basePrice);
   for (const r of RESOURCES) {
-    const s = supply.get(r.id)!;
-    const sW = s.reduce((a, b) => a + b, 0);
     for (let m = 0; m < n; m++) {
-      let p = 1;
-      if (sW > 0 && popW > 0 && pop[m]! > 0) {
-        // The region's share of the world's buyers against its share of the supply (softened by a
-        // little trade from elsewhere, so one mine more or less doesn't swing a price to its limit).
-        const soft = 0.3 / n;
-        const want = pop[m]! / popW + soft;
-        const have = s[m]! / sW + soft;
-        p = Math.sqrt(want / have);
-      }
-      markets[m]!.prices[r.id] = Math.min(PRICE_MAX, Math.max(PRICE_MIN, p));
+      markets[m]!.prices[r.id] = priceOf(r.id, m);
     }
   }
   for (const m of markets) {
