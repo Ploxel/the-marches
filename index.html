@@ -226,6 +226,20 @@
       .casPips i.theirs { background: #6b6b6b; border-color: #333; }
       .casPips i.here { outline: 2px solid #fff4d6; outline-offset: 1px; }
       .casPips .spSub { margin-left: 6px; }
+      /* ---------- Settings and debug (v0.5) ---------- */
+      #settingsBody { display: flex; flex-direction: column; gap: 6px; min-width: min(440px, calc(100vw - 80px)); }
+      .setRow { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 3px 0; }
+      .setRow > span { display: flex; flex-direction: column; }
+      .setRow small { color: var(--muted); font-size: 11px; }
+      .setRow b { min-width: 42px; text-align: right; font-weight: normal; color: var(--muted); }
+      .setRow input[type="range"] { flex: 1; max-width: 180px; }
+      .setRow select { background: #1c1712; color: var(--ink); border: 1px solid var(--panel-edge); border-radius: 4px; padding: 3px 6px; }
+      #debugPanel { position: fixed; left: 64px; bottom: 12px; z-index: 12; padding: 8px; display: flex; flex-direction: column; gap: 4px; width: 168px; font-size: 12px; border-color: #8a3b2a; }
+      #debugPanel.off, body.inMenu #debugPanel { display: none; }
+      #debugPanel button { background: rgba(138,59,42,0.18); border: 1px solid rgba(138,59,42,0.5); color: var(--ink); border-radius: 4px; padding: 4px 6px; text-align: left; cursor: pointer; font-size: 12px; }
+      #debugPanel button:hover { background: rgba(138,59,42,0.35); }
+      .dbgHead { font-family: var(--serif); color: #e08a6c; }
+      .dbgHead small { font-family: "Segoe UI", sans-serif; color: var(--muted); font-size: 10.5px; }
       /* ---------- Menus (v0.3) ---------- */
       body.inMenu #realmCard, body.inMenu #clockPanel, body.inMenu #feed, body.inMenu #mapModes,
       body.inMenu #spawnToast, body.inMenu #hoverCard, body.inMenu #topBar, body.inMenu #leftRail, body.inMenu #outliner { display: none !important; }
@@ -428,7 +442,7 @@
   </head>
   <body>
     <div id="app"></div>
-    <div id="loading" class="serif">Loading the world of Avantrere…</div>
+    <div id="loading" class="serif">Loading Sundermark…</div>
 
     <div id="topBar" class="panel">
       <div id="realmCard">
@@ -542,16 +556,29 @@
 
 
     <!-- Main menu (v0.3) -->
+    <div id="debugPanel" class="panel off">
+      <div class="dbgHead">Debug <small>testing only</small></div>
+      <button data-dbg="gold" type="button">+1000 gold</button>
+      <button data-dbg="manpower" type="button">Full manpower</button>
+      <button data-dbg="finish" type="button">Finish buildings</button>
+      <button data-dbg="peace" type="button">Peace with all</button>
+      <button data-dbg="year" type="button">Skip a year</button>
+      <div class="dbgHead"><small id="dbgTarget">Open a casilla to target its realm</small></div>
+      <button data-dbg="playAs" type="button">Play as its realm</button>
+      <button data-dbg="vassalize" type="button">Make it my vassal</button>
+    </div>
+
     <div id="mainMenu" class="hidden">
       <div id="mmColumn">
         <div id="mmBrand">
           <img id="mmLogo" src="brand/logo-stone.webp" alt="" />
           <div>
             <h1 id="mmTitle">The Marches</h1>
-            <div id="mmSub">Avantrere · 100 AS</div>
+            <div id="mmSub">Sundermark · 100 AS</div>
           </div>
         </div>
         <div id="mmButtons">
+          <button class="mmBtn hidden" id="mmContinue" type="button">Continue<small id="mmContinueNote">The autosaved match</small></button>
           <button class="mmBtn" id="mmNew" type="button">New kingdom<small>Name your realm, raise your banner, choose your land</small></button>
           <button class="mmBtn" id="mmLoad" type="button">Load game<small>Open a save file from this device</small></button>
           <button class="mmBtn" id="mmMulti" type="button" disabled>Multiplayer<small>The persistent world — in development</small></button>
@@ -617,7 +644,8 @@
       <div class="modalBox panel">
         <h2>Settings</h2>
         <div class="rule"></div>
-        <div class="dim">Coming soon: music and sound volume, interface scale, language, keybindings, autosave.</div>
+        <div id="settingsBody"></div>
+        <div class="dim">Later: sound effects, language, keybindings.</div>
         <div class="row"><button class="btn" data-close="settingsModal" type="button">Close</button></div>
       </div>
     </div>

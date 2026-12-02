@@ -9,7 +9,7 @@ const PLAYLISTS: Record<Exclude<Mood, "silent">, string[]> = {
   war: ["war-last-stance.mp4", "war-kings-levy.mp4", "war-last-march.mp4", "war-burning-chamber.mp4", "war-blackmoor.mp4"],
   defeat: ["defeat-end-of-an-era.mp4"],
 };
-const VOLUME = 0.55;
+let VOLUME = 0.55;
 const FADE_MS = 2500;
 
 const audio = new Audio();
@@ -72,6 +72,7 @@ export function unlockMusic(): void {
 }
 
 export function setMusicEnabled(on: boolean): void {
+  if (on === enabled) return;
   enabled = on;
   if (!on) {
     clearInterval(fade);
@@ -82,3 +83,8 @@ export function setMusicEnabled(on: boolean): void {
   }
 }
 export const musicEnabled = () => enabled;
+/** 0..1; applies to the playing track at once. */
+export function setMusicVolume(v: number): void {
+  VOLUME = Math.max(0, Math.min(1, v));
+  if (!audio.paused) audio.volume = VOLUME;
+}

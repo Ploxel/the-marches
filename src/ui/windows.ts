@@ -70,7 +70,7 @@ export function renderWindow(state: GameState, id: string): string {
       h += `<button class="spBtn wide" data-act="rename" data-arg="realm:${p.id}">✎ Rename your realm</button>`;
       h += row("Ruler", ruler ? ruler.name : "—");
       h += row("Capital", p.capital >= 0 ? countyName(state, p.capital) : "—");
-      h += row("Land", `${((blocArea(state, p.id) / state.world.landArea) * 100).toFixed(1)}% of Avantrere`);
+      h += row("Land", `${((blocArea(state, p.id) / state.world.landArea) * 100).toFixed(1)}% of Sundermark`);
       h += row("People", formatCount(p.population));
       h += row("Domain", `${held} / ${domainLimit(state, p)} settlements`, partsTip("Domain limit", [], domainLimit(state, p), "settlements", "Settlements you hold yourself. Above the limit, income falls 4 % per settlement. Stewardship and titles raise it."));
       h += section(`Titles (${titles.length})`);

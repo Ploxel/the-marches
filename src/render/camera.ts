@@ -12,6 +12,9 @@ export class Camera {
   y = 0;
   private minScale = 1;
   private keys = new Set<string>();
+  /** v0.5 setting: scroll when the pointer rests at a screen edge over the map. */
+  edgePan = false;
+  private pointer = { x: -1, y: -1, onMap: false };
 
   constructor(
     private world: Container,
@@ -23,7 +26,14 @@ export class Camera {
       this.keys.add(e.key.toLowerCase());
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
-    window.addEventListener("blur", () => this.keys.clear());
+    window.addEventListener("blur", () => {
+      this.keys.clear();
+      this.pointer.onMap = false;
+    });
+    window.addEventListener("pointermove", (e) => {
+      this.pointer = { x: e.clientX, y: e.clientY, onMap: e.target instanceof HTMLCanvasElement };
+    });
+    document.addEventListener("pointerleave", () => (this.pointer.onMap = false));
   }
 
   fit(): void {
@@ -96,6 +106,13 @@ export class Camera {
     if (this.keys.has("d") || this.keys.has("arrowright")) dx -= 1;
     if (this.keys.has("q")) this.zoomAt(window.innerWidth / 2, window.innerHeight / 2, 1 - dtSeconds * 1.5);
     if (this.keys.has("e")) this.zoomAt(window.innerWidth / 2, window.innerHeight / 2, 1 + dtSeconds * 1.5);
+    if (this.edgePan && this.pointer.onMap) {
+      const m = 14;
+      if (this.pointer.x <= m) dx += 1;
+      if (this.pointer.x >= window.innerWidth - m) dx -= 1;
+      if (this.pointer.y <= m) dy += 1;
+      if (this.pointer.y >= window.innerHeight - m) dy -= 1;
+    }
     if (dx || dy) this.panBy(dx * PAN_SPEED * dtSeconds, dy * PAN_SPEED * dtSeconds);
   }
 

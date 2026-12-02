@@ -8,6 +8,7 @@
 import { castleUpkeep, isTownHolding } from "./castles";
 import { goodsIncome } from "./resources";
 import { COUNTY_TITLE_TAX, countyTitleOf } from "./titles";
+import { highTitleTax } from "./highTitles";
 import { districtWeight, hasDistrict } from "./districts";
 import type { Army, County, GameState, Realm, Regiment } from "./types";
 import { atSea } from "./routes";
@@ -92,6 +93,7 @@ export function countyTaxParts(state: GameState, county: County): Part[] | null 
     { label: "Market", value: 1 + 0.35 * districtWeight(county, "market"), mul: true },
     { label: "County title", value: countyTitleOf(state, county.id)?.holder === realm.id ? COUNTY_TITLE_TAX : 1, mul: true }, // v0.5
     { label: "Duchy title", value: duchyOf(state, county.id)?.holder === realm.id ? TITLE_TAX : 1, mul: true }, // D-64
+    { label: "Royal title", value: highTitleTax(state, realm.id), mul: true }, // v0.5 kingdoms and empires
     { label: "Roads", value: roadTrade(state, county.id), mul: true },
     { label: "Blockade", value: blockadeFactor(state, county.id), mul: true },
   ];

@@ -31,6 +31,7 @@ import { BUILDINGS, BUILDING_IDS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, 
 import { titlesOf } from "../sim/game/duchies";
 import { COUNTY_RADIUS, DUCHY_COST, DUCHY_MAX_COUNTIES, claimDuchyBlocker, countyTitleOf, duchyBlocker, duchyCandidates, duchyCountiesHeld, duchyOf, titleHeld } from "../sim/game/titles";
 import { askName } from "./nameDialog";
+import { EMPIRE_COST, KINGDOM_COST, RANK_TITLE, claimHighBlocker, empireOf, highBlocker, highCandidates, highPartsHeld, highTitleList, kingdomOf, realmRank, type HighTier } from "../sim/game/highTitles";
 import { FIELD_COST, FIELD_DAYS, fieldBlocker, fieldTown, fieldsAllowed, fieldsOf } from "../sim/game/fields";
 import { LEVY_SHARE, TAX_SHARE, vassalTribute } from "../sim/game/economy";
 import { OBLIGATION_TEXT, absorbBlocker, grantBlocker, offerVassalageBlocker, revokeBlocker, vassalageScore, VASSAL_ACCEPT, ABSORB_GOLD_PER_COUNTY } from "../sim/game/vassals";
@@ -201,9 +202,22 @@ function onAction(act: string, arg: string): void {
       if (t) askName("Form a duchy", `Duchy of ${stateRef.geo.counties[t.seat]!.name}`, "Name your new duchy. You can rename it later while you hold it.", (name) => issue({ kind: "createDuchy", title: t.id, name }));
       return;
     }
+    case "formHigh": {
+      const tier = arg as HighTier;
+      const p = stateRef.realms[stateRef.playerId]!;
+      const where = p.capital >= 0 ? stateRef.geo.counties[p.capital]!.name : p.name;
+      askName(tier === "kingdom" ? "Proclaim a kingdom" : "Proclaim an empire", `${tier === "kingdom" ? "Kingdom" : "Empire"} of ${where}`, "Name your new title. You can rename it later while you hold it.", (name) => issue({ kind: "createHighTitle", tier, name }));
+      return;
+    }
+    case "claimHigh": {
+      const [tier, id] = arg.split(":") as [HighTier, string];
+      issue({ kind: "claimHighTitle", tier, id: Number(id) });
+      break;
+    }
     case "rename": {
-      const [tier, id] = arg.split(":") as ["county" | "duchy" | "realm", string];
-      const cur = tier === "realm" ? stateRef.realms[Number(id)]!.name : tier === "county" ? stateRef.countyTitles[Number(id)]!.name : stateRef.duchies[Number(id)]!.name;
+      const [tier, id] = arg.split(":") as ["county" | "duchy" | "kingdom" | "empire" | "realm", string];
+      const n = Number(id);
+      const cur = tier === "realm" ? stateRef.realms[n]!.name : tier === "county" ? stateRef.countyTitles[n]!.name : tier === "duchy" ? stateRef.duchies[n]!.name : highTitleList(stateRef, tier)[n]!.name;
       askName(tier === "realm" ? "Rename your realm" : "Rename the title", cur, "Titles keep their names while you hold them; if you lose one, its new holder may rename it.", (name) => issue({ kind: "renameTitle", tier, id: Number(id), name }));
       return;
     }
@@ -624,10 +638,40 @@ function duchySection(state: GameState, county: number): string {
       const why = claimDuchyBlocker(state, p, d);
       out += `<button class="spBtn wide" data-act="title" data-arg="${d.id}" ${why ? "disabled" : ""} title="${why ?? ""}">Take the title: ${d.name}<small>${why ?? `${DUCHY_COST} gold`}</small></button>`;
     }
+    out += highSection(state, county);
   } else if (t.holder === p.id) {
     const why = duchyBlocker(state, p, t.id);
     const n = duchyCandidates(state, p.id, t.id).length;
     out += `<button class="spBtn wide" data-act="formDuchy" data-arg="${t.id}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">Form a duchy</div>Groups this county with your neighbouring counties outside any duchy (up to ${DUCHY_MAX_COUNTIES}), under a name you choose: +10 % tax, +1 domain limit.${why ? `<div class="tipNote">${why}</div>` : ""}`)}>Form a duchy<small>${why ?? `${n} counties · ${DUCHY_COST} gold`}</small></button>`;
+  }
+  return out;
+}
+
+/** v0.5: the kingdom and empire over a casilla, and proclaiming or taking them up. */
+function highSection(state: GameState, county: number): string {
+  const p = state.realms[state.playerId]!;
+  const who = (id: number) => (id ? `<span style="color:${readable(state.realms[id]!.color)}">${state.realms[id]!.name}</span>` : "vacant");
+  const pen = (tier: string, id: number) => `<button class="penBtn" data-act="rename" data-arg="${tier}:${id}" title="Rename this title">✎</button>`;
+  let out = "";
+  const rows: [HighTier, ReturnType<typeof kingdomOf>][] = [["kingdom", kingdomOf(state, county)], ["empire", empireOf(state, county)]];
+  for (const [tier, t] of rows) {
+    if (t) {
+      const n = (t.titles ?? []).length;
+      const word = tier === "kingdom" ? "duchies" : "kingdoms";
+      out += `<div class="spRow"${tipAttr(`<div class="tipTitle">${t.name}</div>${n} ${word}. Kept while its holder and their vassals hold most of them: +${tier === "kingdom" ? 5 : 10} % tax on the holder's own land.`)}><span>${t.name}${t.holder === p.id ? pen(tier, t.id) : ""}</span><b>${who(t.holder)}</b></div>`;
+      if (t.holder !== p.id && p.alive && highPartsHeld(state, tier, t, p.id) > 0) {
+        const why = claimHighBlocker(state, p, tier, t);
+        out += `<button class="spBtn wide" data-act="claimHigh" data-arg="${tier}:${t.id}" ${why ? "disabled" : ""} title="${why ?? ""}">Take up the title: ${t.name}<small>${why ?? `${tier === "kingdom" ? KINGDOM_COST : EMPIRE_COST} gold`}</small></button>`;
+      }
+      continue;
+    }
+    // No title of this tier here: the player may proclaim one if this land is theirs.
+    if (!p.alive || topLiege(state, state.countyOwner[county]!) !== p.id) break;
+    const why = highBlocker(state, p, tier);
+    const n = highCandidates(state, p.id, tier).length;
+    const word = tier === "kingdom" ? "duchies" : "kingdoms";
+    out += `<button class="spBtn wide" data-act="formHigh" data-arg="${tier}" ${why ? "disabled" : ""}${tipAttr(`<div class="tipTitle">Proclaim ${tier === "kingdom" ? "a kingdom" : "an empire"}</div>Unites every ${tier === "kingdom" ? "duchy" : "kingdom"} held by you or your vassals that is in no ${tier} yet, under a name you choose. Your rank rises to ${tier === "kingdom" ? "King" : "Emperor"}; +${tier === "kingdom" ? 5 : 10} % tax on your own land.${why ? `<div class="tipNote">${why}</div>` : ""}`)}>Proclaim ${tier === "kingdom" ? "a kingdom" : "an empire"}<small>${why ?? `${n} ${word} · ${tier === "kingdom" ? KINGDOM_COST : EMPIRE_COST} gold`}</small></button>`;
+    break;
   }
   return out;
 }
@@ -749,7 +793,7 @@ function renderRealm(state: GameState, id: number): string {
   const realm = state.realms[id];
   if (!realm?.alive) return header("Fallen realm", "This realm is no more.");
   const p = state.playerId;
-  let html = header(realm.name, `${KIND_TEXT[realm.kind]} · ${realm.counties} casillas · ${relationText(state, id)}`, realm.color);
+  let html = header(realm.name, `${RANK_TITLE[realmRank(state, id)]} · ${KIND_TEXT[realm.kind]} · ${realm.counties} casillas · ${relationText(state, id)}`, realm.color);
   html += `<div class="spRow"><span>Strength</span><b>${formatCount(realmStrength(state, id))}</b><span class="spSub">you ${formatCount(realmStrength(state, p))}</span></div>`;
   const al = allies(state, id);
   if (al.length) html += `<div class="spRow"><span>Allies</span><b>${sideNames(state, al)}</b></div>`;

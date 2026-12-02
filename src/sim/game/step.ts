@@ -14,6 +14,8 @@ import { blocArea, claimsTick, startClaim, townSpreadTick } from "./territory";
 import { breakPact, declareWar, diplomacyTick, makePeace, proposePact } from "./diplomacy";
 import { createTitle } from "./duchies";
 import { createDuchy, renameTitle, titlesTick } from "./titles";
+import { debugCommand } from "./debug";
+import { claimHighTitle, createHighTitle, highTitleList, highTitlesTick } from "./highTitles";
 import { migrationTick } from "./migration";
 import { abandonFields, fieldsTick, startFields } from "./fields";
 import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
@@ -122,6 +124,17 @@ function applyCommand(state: GameState, cmd: Command): void {
     case "createDuchy":
       if (playing) createDuchy(state, player, cmd.title, cmd.name);
       return;
+    case "debug":
+      debugCommand(state, cmd.op, cmd.target ?? 0);
+      return;
+    case "createHighTitle":
+      if (playing) createHighTitle(state, player, cmd.tier, cmd.name);
+      return;
+    case "claimHighTitle": {
+      const t = highTitleList(state, cmd.tier)[cmd.id];
+      if (playing && t) claimHighTitle(state, player, cmd.tier, t);
+      return;
+    }
     case "clearFields":
       if (playing) startFields(state, player, cmd.county);
       return;
@@ -236,6 +249,7 @@ function stepDay(state: GameState): void {
   prof("diplomacyTick", () => diplomacyTick(state));
   prof("vassalsTick", () => vassalsTick(state));
   prof("titlesTick", () => titlesTick(state));
+  prof("highTitlesTick", () => highTitlesTick(state));
   fieldsTick(state);
   townSpreadTick(state);
   prof("countiesTick", () => countiesTick(state));

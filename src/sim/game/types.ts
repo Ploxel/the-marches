@@ -303,7 +303,11 @@ export type Command =
   | { kind: "createDuchy"; title: number; name?: string }
   | { kind: "clearFields"; county: number }
   | { kind: "abandonFields"; county: number }
-  | { kind: "renameTitle"; tier: "county" | "duchy" | "realm"; id: number; name: string }
+  | { kind: "renameTitle"; tier: "county" | "duchy" | "kingdom" | "empire" | "realm"; id: number; name: string }
+  | { kind: "createHighTitle"; tier: "kingdom" | "empire"; name?: string }
+  /** Debug mode (Settings): testing shortcuts, to be removed before release. */
+  | { kind: "debug"; op: "gold" | "manpower" | "finish" | "playAs" | "vassalize" | "peace"; target?: number }
+  | { kind: "claimHighTitle"; tier: "kingdom" | "empire"; id: number }
   | { kind: "grantCounty"; county: number; knight: number }
   | { kind: "revokeCounty"; county: number }
   | { kind: "offerVassalage"; target: number }
@@ -356,6 +360,9 @@ export interface GameState {
   /** v0.5: county titles (born with each town) and the county of each casilla (−1 = frontier). */
   countyTitles: Duchy[];
   countyTitle: Int32Array;
+  /** v0.5: kingdom titles (made of duchies) and empire titles (made of kingdoms). Missing in old saves. */
+  kingdoms?: Duchy[];
+  empires?: Duchy[];
   nextHoldingId: number;
   claims: Claim[];
   realms: Realm[]; // index = id, realms[0] is a placeholder

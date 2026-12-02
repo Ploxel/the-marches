@@ -3,7 +3,9 @@
 // match (Esc or ☰: save, load, leaderboard, settings, main menu). Saves are
 // files the player keeps and can open in any browser.
 import { changelogHtml } from "./changelog";
-import { musicEnabled, setMood, setMusicEnabled, unlockMusic } from "./music";
+import { setMood, unlockMusic } from "./music";
+import { initSettings, toggleMusicSetting } from "./settings";
+import { readAutosave } from "./autosave";
 import { roadmapHtml } from "./roadmap";
 import type { GameState } from "../sim/game/types";
 import { formatDate } from "../sim/game/calendar";
@@ -83,9 +85,15 @@ export function initMenus(h: MenuHandlers): void {
   $("mmRoadmap").addEventListener("click", roadmap);
   $("gmRoadmap").addEventListener("click", roadmap);
   $("mainMenu").addEventListener("pointerdown", () => playMusic(), { once: true });
-  $("musicToggle").addEventListener("click", () => {
-    setMusicEnabled(!musicEnabled());
-    $("musicToggle").textContent = musicEnabled() ? "Music: on" : "Music: off";
+  $("musicToggle").addEventListener("click", () => toggleMusicSetting());
+  initSettings();
+  // v0.5: Continue the autosaved match (kept in this browser).
+  $("mmContinue").addEventListener("click", async () => {
+    const file = await readAutosave();
+    if (!file) return say("There is no autosave in this browser yet.");
+    const why = handlers.onLoad(file);
+    if (why) return say(why);
+    hideMainMenu();
   });
   // Kingdom setup
   const sw = $("tinctures");
@@ -212,6 +220,10 @@ export function showMainMenu(): void {
   $("mainMenu").classList.remove("hidden");
   document.body.classList.add("inMenu");
   playMusic();
+  void readAutosave().then((f) => {
+    $("mmContinue").classList.toggle("hidden", !f);
+    if (f) $("mmContinueNote").textContent = `${f.summary.realm} · ${formatDate(f.summary.tick)}`;
+  });
 }
 export function hideMainMenu(): void {
   $("mainMenu").classList.add("hidden");

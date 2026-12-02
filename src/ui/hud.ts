@@ -2,6 +2,7 @@
 // card (top-centre), clock/speed (top-right), control bar (bottom-centre),
 // settlers in progress above it, event feed (bottom-right), toasts and end
 // screen.
+import { RANK_TITLE, realmRank } from "../sim/game/highTitles";
 import { armyUpkeep, atWar, incomeParts, maxPopulation, populationGrowth, upkeepParts } from "../sim/game/economy";
 import type { GameEvent, GameState } from "../sim/game/types";
 import { DAYS_PER_MONTH, activeCalendar, formatDate, formatLongDate, formatTime } from "../sim/game/calendar";
@@ -192,7 +193,7 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
   const ranked = state.realms.filter((r) => r && r.id !== 0 && r.alive && r.kind !== "minor" && !r.liege).sort((a, b) => size(b.id) - size(a.id));
   const rank = ranked.findIndex((r) => r.id === player.id) + 1;
   $("realmRank").textContent = player.alive
-    ? `Kingdom · Rank #${rank} of ${ranked.length} · ${player.counties} casillas${vassalsOf(state, player.id).length ? ` · ${vassalsOf(state, player.id).length} vassals` : ""}`
+    ? `${RANK_TITLE[realmRank(state, player.id)]} · #${rank} of ${ranked.length} · ${player.counties} casillas${vassalsOf(state, player.id).length ? ` · ${vassalsOf(state, player.id).length} vassals` : ""}`
     : state.phase === "spawn" ? "Unfounded" : "Fallen";
 
   // Control bar and the top bar's resources (v0.3)

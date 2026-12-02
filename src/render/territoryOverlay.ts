@@ -122,6 +122,28 @@ export class TerritoryOverlay {
     return d ? { unit: d.unit, max: this.scaleMax } : null;
   }
 
+  /**
+   * v0.5 (CK3 style): how deep into the feudal tree the political map colours.
+   * 0 = top lieges only; 1 = their direct vassals; higher = every holder in its own colour.
+   */
+  private depth = 0;
+  setDepth(depth: number): void {
+    if (depth === this.depth) return;
+    this.depth = depth;
+    if (this.mode === "political") this.repaintAll();
+  }
+
+  /** The realm whose colour `owner`'s land wears at the current depth. */
+  private shownRealm(owner: number): number {
+    const chain = [owner];
+    for (let guard = 0; guard < 8; guard++) {
+      const l = this.state.realms[chain[chain.length - 1]!]?.liege ?? 0;
+      if (!l || !this.state.realms[l]?.alive) break;
+      chain.push(l);
+    }
+    return chain[Math.max(0, chain.length - 1 - this.depth)]!;
+  }
+
   setMode(mode: MapMode): void {
     if (mode === this.mode) return;
     this.mode = mode;
@@ -206,11 +228,12 @@ export class TerritoryOverlay {
     const realm = owner ? state.realms[owner]! : null;
     const claim = !realm ? state.claims.find((c) => c.county === county) : undefined;
     const claimRealm = claim ? state.realms[claim.realm]! : null;
-    // Vassal land wears the liege's colour; the vassal's own colour marks its inner band.
-    const top = owner ? state.realms[topLiege(state, owner)]! : null;
+    // Vassal land wears its liege's colour (at the zoom's depth); the vassal's own colour marks its inner band.
+    const top = owner ? state.realms[this.shownRealm(owner)]! : null;
     const [r, g, b] = rgb(top?.color ?? claimRealm?.color ?? 0x3a2c1c);
     const [vr, vg, vb] = rgb(realm?.color ?? 0);
-    const isVassal = !!top && top !== realm;
+    // Far out (depth 0) vassal land is all liege colour, CK3 style; closer in, vassals show their own.
+    const isVassal = !!top && top !== realm && this.depth > 0;
     const base = top
       ? top.kind === "minor" ? MINOR_FILL_ALPHA : top.kind === "player" ? PLAYER_FILL_ALPHA : KINGDOM_FILL_ALPHA
       : 0;

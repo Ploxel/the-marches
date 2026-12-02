@@ -7,6 +7,7 @@
 // - Every title its holder keeps can be renamed.
 // Fixed per match only in what was founded: titles are saved with the match.
 import { blocOf, topLiege } from "./territory";
+import { adoptIntoRealm, highTitleList } from "./highTitles";
 import type { Duchy, GameState, Realm } from "./types";
 
 /** Casilla steps from the town that its county reaches. */
@@ -154,6 +155,7 @@ export function createDuchy(state: GameState, realm: Realm, from: number, name?:
   const d: Duchy = { id: state.duchies.length, name: clean || `Duchy of ${state.geo.counties[seat]!.name}`, seat, counties: [], titles, holder: realm.id };
   state.duchies.push(d);
   syncDuchies(state);
+  adoptIntoRealm(state, "duchy", d.id, realm.id);
   bump(state);
   if (realm.id === state.playerId || realm.kind === "kingdom") {
     state.events.push({ tick: state.tick, kind: "info", text: `${realm.name} forms the ${d.name}.`, realm: realm.id });
@@ -182,20 +184,24 @@ export function claimDuchy(state: GameState, realm: Realm, d: Duchy): boolean {
 }
 
 /** Rename a title you hold (tier "realm" renames your kingdom). */
-export function renameBlocker(state: GameState, realm: Realm, tier: "county" | "duchy" | "realm", id: number, name: string): string | null {
+export type TitleTier = "county" | "duchy" | "kingdom" | "empire" | "realm";
+const titleAt = (state: GameState, tier: Exclude<TitleTier, "realm">, id: number) =>
+  tier === "county" ? state.countyTitles[id] : tier === "duchy" ? state.duchies[id] : highTitleList(state, tier)[id];
+
+export function renameBlocker(state: GameState, realm: Realm, tier: TitleTier, id: number, name: string): string | null {
   if (!cleanTitleName(name)) return "Give it a name.";
   if (tier === "realm") return id === realm.id ? null : "Not your realm.";
-  const t = tier === "county" ? state.countyTitles[id] : state.duchies[id];
+  const t = titleAt(state, tier, id);
   if (!t) return "No such title.";
   if (t.holder !== realm.id) return "Only its holder can rename a title.";
   return null;
 }
 
-export function renameTitle(state: GameState, realm: Realm, tier: "county" | "duchy" | "realm", id: number, name: string): boolean {
+export function renameTitle(state: GameState, realm: Realm, tier: TitleTier, id: number, name: string): boolean {
   if (renameBlocker(state, realm, tier, id, name)) return false;
   const clean = cleanTitleName(name);
   if (tier === "realm") realm.name = clean;
-  else (tier === "county" ? state.countyTitles[id]! : state.duchies[id]!).name = clean;
+  else titleAt(state, tier, id)!.name = clean;
   return true;
 }
 

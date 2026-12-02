@@ -30,7 +30,7 @@ export interface Calendar {
   firstWeekday: number;
 }
 
-/** Avantrere: the reckoning of the Marches, months named for the farming year. */
+/** Sundermark: the reckoning of the Marches, months named for the farming year. */
 export const AVANTRERE_CALENDAR: Calendar = {
   months: [
     ["Deepfrost", 31], ["Thawing", 28], ["Sowmonth", 31], ["Greening", 30], ["Blossomtide", 31], ["Highsun", 30],

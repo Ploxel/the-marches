@@ -4,8 +4,18 @@ All notable changes to the web prototype. Versions follow `.planning/VERSIONS-WE
 
 ## [Unreleased] — v0.5 food, population and war damage (branch `ccr-f3e2828c-qrt4h4`)
 
+### Added
+
+- **Kingdoms and empires**: two title tiers above the duchy. An independent ruler proclaims a kingdom from two or more duchies held by them or their vassals (400 gold), and an empire from two or more kingdoms (1,000 gold), under a name of their choosing; both can be renamed. A ruler's **rank** is their highest title — Count, Duke, King or Emperor — and shows on the realm card and in the realm window. AI kingdoms start as kings; duchies formed inside a kingdom join it. A title lapses when its holder falls or loses most of its duchies (kingdoms), and can then be taken up. +5 % tax on the holder's own land for a kingdom, +10 % for an empire.
+- **Vassals on the map, CK3 style**: far out, vassal land wears its liege's colour; zooming in, each vassal shows its own colour and borders.
+- **Settings**: music on/off and volume, interface scale (80–140 %), pan at the screen edge, starting speed, and **autosave** (every 1, 3, 6 or 12 months, kept in this browser) with **Continue** on the main menu.
+- **Debug mode** (Settings, for testing; will be removed): +1000 gold, full manpower, finish buildings, peace with all, skip a year, play as the realm of the open casilla, make it your vassal.
+- **Main menu**: the map fills the screen and drifts slowly from side to side.
+
 ### Changed
 
+- The continent is now **Sundermark**, on the world of **Astrenne**.
+- Icons: the magenta left by the sheet is gone from colours, edges and glows.
 - **Population grows slowly**: births over deaths give at most ~10 % a year on empty land (a frontier boom, compressed for play), slowing to nothing as the land fills — no more towns filling in months. A new town arrives with 150 settlers from the realm's other towns; the rest come by migration. After 20 years AI realms hold 1.5–2.5× their starting people.
 - **War leaves scars**: occupied land is plundered — burned fields (80 % war damage on worked land, 50 % on a town, 30 % on wild land) feed far fewer people and pay less, healing over about a year of peace. Of the people lost, half die and half flee to the nearest free town of their lord. A besieged town loses 1 % of its people a week to hunger.
 - **Why your population changes**: the population tooltip now splits births over deaths, migration and refugees (last week) and war damage, under "People the land feeds".

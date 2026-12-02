@@ -18,6 +18,7 @@ import { HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtsOf, levelOf } from "
 import { allies, casusBelli, cbGoal, declareBlocker, declareWar, opinion, pactBetween, pactBlocker, proposePact, realmStrength, sideOf, warsOf } from "./diplomacy";
 import { TITLE_COST, createTitle, titleBlocker } from "./duchies";
 import { DUCHY_COST, createDuchy, duchyBlocker } from "./titles";
+import { EMPIRE_COST, KINGDOM_COST, claimHighBlocker, claimHighTitle, createHighTitle, highBlocker, highTitleList } from "./highTitles";
 import { ABSORB_GOLD_PER_COUNTY, absorbBlocker, absorbVassal, grantBlocker, grantCounty, offerVassalage, offerVassalageBlocker } from "./vassals";
 import { domainLimit } from "./economy";
 import { charactersOf } from "./characters";
@@ -296,6 +297,21 @@ function manageRealm(state: GameState, realm: Realm): void {
       if (t.holder !== realm.id || duchyBlocker(state, realm, t.id)) continue;
       createDuchy(state, realm, t.id);
       return;
+    }
+  }
+  // v0.5: proclaim a kingdom from two duchies, an empire from two kingdoms.
+  for (const tier of ["empire", "kingdom"] as const) {
+    if (realm.gold > (tier === "kingdom" ? KINGDOM_COST : EMPIRE_COST) + 200 && !highBlocker(state, realm, tier)) {
+      createHighTitle(state, realm, tier);
+      return;
+    }
+  }
+  for (const tier of ["kingdom", "empire"] as const) {
+    for (const t of highTitleList(state, tier)) {
+      if (!t.holder && !claimHighBlocker(state, realm, tier, t) && realm.gold > (tier === "kingdom" ? KINGDOM_COST : EMPIRE_COST) + 150) {
+        claimHighTitle(state, realm, tier, t);
+        return;
+      }
     }
   }
   for (const d of state.duchies) {

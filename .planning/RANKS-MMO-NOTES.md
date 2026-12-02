@@ -21,7 +21,9 @@ answered in later sessions and moved up into "Decided".
 - **Rendering in the MMO:** one pixel per person. A million pixels is cheap with
   minimal graphics, levels of detail and unrendered zones; graphics are not the
   bottleneck.
-- **World name:** "Avantrere" is to be replaced (name pending).
+- **Names (decided 2026-12-02):** the world (planet) is **Astrenne**; this continent
+  is **Sundermark** (sundered by the Starfall: hence its many islands). The game is
+  *The Marches*. The data folder keeps the id `avantrere`.
 - **Icons:** more icons will come from the user later; use placeholders until then.
 
 ## MMO — decided (2026-12-02)
@@ -80,3 +82,21 @@ answered in later sessions and moved up into "Decided".
    vassal's own colour and border when zoomed in, then duchies and counties.
 3. General settings.
 4. Then food and resources together.
+
+## More MMO direction (2026-12-02)
+
+- **People as dots, up close too:** every person — players included — is a
+  pixelated circle of their own colour with a minimal skin. Clicking opens their
+  sheet: a player's avatar in the clothes they wear; a generic settler gets a
+  generic picture and description. Maybe a little more detail very close up, but
+  minimalist so millions of dots can be on screen.
+- **Hidden names:** a player can hide their name; clan members and friends still
+  see it. Some classes (bounty hunters…) are better at identifying hidden
+  players. Purpose: a count can walk the streets without being recognised.
+- **Lifespan:** humans ~90–100+ years (random); magic can add up to ~20 years
+  (cap ~120) at a high gold cost. Other races differ greatly (elves 300–400+).
+  Ageing spends the hourglass as well as dying.
+- **Levels:** by class, D&D-like in spirit but realistic: levels don't pile on HP.
+  Limits on killing new players (rank, zone, reputation).
+- **Debug mode** in Settings now; removed before release.
+- Festivals tied to real weeks; island continent → ships and sea trade matter early.

@@ -15,6 +15,7 @@ import type { GameState, HoldingKind, Realm, RealmKind } from "./types";
 import { SITE, generateSites } from "./sites";
 import { generateResources } from "./resources";
 import { foundCounty, organizeStartingCounties } from "./titles";
+import { seedKingdoms } from "./highTitles";
 import { seedFields } from "./fields";
 
 const START_POPULATION = 1500;
@@ -103,6 +104,8 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
     resources: new Uint8Array(geo.count),
     countyTitles: [],
     countyTitle: new Int32Array(geo.count).fill(-1),
+    kingdoms: [],
+    empires: [],
     nextHoldingId: 1,
     claims: [],
     realms: [makeRealm(0, "", 0, "minor")],
@@ -229,6 +232,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
   }
 
   organizeStartingCounties(state); // v0.5: each starting town founds its county
+  seedKingdoms(state); // v0.5: AI kingdoms start as kings
   for (const r of state.realms) if (r?.alive && r.capital >= 0) seedFields(state, r.capital); // and works its best land
   fillLevies(state);
   state.changed.length = 0;

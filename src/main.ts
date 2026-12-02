@@ -1,11 +1,14 @@
-// Bootstrap (Phase 01.35): loads the fixed Avantrere world, bakes its terrain
+// Bootstrap (Phase 01.35): loads the fixed world (Sundermark; file id "avantrere"), bakes its terrain
 // and territory textures, and runs the day-based sim. Left-click a county to
 // inspect or settle it, left-click an army to select it, right-click to
 // march; drag or WASD to pan, wheel to zoom.
 import "@fontsource/marcellus-sc/400.css";
 import { Application, Container, Sprite, Texture } from "pixi.js";
 import { createGame, spawnBlocker } from "./sim/game/createGame";
-import { applyCommands, stepHour } from "./sim/game/step";
+import { applyCommands, step, stepHour } from "./sim/game/step";
+import { settings } from "./ui/settings";
+import { writeAutosave } from "./ui/autosave";
+import { dateOf } from "./sim/game/calendar";
 import { armiesOf, findPath, maxArmies } from "./sim/game/armies";
 import { canEnter } from "./sim/game/diplomacy";
 import { topLiege } from "./sim/game/territory";
@@ -36,13 +39,15 @@ import { initMapModes } from "./ui/mapModes";
 import { closeTopModal, gameMenuOpen, initMenus, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
 import { setMood } from "./ui/music";
 import { atWar as realmAtWar } from "./sim/game/economy";
-import { loadGame, saveBlocker, type SaveFile } from "./sim/game/save";
+import { loadGame, saveBlocker, saveGame, type SaveFile } from "./sim/game/save";
 import { initTooltips } from "./ui/tooltip";
 import { initRail, renderRail } from "./ui/rail";
 import { initOutliner, renderOutliner } from "./ui/outliner";
 import { onSelectArmy } from "./ui/panels";
 import { initHud, renderBattleReport, renderClock, renderMoon, renderHover, renderHud, resetHud, setSpeedDisplay, showToast } from "./ui/hud";
 
+/** Zoom (px per tile) where the political map starts showing vassals, then every holder. */
+const VASSAL_DEPTH_FROM = [1.4, 2.5] as const;
 const WORLD_URL = `${import.meta.env.BASE_URL}world/avantrere`; // relative builds (tablet/artifact) too
 const DRAG_THRESHOLD_PX = 6;
 
@@ -217,6 +222,8 @@ async function bootstrap(): Promise<void> {
     onNewKingdom: (name, color) => {
       closePanel();
       session = newSession({ seed: randomSeed(), name, color }, world, tiles);
+      speed = settings.startSpeed;
+      setSpeedDisplay(speed);
     },
     onLoad: (file) => {
       const why = saveBlocker(file, world);
@@ -615,6 +622,27 @@ async function bootstrap(): Promise<void> {
   // ---------- loop ----------
   let acc = 0;
   let frame = 0;
+  // v0.5 debug mode (Settings → Debug mode): testing shortcuts on the open casilla's realm.
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-dbg]")) {
+    b.addEventListener("click", () => {
+      const st = session.state;
+      const op = b.dataset.dbg!;
+      if (op === "year") {
+        for (let d = 0; d < 365 && st.phase !== "over"; d++) step(st);
+        return;
+      }
+      const c = openCountyId();
+      const target = c >= 0 ? st.countyOwner[c]! : 0;
+      st.commands.push({ kind: "debug", op: op as "gold", target });
+    });
+  }
+  // v0.5 autosave: every N months of game time, into this browser.
+  const monthIndex = (tick: number) => {
+    const d = dateOf(tick);
+    return d.year * 12 + d.month;
+  };
+  let autosavedAt = { session: null as unknown, month: 0 };
+  const $dbg = document.getElementById("dbgTarget")!;
   let hudAcc = 0;
   let menuTime = 0;
   let lastZoomKey = NaN;
@@ -625,6 +653,15 @@ async function bootstrap(): Promise<void> {
     if (mainMenuOpen()) camera.drift((menuTime += dt / 1000));
     else camera.update(dt / 1000);
     if (state.commands.length) applyCommands(state);
+    camera.edgePan = settings.edgePan;
+    if (settings.autosaveMonths && state.phase === "play" && !mainMenuOpen()) {
+      const m = monthIndex(state.tick);
+      if (autosavedAt.session !== session) autosavedAt = { session, month: m };
+      else if (m - autosavedAt.month >= settings.autosaveMonths) {
+        autosavedAt.month = m;
+        void writeAutosave(saveGame(state, __APP_VERSION__));
+      }
+    }
     // v0.4: the sim steps hour by hour (battles are fought in hours); `acc` counts game hours.
     acc += (dt / 1000) * SPEED_DAYS_PER_SECOND[speed]! * 24;
     let hours = 0;
@@ -672,6 +709,8 @@ async function bootstrap(): Promise<void> {
     const fade = camera.scale <= 2.5 ? 1 : 1 - (camera.scale - 2.5) / 9;
     session.territory.alpha = Math.max(overlay.mapMode === "political" ? 0.28 : 0.6, fade);
     if (overlay.mapMode !== modes.current()) overlay.setMode(modes.current()); // new match keeps the mode
+    // v0.5 (CK3 style): far — top lieges; closer — their vassals; close — every holder in its own colour.
+    overlay.setDepth(camera.scale < VASSAL_DEPTH_FROM[0] ? 0 : camera.scale < VASSAL_DEPTH_FROM[1] ? 1 : 9);
     if (frame % 10 === 0) modes.legend(overlay.legend);
     const tl = camera.screenToTile(0, 0);
     const br = camera.screenToTile(window.innerWidth, window.innerHeight);
@@ -698,6 +737,11 @@ async function bootstrap(): Promise<void> {
       renderHud(state, session.armies.selected, session.fleets.selected);
       renderBattleReport(state);
       renderPanels(state);
+      if (settings.debug) {
+        const c = openCountyId();
+        const t = c >= 0 ? state.realms[state.countyOwner[c]!] : undefined;
+        $dbg.textContent = t && t.id ? `Target: ${t.name}` : "Open a casilla to target its realm";
+      }
       renderRail();
       renderOutliner(state, session.armies.selected);
     }

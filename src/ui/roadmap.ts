@@ -40,7 +40,9 @@ export const ROADMAP: Step[] = [
       ["Goods, markets and prices by scarcity; food in local, regional and market stores", false],
       ["Caravans along roads; armies fed from the land and their supply lines", false],
       ["Weather you can see: moving clouds, storms, snow", false],
-      ["Settings: music and sound volume, interface scale, autosave, controls", false],
+      ["Settings: music volume, interface scale, autosave, edge pan", true],
+      ["Kingdom and empire titles; rank from your highest title", true],
+      ["Vassals on the map: liege colour far out, their own up close", true],
     ],
   },
   {
@@ -50,8 +52,8 @@ export const ROADMAP: Step[] = [
     items: [
       ["One building per casilla, cities spreading over casillas", false],
       ["Organic borders: influence of towns and castles, not only settlers", false],
-      ["Kingdom and empire titles you form and name; colonist ships", false],
-      ["Play at any rank: a count inside a duchy, a duke inside a kingdom, a king inside an empire, or the emperor", false],
+      ["Colonist ships", false],
+      ["\"Kingdoms\" scenario: fixed realms with dukes and counts — play at any rank, vassal wars and independence", false],
       ["Goods produced in towns from the land's resources", false],
     ],
   },
