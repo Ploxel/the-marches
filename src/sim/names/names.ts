@@ -4,8 +4,10 @@
 // Deterministic: the same seed and key always give the same name. Pure functions, no DOM.
 import { AVOID_DEFAULT, languageById } from "./languages";
 import type { Gender, GeoKind, Language } from "./types";
+import { ELEMENTS } from "./lang/elements";
+import { SURNAMES } from "./lang/surnames";
 import {
-  BATTLE, CHARGES, DIVINE_TITLES, DIVISIONS, DOMAINS, FAITH, FESTIVAL, GUILD, MERCS, ORDER, ORDINARIES, REGION, SAINT_DEEDS, SEA, SHIP, TAVERN,
+  MOTTO, PREP_PLACE, VERB, VERB3, BATTLE, CHARGES, DIVINE_TITLES, DIVISIONS, DOMAINS, FAITH, FESTIVAL, GUILD, MERCS, ORDER, ORDINARIES, REGION, SAINT_DEEDS, SEA, SHIP, TAVERN,
   TINCTURES, VOCAB, WEAPON_KIND, WEAPON_SUFFIX,
 } from "./vocab";
 
@@ -64,7 +66,7 @@ function word(lang: Language, r: () => number, syl: number): string {
 
 /** Plain English words and slurs a generated name must not spell. */
 const BAD = /fuck|shit|cunt|nig|fag|rape|piss|cock|dick|anal|anus|^tits?$|^ass|slut|whore|nazi|hitler|jew|kike|spic|chink|gook|coon|wank|twat|porn|sex/i;
-const WORDS = new Set(["third", "can", "too", "moo", "pat", "het", "wan", "hon", "kok", "kik", "bone", "door", "dead", "head", "here", "there", "were", "hate", "hide", "mild", "meal", "real", "seal", "deal", "lord", "word", "ward", "wild", "gold", "cold", "bold", "told", "sold", "rare", "care", "dare", "mare", "more", "sore", "tore", "wore", "rain", "pain", "main", "sale", "tale", "male", "pale", "fail", "mail", "nail", "tail", "sail", "dome", "home", "come", "some", "none", "gone", "done", "lone", "tone", "fine", "line", "mine", "nine", "pine", "wine", "dine", "tide", "side", "ride", "wide", "bride", "pride", "wolf", "bear", "lion", "rose", "nose", "pose", "hose", "dose", "mole", "pole", "role", "sole", "hole", "dole", "dumb", "damn", "hell", "poop", "butt", "bum", "puke", "barf", "dork", "nerd", "geek", "loser", "idiot", "moron", "stupid", "ugly", "fat", "baby", "mama", "papa", "dada", "nana", "kaka", "caca", "doodoo", "pee", "poo", "toto", "dodo", "bobo", "lolo"]);
+const WORDS = new Set(["third", "can", "too", "moo", "pat", "het", "wan", "hon", "kok", "kik", "bone", "door", "dead", "head", "here", "there", "were", "hate", "hide", "mild", "meal", "real", "seal", "deal", "lord", "word", "ward", "wild", "gold", "cold", "bold", "told", "sold", "rare", "care", "dare", "mare", "more", "sore", "tore", "wore", "rain", "pain", "main", "sale", "tale", "male", "pale", "fail", "mail", "nail", "tail", "sail", "dome", "home", "come", "some", "none", "gone", "done", "lone", "tone", "fine", "line", "mine", "nine", "pine", "wine", "dine", "tide", "side", "ride", "wide", "bride", "pride", "wolf", "bear", "lion", "rose", "nose", "pose", "hose", "dose", "mole", "pole", "role", "sole", "hole", "dole", "dumb", "damn", "hell", "poop", "butt", "bum", "puke", "barf", "dork", "nerd", "geek", "loser", "idiot", "moron", "stupid", "ugly", "fat", "baby", "mama", "papa", "dada", "nana", "kaka", "caca", "doodoo", "pee", "poo", "toto", "dodo", "bobo", "lolo", "liver", "ben", "dot", "pus", "puke", "gut", "sick", "slug", "slob", "sucker", "loser"]);
 
 function okWord(lang: Language, w: string, min = 4, max = lang.syllables[1] >= 3 ? 10 : 9): boolean {
   const low = w.toLowerCase();
@@ -76,7 +78,14 @@ function okWord(lang: Language, w: string, min = 4, max = lang.syllables[1] >= 3
 
 /** A root for places and geography: one of the language's place roots, or a word of its sounds. */
 function root(lang: Language, r: () => number, geo = false): string {
-  if (geo && lang.place.geoRoots) return pick(r, lang.place.geoRoots);
+  if (geo && lang.place.geoRoots) {
+    if (r() < 0.55) return pick(r, lang.place.geoRoots);
+    for (let t = 0; t < 10; t++) {
+      const w = word(lang, r, 1 + (r() < 0.5 ? 1 : 0));
+      if (okWord(lang, w, 4, 8)) return cap(w);
+    }
+    return pick(r, lang.place.geoRoots);
+  }
   if (r() < 0.6) return pick(r, lang.place.roots);
   for (let t = 0; t < 10; t++) {
     const w = word(lang, r, 1 + (r() < 0.3 ? 1 : 0));
@@ -91,7 +100,21 @@ function root(lang: Language, r: () => number, geo = false): string {
 export function givenName(langId: string, gender: Gender, seed: number): string {
   const lang = languageById(langId);
   const r0 = rng(seed ^ 0x51ed);
-  if (lang.classic && r0() < 0.18) return pick(r0, lang.classic[gender]);
+  const roll = r0();
+  if (lang.classic && roll < 0.08) return pick(r0, lang.classic[gender]);
+  // Two-element names (Aethel+red, Vladi+mir) — the way most of these cultures really named people —
+  // and hybrids: sounds + a second element (Bry+mund), or a first element + an ending (Thor+ir).
+  const el = ELEMENTS[lang.id];
+  if (el && roll < 0.82) {
+    for (let t = 0; t < 30; t++) {
+      const r = rng(seed + t * 6151);
+      const mode = roll < 0.5 ? 0 : roll < 0.7 ? 1 : 2;
+      const first = mode === 1 ? word(lang, r, 1) : pick(r, el.first).toLowerCase();
+      const second = mode === 2 ? pick(r, lang.endings[gender]) : pick(r, el[gender]);
+      const w = join(first, second);
+      if (okWord(lang, w, 3, 11)) return cap(w);
+    }
+  }
   for (let t = 0; t < 40; t++) {
     const r = rng(seed + t * 7919);
     const [lo, hi] = lang.syllables;
@@ -106,6 +129,8 @@ export function givenName(langId: string, gender: Gender, seed: number): string 
 export function familyName(langId: string, gender: Gender, seed: number, parent?: string): string {
   const lang = languageById(langId);
   const r = rng(seed ^ 0xfa11);
+  const rules = SURNAMES[lang.id];
+  if (rules) return ruleSurname(lang, gender, seed, r, rules, parent);
   const h = lang.house;
   switch (h.style) {
     case "compound":
@@ -134,14 +159,54 @@ export function familyName(langId: string, gender: Gender, seed: number, parent?
   }
 }
 
+/** A family name by one of the culture's weighted rules (surnames.ts). */
+function ruleSurname(lang: Language, gender: Gender, seed: number, r: () => number, rules: import("./lang/surnames").SurnameRule[], parent?: string): string {
+  let roll = r() * rules.reduce((t, x) => t + x.w, 0);
+  let rule = rules[0]!;
+  for (const x of rules) if ((roll -= x.w) < 0) { rule = x; break; }
+  const d = rule.data ?? [];
+  switch (rule.kind) {
+    case "of": return `of ${settlementName(lang.id, seed ^ 0x33, false)}`;
+    case "topo": {
+      for (let t = 0; t < 10; t++) {
+        const w = cap(join(root(lang, r).toLowerCase(), pick(r, d)));
+        if (okWord(lang, w, 4, 12)) return w;
+      }
+      return cap(pick(r, lang.place.roots).toLowerCase() + d[0]);
+    }
+    case "trade": case "nick": return pick(r, d);
+    case "patro": {
+      const p = parent ?? givenName(lang.id, "male", seed ^ 0x77);
+      // Gendered pairs (sson/sdottir, ovich/ovna): the first half for men, the second for women.
+      const half = d.length >= 2 && d.length % 2 === 0 && /dottir|ovna|evna|kyzy|nic|ferch|daughter/.test(d.join(" ")) ? (gender === "male" ? d.slice(0, d.length / 2) : d.slice(d.length / 2)) : d;
+      const suf = pick(r, half);
+      if (suf.endsWith(" ")) return `${suf}${p}`; // mac Fergus, ap Owain
+      if (suf.startsWith("-")) return `${p}${suf}`;
+      // Kept whole, as people say it: Haraldsson, Ivanovich; a final vowel drops before a vowel.
+      return cap(/^[aeiou]/.test(suf) ? p.toLowerCase().replace(/[aeiouy]$/, "") + suf : p.toLowerCase() + suf);
+    }
+    case "compound": return compound(lang, r);
+    case "clan": return `Clan ${givenName(lang.id, "male", seed ^ 0x55)}`;
+    case "house": return `House ${givenName(lang.id, r() < 0.5 ? "male" : "female", seed ^ 0xaa)}`;
+    case "particle": return `${pick(r, d.length ? d : [lang.house.particle ?? "of"])} ${settlementName(lang.id, seed ^ 0x99, false)}`;
+    case "built": {
+      for (let t = 0; t < 10; t++) {
+        const w = cap(join(word(lang, r, 1 + (r() < 0.45 ? 1 : 0)), pick(r, d)));
+        if (okWord(lang, w, 4, 12)) return w;
+      }
+      return cap(pick(r, lang.place.roots).toLowerCase() + d[0]);
+    }
+  }
+}
+
 /** Compound family names: the culture's own pieces, mixed with shared words (Ironfist, Ravenhelm, Ashbrow). */
 const ONE_WORD = (l: readonly string[]) => l.filter((w) => /^[A-Z][a-z]+$/.test(w) && w.length <= 7);
 function compound(lang: Language, r: () => number): string {
   const h = lang.house;
-  const roll = r();
-  const first = roll < 0.55 ? pick(r, h.first!) : pick(r, ONE_WORD([...VOCAB.Colour!, ...VOCAB.Tree!, ...VOCAB.Weather!, ...h.first!]));
-  const second = r() < 0.6 ? pick(r, h.second!) : pick(r, ONE_WORD([...VOCAB.Body!, ...VOCAB.Thing!])).toLowerCase();
-  return first.toLowerCase().endsWith(second) ? `${first}${pick(r, h.second!)}` : `${first}${second}`;
+  const own1 = h.first ?? VOCAB.Colour!, own2 = h.second ?? ["wood", "brook", "leaf", "song", "bow", "wind", "shade", "helm", "heart", "hand"];
+  const first = r() < 0.55 ? pick(r, own1) : pick(r, ONE_WORD([...VOCAB.Colour!, ...VOCAB.Tree!, ...VOCAB.Weather!, ...own1]));
+  const second = r() < 0.6 ? pick(r, own2) : pick(r, ONE_WORD([...VOCAB.Body!, ...VOCAB.Thing!])).toLowerCase();
+  return first.toLowerCase().endsWith(second) ? `${first}${pick(r, own2)}` : `${first}${second}`;
 }
 
 /** Kept for older callers: the family name of a house. */
@@ -294,9 +359,28 @@ export function blazon(seed: number): string {
 
 // ---------- mottos and templates ----------
 
+/**
+ * A motto: the culture's own (a third of the time), the shared grammar of mottos (half), or a saying in the
+ * people's own tongue with its meaning ("Dur grom akh — Stone remembers").
+ */
 export function motto(langId: string, seed: number): string {
   const lang = languageById(langId);
-  return cap(fill(pick(rng(seed ^ 0x3077), lang.mottos), lang, seed));
+  const r = rng(seed ^ 0x3077);
+  const roll = r();
+  if (roll < 0.33) return cap(fill(pick(r, lang.mottos), lang, seed));
+  const shared = cap(fill(pick(r, MOTTO), lang, seed, false, true));
+  if (roll < 0.82) return shared;
+  const n = shared.split(/\s+/).length;
+  const words: string[] = [];
+  for (let i = 0; i < Math.min(5, Math.max(2, Math.round(n * 0.75))); i++) {
+    let w = "";
+    for (let t = 0; t < 8 && !w; t++) {
+      const x = word(lang, r, 1 + (r() < 0.35 ? 1 : 0));
+      if (x.length >= 2 && x.length <= 8 && !AVOID_DEFAULT.test(x) && !BAD.test(x)) w = x;
+    }
+    words.push(w || pick(r, lang.place.roots).toLowerCase());
+  }
+  return `${cap(words.join(" "))} — ${shared}`;
 }
 
 /**
@@ -304,11 +388,11 @@ export function motto(langId: string, seed: number): string {
  * {Saint} a saint, {God} a god, {GeoWord} a land word; {Adj}, {Beast}, {Tree}… from vocab.ts; any other slot
  * from the language's own words (its mottos).
  */
-export function fill(template: string, lang: Language, seed: number, geo = false): string {
+export function fill(template: string, lang: Language, seed: number, geo = false, shared = false): string {
   const r = rng(seed ^ 0xf111);
   const used = new Set<string>();
   let n = 0;
-  return template.replace(/\{(\w+)\}/g, (_m, slot: string) => {
+  return template.replace(/\{(\w+)\}/g, (_m, slot: string, at: number) => {
     const s = seed + ++n * 977;
     let w: string;
     switch (slot) {
@@ -320,13 +404,19 @@ export function fill(template: string, lang: Language, seed: number, geo = false
       case "Place": w = settlementName(lang.id, s, false); break;
       case "Saint": w = saintName(lang.id, s); break;
       case "God": w = deity(lang.id, s).name; break;
+      case "Verb": w = pick(r, VERB); break;
+      case "Verb3": w = pick(r, VERB3); break;
+      case "When": w = pick(r, PREP_PLACE); break;
       case "GeoWord": w = pick(r, ["North", "South", "Marches", "Pass", "Wall", "Ford", "Deep", "Coast", "Border", "Gate", "Mountains", "Wilds"]); break;
       default: {
         // The language's own words for its mottos; shared words (capitalised) for everything else.
-        const list = lang.words[slot] ?? VOCAB[slot] ?? lang.words[slot.toLowerCase()] ?? VOCAB[cap(slot)] ?? ["honour"];
+        const own = shared && r() < 0.6 ? undefined : lang.words[slot];
+        const list = own ?? VOCAB[slot] ?? lang.words[slot.toLowerCase()] ?? VOCAB[cap(slot)] ?? ["honour"];
         w = pick(r, list);
         for (let t = 0; t < 4 && used.has(w) && list.length > 1; t++) w = pick(r, list);
         if (slot[0] === slot[0]!.toLowerCase() && VOCAB[cap(slot)] && !lang.words[slot]) w = w.toLowerCase();
+        // Inside a shared motto, words after the first read in lower case ("Like the hound, we endure").
+        if (shared && at > 0) w = w.toLowerCase();
       }
     }
     used.add(w);

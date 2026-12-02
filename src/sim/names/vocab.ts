@@ -92,3 +92,25 @@ export const TINCTURES = { metals: ["Or", "Argent"], colours: ["Gules", "Azure",
 export const DIVISIONS = ["", "", "", "per pale", "per fess", "per bend", "per saltire", "quarterly", "per chevron", "barry", "paly", "bendy", "chequy"];
 export const ORDINARIES = ["a fess", "a pale", "a bend", "a chevron", "a cross", "a saltire", "a chief", "a bordure", "a pall", "a pile"];
 export const CHARGES = ["a lion rampant", "a lion passant", "an eagle displayed", "a stag trippant", "a boar passant", "a wolf salient", "a bear rampant", "a dragon rampant", "a griffin segreant", "a tower", "a castle", "a crown", "a sword", "two swords in saltire", "three mullets", "a crescent", "a sun in splendour", "three roses", "a fleur-de-lis", "an oak tree", "three escallops", "a horse courant", "a raven", "a swan", "a hammer", "an anvil", "three crowns", "a key", "two keys in saltire", "a harp", "a ship", "an axe", "a bull's head", "a ram's head", "a hand", "a heart", "a wheel", "three fish", "a serpent", "a mountain", "a star of eight points", "a portcullis", "a bell", "a horn", "a cockerel", "a hound courant", "an owl", "three acorns", "a mill wheel", "a thistle"];
+
+/** Verbs for mottos: third person, plain, and the doing. */
+export const VERB3 = ["endures", "remembers", "rises", "holds", "watches", "burns", "stands", "waits", "returns", "abides", "prevails", "conquers", "guards", "shines", "provides", "devours", "forgives", "forgets nothing", "never sleeps", "bends but does not break", "outlasts all", "sees all", "keeps faith", "bears all", "comes again", "answers", "hunts", "grows", "flows on", "speaks true"];
+export const VERB = ["endure", "remember", "rise", "hold", "watch", "burn", "stand", "wait", "return", "prevail", "conquer", "guard", "shine", "provide", "serve", "strike", "build", "sow", "reap", "defend", "keep faith", "bear all", "outlast", "dare", "seek", "climb", "ride", "sail", "persevere", "overcome", "bind", "protect", "abide"];
+export const PREP_PLACE = ["in the dark", "in the storm", "in the long night", "through fire", "through winter", "beyond the sea", "beneath the mountain", "upon the wall", "at the ford", "in the deep", "under the stars", "against the tide", "before the throne", "at the last", "unto death", "without fear", "without end", "in silence", "by moonlight", "at dawn"];
+
+/** Shared motto templates; {Virtue}, {Vice}, {Beast}, {Thing}, {Sky}, {Weather}, {Tree}, {Abstract}, {Verb}, {Verb3}, {When}. */
+export const MOTTO = [
+  "{Virtue} and {Virtue}", "{Virtue}, {Virtue}, {Virtue}", "{Virtue} above all", "{Virtue} before {Vice}", "{Virtue} conquers all", "{Virtue} {Verb3}",
+  "Through {Virtue}, {Abstract}", "By {Virtue} alone", "Ever {Virtue}", "{Virtue} is our {Thing}", "Without {Virtue}, nothing", "In {Virtue} we {Verb}",
+  "The {Beast} {Verb3}", "Like the {Beast}, we {Verb}", "As the {Tree}, we {Verb}", "The {Tree} {Verb3}", "The {Sky} {Verb3}", "We {Verb} {When}",
+  "We {Verb} and we {Verb}", "First to {Verb}, last to {Verb}", "Who {Verb3}, wins", "{Weather} cannot break us", "Out of {Weather}, {Abstract}",
+  "From {Abstract}, {Abstract}", "{Abstract} {Verb3}", "Our {Thing} {Verb3}", "The {Thing} {Verb3}", "By {Thing} and {Thing}", "{Thing} and {Thing}",
+  "Neither {Vice} nor {Weather}", "Not for {Vice}, but for {Virtue}", "Hold fast", "Fear nothing", "I {Verb}",
+  "I will {Verb}", "Ready to {Verb}", "Dare to {Verb}", "Never yield", "Always faithful", "Truth prevails", "Fortune favours the bold",
+  "Sharper than the {Thing}", "Stronger than {Weather}", "Brighter than the {Sky}", "Older than the {Tree}", "Swift as the {Beast}", "Patient as the {Tree}",
+  "One {Thing}, one {Abstract}", "{Number} {Thing}s, one {Abstract}", "No {Abstract} without {Virtue}", "After {Weather}, the {Sky}",
+  "Where the {Beast} walks, we {Verb}", "The {Beast} does not {Verb}", "Let the {Weather} come", "Strike {When}", "Light {When}", "Faith {When}",
+  "{Virtue} {When}", "We remember {Abstract}", "Blood and {Thing}", "Iron and {Virtue}", "Gold and {Virtue}", "Steel and {Abstract}",
+  "Under the {Sky}, {Virtue}", "For {Abstract} and {Abstract}", "To {Verb} is to live", "What we {Verb}, we keep",
+  "With {Thing} and {Virtue}", "{Vice} is the enemy", "The {Myth} sleeps, we watch", "Wake the {Myth}",
+];
