@@ -27,7 +27,7 @@ import { leviesAway } from "../sim/game/levies";
 import { PORTRAIT_SVG, renderWindow, setMarketFocus } from "./windows";
 import { weatherLine, weatherTip } from "./weatherUi";
 import { DAYS_PER_MONTH } from "../sim/game/calendar";
-import { CLAIM_DAYS, claimBlocker, claimCost } from "../sim/game/territory";
+import { CLAIM_DAYS, TOWN_REACH, claimBlocker, claimCost } from "../sim/game/territory";
 import { BUILDINGS, BUILDING_IDS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, UNITS } from "../sim/game/units";
 import { titlesOf } from "../sim/game/duchies";
 import { COUNTY_RADIUS, DUCHY_COST, DUCHY_MAX_COUNTIES, claimDuchyBlocker, countyTitleOf, duchyBlocker, duchyCandidates, duchyCountiesHeld, duchyOf, titleHeld } from "../sim/game/titles";
@@ -382,6 +382,14 @@ function renderCounty(state: GameState, id: number): string {
     `Now ${formatCount(county.population)}.<br>${why}<br>Growth is slow (a few % a year at most); new towns fill mostly by migration from towns connected to them.`, 0);
   html += `<div class="spRow"${tipAttr(popTip)}><span>Population <span class="rate">${sign(total)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
   html += granaryRow(state, id);
+  // v0.5: the town's passive spread — what it is drawing in, or why it isn't growing.
+  if (county.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle")) {
+    const sp = county.spread;
+    const tip = `<div class="tipTitle">Passive spread</div>A town draws in the free land within ${TOWN_REACH} cells of it, one cell at a time (two to three months each, faster for bigger, higher-level towns). On the map, zoomed in: a green dot with a filling ring for the cell being drawn in, small yellow dots for the free land your towns can still take. Beyond their reach, found new towns or send settlers.`;
+    html += sp
+      ? `<div class="spRow"${tipAttr(tip)}><span>Spreading to ${countyName(state, sp.cell)}</span>${bar(sp.progress * 100, "#6fbf4a")}<b>${Math.round(sp.progress * 100)}%</b></div>`
+      : `<div class="spRow"${tipAttr(tip)}><span>Spreading</span><b class="spSub">no free land within ${TOWN_REACH} cells</b></div>`;
+  }
   let land = resourceRow(state, id) + siteRow(state, id) + landRow(state, id, mine);
   land += `<div class="spRow"${tipAttr(weatherTip(state, id, state.playerId))}><span>Weather</span><b>${weatherLine(state, id)}</b></div>`;
   if (county.devastation && county.devastation > 0.02) land += `<div class="spRow"><span>War damage</span>${bar(county.devastation * 100, "#d0573f")}<b>${Math.round(county.devastation * 100)}%</b></div>`;

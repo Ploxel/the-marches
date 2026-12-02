@@ -31,7 +31,9 @@ export class ExpansionMarks {
     // Sized with the cells (they grow as you zoom in), never smaller than a few pixels.
     const s = 1 / pxPerTile;
     const cellR = (c: number) => Math.sqrt(state.geo.counties[c]!.area) / 2;
-    const size = (c: number, k: number, minPx: number) => Math.max(minPx * s, cellR(c) * k);
+    // A share of the cell's size on screen, kept between a small floor and a ceiling: tiny from afar
+    // (never overlapping their neighbours), a little bigger up close.
+    const size = (c: number, k: number, minPx: number, maxPx: number) => Math.min(maxPx * s, Math.max(minPx * s, Math.min(cellR(c) * k, cellR(c) * 0.45)));
     const me = state.playerId;
     const seat = (c: number) => {
       const t = state.geo.counties[c]!.seat;
@@ -46,7 +48,7 @@ export class ExpansionMarks {
         targets.add(k.spread.cell);
         const [x, y] = seat(k.spread.cell);
         // A ring that fills as the town draws the cell in, around a green dot.
-        const R = size(k.spread.cell, 0.5, 9);
+        const R = size(k.spread.cell, 0.4, 2.5, 12);
         const w = Math.max(2 * s, R * 0.28);
         g.circle(x, y, R).stroke({ width: w, color: 0x1a1510, alpha: 0.5 });
         const end = -Math.PI / 2 + Math.PI * 2 * Math.min(1, k.spread.progress);
@@ -58,7 +60,7 @@ export class ExpansionMarks {
     for (const c of yellow) {
       if (targets.has(c)) continue;
       const [x, y] = seat(c);
-      const r = size(c, 0.2, 4);
+      const r = size(c, 0.18, 1.2, 6);
       g.circle(x, y, r).fill({ color: 0xe8c35a, alpha: 0.9 }).stroke({ width: r * 0.3, color: 0x1a1510, alpha: 0.7 });
     }
   }
