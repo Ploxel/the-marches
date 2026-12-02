@@ -31,6 +31,7 @@ import { BUILDINGS, BUILDING_IDS, CONVERT_COST, HOLDINGS, LEVY, REGIMENT_TYPES, 
 import { titlesOf } from "../sim/game/duchies";
 import { COUNTY_RADIUS, DUCHY_COST, DUCHY_MAX_COUNTIES, claimDuchyBlocker, countyTitleOf, duchyBlocker, duchyCandidates, duchyCountiesHeld, duchyOf, titleHeld } from "../sim/game/titles";
 import { askName } from "./nameDialog";
+import { fold, initFolds } from "./fold";
 import { FAMINE_DEATHS, GRANARY_MONTHS, granaryCap } from "../sim/game/food";
 import { FOOD_PRICE, MARKET_PROFIT, marketHolder, marketOf } from "../sim/game/markets";
 import { foodParts } from "./foodUi";
@@ -88,6 +89,7 @@ export function initPanels(issueCommand: Issue, placeHolding: (county: number, k
   issue = issueCommand;
   onPlace = placeHolding;
   // pointerdown, not click: the panel may re-render between press and release.
+  initFolds($("sidePanel"));
   $("sidePanel").addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
@@ -335,59 +337,60 @@ function renderCounty(state: GameState, id: number): string {
     return html;
   }
   const capital = owner.capital === id;
+  // v0.5 design pass: the essentials up top; the rest in sections that fold (remembered).
   let html = header(geo.name, `${county.holdings.length ? holding.label : LAND_USE_TEXT[landUse(state, county)]}${capital ? " · Capital" : ""} · ${owner.name} · ${terrain}`, owner.color);
-  html += resourceRow(state, id);
-  html += siteRow(state, id);
-  html += landRow(state, id, mine);
   if (county.occupier) {
     const occ = state.realms[county.occupier]!;
     html += `<div class="spWarn" style="border-color:${hex(occ.color)}">Occupied by ${occ.name} — yields nothing to its owner until peace.</div>`;
   }
   if (!mine) html += `<button class="spBtn wide" data-act="realm" data-arg="${ownerId}">${owner.liege === state.playerId ? "Your vassal" : "Diplomacy with"} ${owner.name}</button>`;
-  html += duchySection(state, id);
-  html += `<div class="spRow"${tipAttr(weatherTip(state, id, state.playerId))}><span>Weather</span><b>${weatherLine(state, id)}</b></div>`;
   html += holderStrip(state, id);
-  if (ownerId) {
-    const cap = countyPopCap(state, county);
-    const growth = countyPopGrowth(state, county, owner.kind !== "minor" && realmAtWar(state, owner)) * DAYS_PER_MONTH;
-    const moved = (county.moved ?? 0) * (DAYS_PER_MONTH / 7);
-    const total = growth + moved;
-    const sign = (x: number) => `${x >= 0 ? "+" : ""}${formatCount(x)}`;
-    const why = [
-      `<b>Births over deaths</b> ${sign(growth)}/month${county.population > cap ? " (hunger: more people than the land feeds)" : ""}`,
-      `<b>Migration and refugees</b> ${sign(moved)}/month (last week)`,
-      county.devastation ? `<b>War damage</b> ${Math.round((county.devastation ?? 0) * 100)} % — burned fields and stores; heals in about a year of peace` : "",
-    ].filter(Boolean).join("<br>");
-    const tip = partsTip("People the land feeds", countyPopCapParts(state, county), cap, "people",
-      `Now ${formatCount(county.population)}.<br>${why}<br>Growth is slow (a few % a year at most); new towns fill mostly by migration from towns connected to them.`, 0);
-    html += `<div class="spRow"${tipAttr(tip)}><span>Population <span class="rate">${sign(total)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
-    if (county.devastation && county.devastation > 0.02) html += `<div class="spRow"><span>War damage</span>${bar(county.devastation * 100, "#d0573f")}<b>${Math.round(county.devastation * 100)}%</b></div>`;
-    html += granaryRow(state, id);
-  } else if (county.population > 0) html += `<div class="spRow"><span>Population</span><b>${formatCount(county.population)}</b></div>`;
-  html += `<div class="spRow"><span>Area</span><b>${formatCount(km2)} km²</b></div>`;
-  html += holdingView(state, id, mine || owner.kind !== "minor");
+  const cap = countyPopCap(state, county);
+  const growth = countyPopGrowth(state, county, owner.kind !== "minor" && realmAtWar(state, owner)) * DAYS_PER_MONTH;
+  const moved = (county.moved ?? 0) * (DAYS_PER_MONTH / 7);
+  const total = growth + moved;
+  const sign = (x: number) => `${x >= 0 ? "+" : ""}${formatCount(x)}`;
+  const why = [
+    `<b>Births over deaths</b> ${sign(growth)}/month${county.population > cap ? " (hunger: more people than the land feeds)" : ""}`,
+    `<b>Migration and refugees</b> ${sign(moved)}/month (last week)`,
+    county.devastation ? `<b>War damage</b> ${Math.round((county.devastation ?? 0) * 100)} % — burned fields and stores; heals in about a year of peace` : "",
+  ].filter(Boolean).join("<br>");
+  const popTip = partsTip("People the land feeds", countyPopCapParts(state, county), cap, "people",
+    `Now ${formatCount(county.population)}.<br>${why}<br>Growth is slow (a few % a year at most); new towns fill mostly by migration from towns connected to them.`, 0);
+  html += `<div class="spRow"${tipAttr(popTip)}><span>Population <span class="rate">${sign(total)}/mo</span></span><b>${formatCount(county.population)} / ${formatCount(cap)}</b></div>`;
+  html += granaryRow(state, id);
+  let land = resourceRow(state, id) + siteRow(state, id) + landRow(state, id, mine);
+  land += `<div class="spRow"${tipAttr(weatherTip(state, id, state.playerId))}><span>Weather</span><b>${weatherLine(state, id)}</b></div>`;
+  if (county.devastation && county.devastation > 0.02) land += `<div class="spRow"><span>War damage</span>${bar(county.devastation * 100, "#d0573f")}<b>${Math.round(county.devastation * 100)}%</b></div>`;
+  land += `<div class="spRow"><span>Area</span><b>${formatCount(km2)} km²</b></div>`;
+  html += fold("land", "Land", land, true);
+  html += fold("titles", "Titles", duchySection(state, id), true, countyTitleOf(state, id)?.name ?? "frontier");
+  html += fold("settlement", "Settlement", holdingView(state, id, mine || owner.kind !== "minor"), true);
   // v0.2 living towns: who lives here and what they do (from the population alone).
-  if (ownerId && county.population > 0) {
+  let life = "";
+  if (county.population > 0) {
     const pops = townPopulations(county);
     const built = county.holdings.filter((h) => h.daysLeft <= 0);
-    html += `<div class="spSection">Life <span class="spSub">— ${formatCount(county.population / PEOPLE_PER_HOUSEHOLD)} households</span></div>`;
-    if (!built.length) html += `<div class="spSub">Farmsteads across the land; a hamlet of ${formatCount(pops[0]!)} at ${countyName(state, id)}.</div>`;
+    if (!built.length) life += `<div class="spSub">Farmsteads across the land; a hamlet of ${formatCount(pops[0]!)} at ${countyName(state, id)}.</div>`;
     built.forEach((h, k) => {
       const site = townSite(state, h.cell);
       const p = townProfile(pops[k]!, h.id * 13 + 5, county.kind, site); // same seed, kind and site as the map (markers.ts)
       const where = [site.coast ? "coast" : "", site.river ? "river" : "", site.climate !== "temperate" ? site.climate : ""].filter(Boolean).join(" · ");
-      html += `<div class="spRow"><span>${h.name}${where ? ` <span class="spSub">${where}</span>` : ""}</span><b>${tierName(p.tier)} · ${formatCount(p.population)}</b></div>`;
-      html += `<div class="spSub">Clergy ${p.clergy} · watchmen ${p.watch} · noble households ${p.nobles}</div>`;
+      life += `<div class="spRow"><span>${h.name}${where ? ` <span class="spSub">${where}</span>` : ""}</span><b>${tierName(p.tier)} · ${formatCount(p.population)}</b></div>`;
+      life += `<div class="spSub">Clergy ${p.clergy} · watchmen ${p.watch} · noble households ${p.nobles}</div>`;
       // Trades by guild, the most numerous first.
       const byGuild = new Map<string, string[]>();
       for (const t of p.trades) byGuild.set(t.guild, [...(byGuild.get(t.guild) ?? []), `${t.name} ${t.count}`]);
       const lines = [...byGuild.entries()].map(([g, list]) => `<b>${GUILD_LABEL[g] ?? g}</b> ${list.join(", ")}`);
-      if (lines.length) html += `<div class="spSub" style="line-height:1.45">${lines.slice(0, 7).join("<br>")}${lines.length > 7 ? `<br>+${lines.length - 7} more guilds` : ""}</div>`;
+      if (lines.length) life += `<div class="spSub" style="line-height:1.45">${lines.slice(0, 7).join("<br>")}${lines.length > 7 ? `<br>+${lines.length - 7} more guilds` : ""}</div>`;
       const away = leviesAway(state).get(id) ?? 0;
-      if (k === 0 && away >= 1) html += `<div class="spSub">${formatCount(away)} men are away at war; their fields yield less until they come home.</div>`;
-      else if (k === 0 && county.peak > county.population * 1.05) html += `<div class="spSub" style="color:var(--red)">Empty homes of ${formatCount(county.peak - county.population)} people stand in ruins.</div>`;
+      if (k === 0 && away >= 1) life += `<div class="spSub">${formatCount(away)} men are away at war; their fields yield less until they come home.</div>`;
+      else if (k === 0 && county.peak > county.population * 1.05) life += `<div class="spSub" style="color:var(--red)">Empty homes of ${formatCount(county.peak - county.population)} people stand in ruins.</div>`;
     });
   }
+  html += fold("life", "Life", life, false, `${formatCount(county.population / PEOPLE_PER_HOUSEHOLD)} households`);
+  // Roads and the shipyard, then orders: each in its own fold.
+  let mark = html.length;
   // Roads (v0.2): one per neighbouring county; they carry bridges, speed armies and bring trade.
   if (mine) {
     // v0.4 navy: a port's shipyard.
@@ -421,6 +424,8 @@ function renderCounty(state: GameState, id: number): string {
       }
     }
   }
+  html = html.slice(0, mark) + fold("roads", "Roads and shipyard", html.slice(mark), false);
+  mark = html.length;
   if (mine) {
     if (county.holdings.some((h) => h.daysLeft <= 0)) {
     html += `<div class="spSection">Convert principal settlement</div><div class="spGrid">`;
@@ -448,6 +453,7 @@ function renderCounty(state: GameState, id: number): string {
     const why = revokeBlocker(state, player, id);
     html += `<button class="spBtn wide danger" data-act="revoke" ${why ? "disabled" : ""} title="${why ?? "Every vassal will resent it (tyranny −40)."}">Revoke this county<small>tyranny with all your vassals</small></button>`;
   }
+  html = html.slice(0, mark) + fold("orders", "Orders", html.slice(mark), true);
   return html;
 }
 

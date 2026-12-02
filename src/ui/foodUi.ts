@@ -6,7 +6,7 @@ import { CENTRE_INFLUENCE, FOOD_PRICE, MARKET_PROFIT, marketHolder, marketOf, ty
 import { GROUP_COLORS, GROUP_NAMES, RESOURCES, casillaOutput, resourceOf } from "../sim/game/resources";
 import type { GameState } from "../sim/game/types";
 import { formatCount } from "../render/labels";
-import { partsTip } from "./tooltip";
+import { partsTip, tipAttr } from "./tooltip";
 
 const BASE = import.meta.env.BASE_URL;
 export const resIcon = (id: string, cls = "resIcon") => `<img class="${cls}" src="${BASE}icons/resources/${id}.png" alt="" />`;
@@ -74,24 +74,23 @@ export function marketsWindow(state: GameState, realm: number, row: (l: string, 
   if (!m) return `<div class="spSub">Your realm has no market yet: found a town first.</div>`;
   const holder = state.realms[marketHolder(state, m)];
   const who = holder?.alive ? holder.name : "nobody";
-  let h = row("Your market", m.name, `<div class="tipTitle">${m.name}</div>Markets are drawn around the greatest towns, by distance over land and sea. Every member sells its goods and food here, and ${Math.round(MARKET_PROFIT * 100)} % of all the trade is profit, shared by influence.`);
+  const info = (html: string) => `<i class="info"${tipAttr(html)}>i</i>`;
+  let h = row(`Your market${info(`<div class="tipTitle">${m.name}</div>Markets are drawn around the greatest towns, by distance over land and sea. Every member sells its goods and food here.`)}`, m.name);
   h += row("Market town held by", who + (holder?.id === realm ? " (you)" : ""));
-  h += row("Trade last month", `${formatCount(m.trade)} gold · profit ${formatCount(m.trade * MARKET_PROFIT)}`);
-  // Influence: who takes what share of the market's profit.
+  h += row("Trade last month", `${formatCount(m.trade)} gold`);
+  h += row("Food price", `×${(m.foodPrice / FOOD_PRICE).toFixed(2)}`, `<div class="tipTitle">Food price</div>Dear when the region eats more than it grows (averaged over half a year), cheap when it has plenty. ${formatCount(m.stock)} in the traders' stores, which spoil a little each month.`);
+  // Influence: who takes what share of the market's profit (a pie, CK3/EU5 style).
   const inf = Object.entries(m.influence ?? {}).map(([id, s]) => ({ r: state.realms[Number(id)]!, s })).filter((x) => x.r?.alive).sort((a, b) => b.s - a.s);
   const mine = m.influence?.[realm] ?? 0;
-  h += section("Influence");
-  h += `<div class="spSub">Each member takes its share of the profit: ${Math.round(mine * 100)} % is yours (${formatCount(m.trade * MARKET_PROFIT * mine)} gold last month). Influence comes from your people in the region, your towns counting double, and development; whoever holds the market town gets +${Math.round(CENTRE_INFLUENCE * 100)} % of everyone else's.</div>`;
-  const top = inf.slice(0, 7);
-  const rest = inf.slice(7).reduce((s, x) => s + x.s, 0);
-  const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
-  h += `<div class="infBar">${top.map((x) => `<span style="width:${(x.s * 100).toFixed(2)}%;background:${hex(x.r.color)}" title="${x.r.name} ${Math.round(x.s * 100)} %"${x.r.id === realm ? ' class="me"' : ""}></span>`).join("")}${rest > 0 ? `<span style="width:${(rest * 100).toFixed(2)}%;background:#4a4236" title="Others ${Math.round(rest * 100)} %"></span>` : ""}</div>`;
-  h += top.map((x) => row(`<span class="swatch" style="background:${hex(x.r.color)}"></span>${x.r.name}${x.r.id === marketHolder(state, m) ? " ★" : ""}`, `${(x.s * 100).toFixed(1)} %`)).join("");
-  if (rest > 0) h += row("Others", `${(rest * 100).toFixed(1)} %`);
-  h += row("Food", `×${(m.foodPrice / FOOD_PRICE).toFixed(2)} price · ${formatCount(m.stock)} in the traders' stores`, `<div class="tipTitle">Food price</div>Dear when the region eats more than it grows (averaged over half a year), cheap when it has plenty. Traders' stores spoil a little each month.`);
+  const top = inf.slice(0, 6);
+  const rest = inf.slice(6).reduce((s, x) => s + x.s, 0);
+  const slices = [...top.map((x) => ({ name: x.r.name, s: x.s, color: hex(x.r.color), me: x.r.id === realm, star: x.r.id === marketHolder(state, m) })), ...(rest > 0.001 ? [{ name: "Others", s: rest, color: "#4a4236", me: false, star: false }] : [])];
+  const profit = m.trade * MARKET_PROFIT;
+  h += section(`Influence${info(`<div class="tipTitle">Market influence</div>${Math.round(MARKET_PROFIT * 100)} % of the trade is profit, split by influence: 80 % influence takes 80 % of it. Influence comes from your people in the region (towns count double) and development; whoever holds the market town (★) gets +${Math.round(CENTRE_INFLUENCE * 100)} % of everyone else's.`)}`);
+  h += `<div class="infPie">${pie(slices)}<div class="infLegend">${slices.map((x) => `<div class="${x.me ? "me" : ""}"><span><i class="swatch" style="background:${x.color}"></i>${x.name}${x.star ? " ★" : ""}</span><b>${Math.round(x.s * 100)} %</b></div>`).join("")}</div></div>`;
+  h += row("Your share of the profit", `${Math.round(mine * 100)} % · ${formatCount(profit * mine)} gold/mo`);
   const out = realmOutput(state, realm);
-  h += section("Prices here");
-  h += `<div class="spSub">×1 is the usual price. A good the region lacks is dear here — a good to bring in later by caravan; a good it has plenty of is cheap. Food is sold as one good, at the food price above.</div>`;
+  h += section(`Prices here${`<i class="info"${tipAttr(`<div class="tipTitle">Prices</div>×1 is the usual price. A good the region lacks is dear here (later: bring it in by caravan); a good it has plenty of is cheap. Food is sold as one good, at the food price.`)}>i</i>`}`);
   const rows = RESOURCES.filter((x) => x.group !== "food").map((x) => ({ x, p: m.prices[x.id] ?? 1, mine: out.get(x.id) ?? 0 })).sort((a, b) => (b.mine ? 1 : 0) - (a.mine ? 1 : 0) || b.p - a.p);
   h += `<table class="spTable priceTable"><tr><th></th><th>Good</th><th>Price</th><th>You make</th></tr>` + rows.map(({ x, p, mine }) => {
     const [cr, cg, cb] = GROUP_COLORS[x.group];
@@ -99,6 +98,26 @@ export function marketsWindow(state: GameState, realm: number, row: (l: string, 
     return `<tr class="${mine ? "me" : ""}" title="${GROUP_NAMES[x.group]} · base ${x.price} gold"><td>${resIcon(x.id)}</td><td style="color:rgb(${cr},${cg},${cb})">${x.name}</td><td>×${p.toFixed(2)} ${arrow}</td><td>${mine ? `${mine.toFixed(1)}/mo` : "—"}</td></tr>`;
   }).join("") + `</table>`;
   return h;
+}
+
+const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
+
+/** A donut chart of shares (SVG). */
+function pie(slices: { s: number; color: string; me: boolean; name: string }[]): string {
+  const R = 50, r = 28, cx = 56, cy = 56;
+  let a0 = -Math.PI / 2;
+  const total = slices.reduce((t, x) => t + x.s, 0) || 1;
+  const pt = (rad: number, a: number) => `${(cx + rad * Math.cos(a)).toFixed(2)} ${(cy + rad * Math.sin(a)).toFixed(2)}`;
+  const paths = slices.map((x) => {
+    const sweep = Math.min(Math.PI * 2 - 1e-4, (x.s / total) * Math.PI * 2);
+    const a1 = a0 + sweep;
+    const big = sweep > Math.PI ? 1 : 0;
+    const d = `M${pt(R, a0)} A${R} ${R} 0 ${big} 1 ${pt(R, a1)} L${pt(r, a1)} A${r} ${r} 0 ${big} 0 ${pt(r, a0)}Z`;
+    a0 = a1;
+    return `<path d="${d}" fill="${x.color}"${x.me ? ' class="me"' : ""}><title>${x.name} ${Math.round(x.s * 100)} %</title></path>`;
+  }).join("");
+  const mine = slices.find((x) => x.me)?.s ?? 0;
+  return `<svg viewBox="0 0 112 112" aria-label="Market influence">${paths}<text x="56" y="54" text-anchor="middle" font-size="15" fill="#efe6d2" font-weight="700">${Math.round(mine * 100)}%</text><text x="56" y="68" text-anchor="middle" font-size="8.5" fill="#a89a80">yours</text></svg>`;
 }
 
 /** Name and colour hue of a market, for the map mode legend. */

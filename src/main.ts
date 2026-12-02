@@ -7,6 +7,7 @@ import { Application, Container, Sprite, Texture } from "pixi.js";
 import { createGame, spawnBlocker } from "./sim/game/createGame";
 import { applyCommands, step, stepHour } from "./sim/game/step";
 import { settings } from "./ui/settings";
+import { ResourceIcons } from "./render/resourceIcons";
 import { writeAutosave } from "./ui/autosave";
 import { dateOf } from "./sim/game/calendar";
 import { armiesOf, findPath, maxArmies } from "./sim/game/armies";
@@ -53,6 +54,7 @@ const DRAG_THRESHOLD_PX = 6;
 
 interface Session {
   state: GameState;
+  resIcons: ResourceIcons;
   world: Container;
   overlay: TerritoryOverlay;
   overlayTex: Texture;
@@ -118,13 +120,14 @@ async function bootstrap(): Promise<void> {
     const edges = extractEdges(overlay.tileCounty, w.width, w.height);
     const borders = new BorderLayer(state, edges);
     const titleHighlight = new TitleHighlight(state, edges);
-    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, titleHighlight.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
+    const resIcons = new ResourceIcons(state);
+    container.addChild(terrain, weather.under, rivers.container, decor.under, territory, borders.container, titleHighlight.container, decor.over, roads.container, markers.settlements, weather.over, sun.sprite, markers.lights, resIcons.container, labels.container, armies.paths, fleets.paths, armies.container, fleets.container, battleView.g, armies.battles, markers.feedback);
     app.stage.addChild(container);
     const camera = new Camera(container, w.width, w.height);
     camera.fit();
     labels.relayout();
     resetHud();
-    return { state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, titleHighlight, decor, territory, rivers, roads, sun, weather, fleets, battleView };
+    return { resIcons, state, world: container, overlay, overlayTex, labels, markers, camera, armies, borders, titleHighlight, decor, territory, rivers, roads, sun, weather, fleets, battleView };
   }
 
   const randomSeed = () => Math.floor(Math.random() * 1e6);
@@ -716,6 +719,9 @@ async function bootstrap(): Promise<void> {
     const br = camera.screenToTile(window.innerWidth, window.innerHeight);
     const view = { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };
     session.rivers.update(camera.scale, view);
+    session.resIcons.update(overlay.mapMode === "resources", camera.scale, view);
+    // Mountains step back while resource icons are shown, so the icons read.
+    session.decor.over.alpha = session.resIcons.container.visible ? 0.3 : 1;
     if (frame % 10 === 0 || zoomed) session.roads.update(camera.scale, view);
     if (zoomed) markers.redrawSettlements(camera.scale, view);
     // v0.5 music follows the realm: war playlists while at war, peace otherwise, the lament when it falls.

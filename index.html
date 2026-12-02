@@ -231,9 +231,24 @@
       .priceTable .resIcon { width: 20px; height: 20px; vertical-align: middle; }
       .priceTable tr.me td { color: var(--ink); font-weight: 600; }
       img.tiny { width: 13px; height: 13px; vertical-align: -2px; }
-      .infBar { display: flex; flex: none; height: 14px; border-radius: 3px; overflow: hidden; border: 1px solid var(--panel-edge); margin: 4px 0 6px; }
-      .infBar span { display: block; height: 100%; }
-      .infBar span.me { box-shadow: inset 0 0 0 2px #f4e4b8; }
+      .infPie { display: flex; align-items: center; gap: 14px; flex: none; margin: 4px 0; }
+      .infPie svg { width: 112px; height: 112px; flex: none; }
+      .infPie svg path { stroke: #1a1510; stroke-width: 1.2; }
+      .infPie svg path.me { stroke: #f4e4b8; stroke-width: 2.2; }
+      .infLegend { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; font-size: 12px; }
+      .infLegend div { display: flex; justify-content: space-between; gap: 8px; }
+      .infLegend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .infLegend .me { color: var(--gold); font-weight: 600; }
+      /* Folding sections (v0.5 design pass) */
+      details.fold { flex: none; border-top: 1px solid rgba(226,176,74,0.16); padding-top: 4px; }
+      details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); user-select: none; }
+      details.fold > summary::-webkit-details-marker { display: none; }
+      details.fold > summary::before { content: "▸"; font-size: 10px; color: var(--gold); transition: transform 0.15s; display: inline-block; }
+      details.fold[open] > summary::before { transform: rotate(90deg); }
+      details.fold > summary:hover { color: var(--ink); }
+      .foldNote { margin-left: auto; font-weight: 400; letter-spacing: 0.02em; text-transform: none; font-size: 11px; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
+      .foldBody { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 6px; }
+      .info { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--muted); color: var(--muted); font-size: 9.5px; line-height: 12px; text-align: center; font-style: normal; font-weight: 700; margin-left: 6px; cursor: help; text-transform: none; letter-spacing: 0; vertical-align: 1px; }
       #foodStat.famine b { color: var(--red); }
       /* ---------- Settings and debug (v0.5) ---------- */
       #settingsBody { display: flex; flex-direction: column; gap: 6px; min-width: min(440px, calc(100vw - 80px)); }
