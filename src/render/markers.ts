@@ -156,6 +156,10 @@ export class Markers {
   /** New town plans allowed this redraw (generation is spread over frames to avoid a hitch). */
   private planBudget = 0;
   private plansPending = false;
+  /** More town plans wait to be built: the caller should redraw on the next frame (v0.6). */
+  get wantsRedraw(): boolean {
+    return this.signature === "";
+  }
 
   constructor(private state: GameState, private tiles: WorldTiles, private grid: SubGrid) {
     this.settlements.eventMode = "none";
@@ -822,7 +826,23 @@ export class Markers {
     this.chimneys = [];
     this.lights.clear();
     const live = new Set<number>();
-    for (let c = 0; c < state.countyOwner.length; c++) {
+    // v0.6: plans are built a few per redraw — the towns nearest the middle of the view get them first
+    // (in index order, the town you zoomed onto could wait for dozens of others off screen).
+    let order: number[];
+    if (pad && view) {
+      const mx = (view.x0 + view.x1) / 2, my = (view.y0 + view.y1) / 2;
+      order = [];
+      for (let c = 0; c < state.countyOwner.length; c++) {
+        const g = geo[c]!;
+        if (state.countyOwner[c] && g.x >= pad.x0 - 12 && g.x <= pad.x1 + 12 && g.y >= pad.y0 - 12 && g.y <= pad.y1 + 12) order.push(c);
+      }
+      const d = (c: number) => (geo[c]!.x - mx) ** 2 + (geo[c]!.y - my) ** 2;
+      order.sort((a, b) => d(a) - d(b));
+    } else {
+      order = [];
+      for (let c = 0; c < state.countyOwner.length; c++) order.push(c);
+    }
+    for (const c of order) {
       const owner = state.countyOwner[c]!;
       const county = state.counties[c]!;
       if (!owner) continue;

@@ -816,7 +816,7 @@ async function bootstrap(): Promise<void> {
     // Mountains step back while resource icons are shown, so the icons read.
     session.decor.over.alpha = session.resIcons.container.visible ? 0.3 : 1;
     if (frame % 10 === 0 || zoomed) session.roads.update(camera.scale, view);
-    if (zoomed) markers.redrawSettlements(camera.scale, view);
+    if (zoomed || markers.wantsRedraw) markers.redrawSettlements(camera.scale, view); // v0.6: plans still to build go on next frame
     // v0.5 music follows the realm: war playlists while at war, peace otherwise, the lament when it falls.
     if (frame % 60 === 0 && !mainMenuOpen()) {
       const me = state.realms[state.playerId];
