@@ -36,4 +36,4 @@
 ## Notes
 - Editing building by building for hundreds of towns isn't realistic: the editor works at ward level and the
   generator fills buildings and lots.
-- Baking every one of the ~5,000 settlements up front makes a big file for little gain; bake only designed towns.
+- Baking every settlement up front makes a big file for little gain; bake only the towns someone designed.
