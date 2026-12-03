@@ -23,6 +23,7 @@ import { migrationTick } from "./migration";
 import { abandonFields, fieldsTick, startFields } from "./fields";
 import { answerChoice, choicesTick } from "./choices";
 import { eventsTick } from "./events";
+import { bandById, dismissBand, hireBand, mercsTick } from "./mercs";
 import { absorbVassal, grantCounty, holdFeast, offerVassalage, revokeCounty, sendGift, setObligation, vassalsTick } from "./vassals";
 import { townsTick } from "./towns";
 import { buildRoad, roadsTick, ROAD_NAMES } from "./roads";
@@ -198,6 +199,14 @@ function applyCommand(state: GameState, cmd: Command): void {
     case "answerChoice":
       answerChoice(state, cmd.choice, cmd.option);
       return;
+    case "hireMercs":
+      if (playing) hireBand(state, player, bandById(state, cmd.band));
+      return;
+    case "dismissMercs": {
+      const band = bandById(state, cmd.band);
+      if (playing && band && band.hiredBy === player.id) dismissBand(state, band);
+      return;
+    }
     case "holdFeast":
       if (playing) holdFeast(state, player);
       return;
@@ -282,6 +291,7 @@ function stepDay(state: GameState): void {
   prof("vassalsTick", () => vassalsTick(state));
   choicesTick(state);
   eventsTick(state);
+  if (state.tick % 30 === 25) mercsTick(state);
   prof("titlesTick", () => titlesTick(state));
   prof("highTitlesTick", () => highTitlesTick(state));
   prof("foodTick", () => foodTick(state));

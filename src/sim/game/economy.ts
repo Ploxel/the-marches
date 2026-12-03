@@ -28,6 +28,7 @@ import { UNITS } from "./units";
 import { applyLosses } from "./armyUnits";
 import { DAYS_PER_MONTH, DAYS_PER_WEEK, dateOf, isWeekTick } from "./calendar";
 import { harvestFactors } from "./climate";
+import { mercRegimentUpkeep } from "./mercs";
 import { levyYield } from "./levies";
 import { blockadeFactor, fleetUpkeep } from "./navy";
 import { SKY_NAMES, seasonLabel } from "../world/weather";
@@ -255,6 +256,7 @@ function supplyDistance(state: GameState, army: Army): number {
 }
 
 function regimentUpkeep(state: GameState, reg: Regiment): number {
+  if (reg.merc) return mercRegimentUpkeep(reg); // v0.6 R5: sellswords cost double, at home too
   const stats = UNITS[reg.type];
   const stables = stats.cavalry && countiesOf(state, reg.owner).some((c) => hasDistrict(c, "stables")) ? 0.7 : 1;
   return stats.upkeep * (reg.size / stats.size) * stables;
@@ -281,10 +283,17 @@ export function upkeepParts(state: GameState, realm: Realm): Part[] {
     armies += armyUpkeep(state, a);
     n++;
   }
-  for (const r of state.regiments) if (r.owner === realm.id && !r.army) home += regimentUpkeep(state, r) * 0.5;
+  let mercs = 0;
+  for (const r of state.regiments) {
+    if (r.owner !== realm.id) continue;
+    if (r.merc) {
+      if (!r.army) mercs += regimentUpkeep(state, r); // in the field they are part of the army's cost
+    } else if (!r.army) home += regimentUpkeep(state, r) * 0.5;
+  }
   const parts: Part[] = [];
   if (n) parts.push({ label: `Armies in the field (${n})`, value: armies });
   if (home) parts.push({ label: "Men-at-arms at home", value: home });
+  if (mercs) parts.push({ label: "Free companies (in camp)", value: mercs });
   const ships = fleetUpkeep(state, realm.id);
   if (ships) parts.push({ label: "Fleets", value: ships });
   const roads = roadUpkeep(state, realm.id);

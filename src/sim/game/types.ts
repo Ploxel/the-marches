@@ -54,6 +54,8 @@ export interface Realm {
   /** v0.6 events: day each event last happened to this realm, and a loan being repaid. */
   eventsSeen?: Record<string, number>;
   loan?: { payment: number; until: number };
+  /** v0.6 R5: days its free companies have gone unpaid. */
+  mercsUnpaid?: number;
   /** v0.4: trained men available to recruit and reinforce men-at-arms (EU5's manpower). Missing in old saves. */
   manpower?: number;
   /** v0.5 food: the realm's stores (units: a person fed for a month), last month's account, food trade and its share of market profits by influence (gold/month). */
@@ -168,6 +170,8 @@ export interface Regiment {
   level?: number;
   /** v0.5: men already paid for (at purchase or upgrade) still to come from manpower — they cost no more gold. */
   recruits?: number;
+  /** v0.6 R5: id of the free company it belongs to (a hired sellsword band). */
+  merc?: number;
 }
 
 export interface Character {
@@ -387,6 +391,8 @@ export type Command =
   | { kind: "absorbVassal"; vassal: number }
   | { kind: "giftVassal"; vassal: number }
   | { kind: "holdFeast" }
+  | { kind: "hireMercs"; band: number }
+  | { kind: "dismissMercs"; band: number }
   | { kind: "answerChoice"; choice: number; option: number };
 
 export type GameEventKind = "conquest" | "attacked" | "eliminated" | "settled" | "info";
@@ -466,6 +472,8 @@ export interface GameState {
   factions?: Faction[];
   /** v0.6: no random events (tests of other systems; a future game option). */
   eventsOff?: boolean;
+  /** v0.6 R5: the world's free companies (made on first use). */
+  mercBands?: import("./mercs").MercBand[];
   nextFactionId?: number;
   /** Tick each realm last declared a war (aggression memory, D-61). */
   lastAggression: Record<number, number>;

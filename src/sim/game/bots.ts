@@ -6,9 +6,11 @@ import { UPKEEP_PER_MAN, maxPopulation } from "./economy";
 import { armyQuality } from "./quality";
 import { armiesOf, assault, assaultBlocker, availableLevies, disbandArmy, garrison, maxArmies, mergeArmies, orderMove, raiseArmy } from "./armies";
 import { SHIPS, buildShip, fleetsOf, isPort, shipBlocker, shipCount } from "./navy";
-import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentCap, regimentsOfRealm, holdingsOfRealm, startBuilding, upgradeBlocker, upgradeHolding } from "./actions";
+import { bestHoldingCell, buildBlocker, buyBlocker, buyRegiment, foundHolding, holdingBlocker, holdingCost, regimentCap, ownRegiments, holdingsOfRealm, startBuilding, upgradeBlocker, upgradeHolding } from "./actions";
 import { countiesOf, levyCap } from "./counties";
 import { bestFreeCommander } from "./characters";
+import { recountArmy } from "./armyUnits";
+import { bandUpkeep, bandsOf, dismissBand, hireBand, hireBlocker, hireCost, mercBands } from "./mercs";
 import { blocOf, borderingRealms, claimBlocker, claimCost, countiesOfRealm, countyDistance, startClaim, topLiege, vassalsOf } from "./territory";
 import { UNITS } from "./units";
 import { isSite } from "./sites";
@@ -145,7 +147,7 @@ function invest(state: GameState, realm: Realm): void {
   if (holdingsOfRealm(state, realm.id) < domainLimit(state, realm) && tryFoundHolding(state, realm, reserve)) return;
   if (tryFields(state, realm, reserve)) return; // towns grow only on the land they work
   const want = Math.max(2, Math.floor(regimentCap(state, realm) * 0.6));
-  const have = regimentsOfRealm(state, realm.id).length;
+  const have = ownRegiments(state, realm.id).length;
   // Gold being saved up for a settlement or a regiment: settlers only get what is left over.
   // Only the cheapest of the two is set aside, so a poor young crown still sends settlers now and then.
   let saving = Infinity;
@@ -175,7 +177,7 @@ function invest(state: GameState, realm: Realm): void {
       return;
     }
   }
-  const owned = regimentsOfRealm(state, realm.id).length;
+  const owned = ownRegiments(state, realm.id).length;
   const next = AI_BUY_ORDER[owned % AI_BUY_ORDER.length]!;
   const affordableUpkeep = realm.upkeep + UNITS[next].upkeep <= realm.income * MAX_UPKEEP_SHARE;
   if (affordableUpkeep && realm.gold > UNITS[next].cost + reserve + claimCost(realm) && !buyBlocker(state, realm, next)) {
@@ -221,6 +223,34 @@ function enemiesOf(state: GameState, realm: number): Set<number> {
   const out = new Set<number>();
   for (const w of warsOf(state, realm)) for (const e of sideOf(w, realm) === 0 ? w.defenders : w.attackers) out.add(e);
   return out;
+}
+
+/**
+ * v0.6 R5: a crown at war with gold to spare buys a free company and marches it out at once;
+ * at peace it lets them go. Only the rich can: hiring plus three months' pay, and a reserve.
+ */
+function hireSellswords(state: GameState, realm: Realm): void {
+  const mine = bandsOf(state, realm.id);
+  if (!enemiesOf(state, realm.id).size) {
+    for (const b of mine) dismissBand(state, b);
+    return;
+  }
+  if (mine.length || state.rng() > 0.3) return;
+  const band = mercBands(state)
+    .filter((b) => !hireBlocker(state, realm, b) && realm.gold > hireCost(b) + bandUpkeep(b) * 3 + 150)
+    .sort((a, b) => b.men - a.men)[0];
+  if (!band) return;
+  const regs = hireBand(state, realm, band);
+  if (!regs.length) return;
+  // Join the army already on our land (not a new army slot), else march out as one; else wait for the next levy.
+  const host = armiesOf(state, realm.id).find((a) => !a.battle && a.state !== "routed" && state.countyOwner[a.county] === realm.id);
+  if (host) {
+    for (const r of regs) {
+      r.army = host.id;
+      host.regiments.push(r.id);
+    }
+    recountArmy(state, host);
+  } else raiseArmy(state, realm.id, realm.capital, { levyShare: 0, regiments: regs.map((r) => r.id), commander: bestFreeCommander(state, realm.id) });
 }
 
 /** Minor polities: call up every levy when an enemy invades, chase it, stand down after. */
@@ -609,6 +639,7 @@ export function botThink(state: GameState, realm: Realm): void {
   manageRealm(state, realm);
   considerPacts(state, realm);
   considerWar(state, realm);
+  hireSellswords(state, realm);
   mobilise(state, realm);
   commandArmies(state, realm);
 }

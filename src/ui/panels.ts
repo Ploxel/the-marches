@@ -5,8 +5,9 @@
 import { availableLevies, armiesOf, countyTerrain, fortLevel, garrison, maxArmies, siegeDaysNeeded, supplyLimit } from "../sim/game/armies";
 import { FUTURE_DISTRICTS, HOLDING_LEVEL_NAMES, HOLDING_UPGRADE, MAX_LEVEL, districtCost, districtSlots, districtsOf, holdingTier, levelOf, levelWeight } from "../sim/game/districts";
 import { EMPTY_ICON, LOCK_ICON, holdingScene } from "./holdingArt";
+import { MERC_UPKEEP_FACTOR, bandById, bandUpkeep, hireBlocker, hireCost, mercBands } from "../sim/game/mercs";
 import { MAX_REGIMENT_LEVEL, regimentFull, upgradeRegimentBlocker, upgradeRegimentCost } from "../sim/game/actions";
-import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, TOWN_SPACING, buildBlocker, holdingBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
+import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, TOWN_SPACING, buildBlocker, holdingBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm, ownRegiments } from "../sim/game/actions";
 import { charactersOf, commandersOf } from "../sim/game/characters";
 import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
 import { SITE_TAGS, isSite, siteTags } from "../sim/game/sites";
@@ -321,6 +322,12 @@ function onAction(act: string, arg: string): void {
       break;
     case "buy":
       issue({ kind: "buyRegiment", type: arg as never });
+      break;
+    case "hireMerc":
+      issue({ kind: "hireMercs", band: Number(arg) });
+      break;
+    case "dismissMerc":
+      issue({ kind: "dismissMercs", band: Number(arg) });
       break;
     case "upgradeReg":
       issue({ kind: "upgradeRegiment", regiment: Number(arg) });
@@ -830,7 +837,7 @@ function renderRaise(state: GameState, rally: number): string {
   html += `<div class="spSub">${formatCount(levies)} available from ${nCounties} ${nCounties === 1 ? "county" : "counties"}. Levies are peasants: weak per man, and while they are away their counties lose them and 20 % of their harvest. Distant levies take longer to gather.</div>`;
   html += `<div class="spSection">Men-at-arms</div><div id="raiseRegs">`;
   html += regs.length
-    ? regs.map((r) => `<label class="spCheck"><input type="checkbox" value="${r.id}" checked /> ${UNITS[r.type].label} <span class="spSub">${Math.round(r.size)} men · exp ${Math.round((r.experience ?? 0) * 100)} %</span></label>`).join("")
+    ? regs.map((r) => `<label class="spCheck"><input type="checkbox" value="${r.id}" checked /> ${UNITS[r.type].label}${r.merc ? " (sellswords)" : ""} <span class="spSub">${Math.round(r.size)} men · exp ${Math.round((r.experience ?? 0) * 100)} %</span></label>`).join("")
     : `<div class="spSub">No regiments at home — buy some under Men-at-arms.</div>`;
   html += `</div><div class="spSection">Commander</div><select id="raiseCmd"><option value="0">None</option>`;
   html += chars.map((c, k) => `<option value="${c.id}" ${k === 0 ? "selected" : ""}>${c.name} — Martial ${c.martial}, ${c.trait}</option>`).join("");
@@ -840,7 +847,7 @@ function renderRaise(state: GameState, rally: number): string {
 
 function renderMaa(state: GameState): string {
   const p = state.realms[state.playerId]!;
-  const owned = regimentsOfRealm(state, p.id);
+  const owned = ownRegiments(state, p.id);
   const cap = regimentCap(state, p);
   const mp = manpowerOf(state, p), mpMax = maxManpower(state, p);
   let html = header("Men-at-arms", `Trained, permanent troops · ${owned.length}/${cap} regiments`);
@@ -864,10 +871,30 @@ function renderMaa(state: GameState): string {
       const why = upgradeRegimentBlocker(state, p, r);
       const lvl = r.level ?? 1;
       const full = regimentFull(r);
-      return `<div class="regRow"><span><b>${UNITS[r.type].label}</b> <span class="spSub">level ${lvl}</span></span>${bar((r.size / full) * 100, r.size >= full ? "#86b46c" : "#c9a55a")}<b>${Math.round(r.size)}/${full}</b>`
+      return `<div class="regRow"><span><b>${UNITS[r.type].label}</b> <span class="spSub">${r.merc ? bandById(state, r.merc)?.name ?? "sellswords" : `level ${lvl}`}</span></span>${bar((r.size / full) * 100, r.size >= full ? "#86b46c" : "#c9a55a")}<b>${Math.round(r.size)}/${full}</b>`
         + `<button class="spBtn" data-act="upgradeReg" data-arg="${r.id}" ${why ? "disabled" : ""} title="${why ?? `Level ${lvl + 1}: room for ${UNITS[r.type].size} more men (from manpower)`}">${lvl >= MAX_REGIMENT_LEVEL ? "Max" : `↑ ${upgradeRegimentCost(r)}g`}</button>`
         + `<span class="spSub">exp ${Math.round((r.experience ?? 0) * 100)} % · ${r.army ? "in the field" : "at home"}${r.size < full ? " · filling" : ""}</span></div>`;
     }).join("");
+  }
+  html += renderMercs(state);
+  return html;
+}
+
+/** v0.6 R5: the world's free companies — hire for gold, no manpower, outside the regiment cap. */
+function renderMercs(state: GameState): string {
+  const p = state.realms[state.playerId]!;
+  let html = `<div class="spSection">Free companies</div>`;
+  html += `<div class="spSub">Sellswords muster at your capital at once and march with the next army you raise. They are seasoned, need no manpower and don't count against your regiment limit — but cost ${MERC_UPKEEP_FACTOR}× the upkeep of your own men, even in camp, and walk away if the pay stops. Losses stay lost until they leave.</div>`;
+  for (const b of mercBands(state)) {
+    const mine = b.hiredBy === p.id;
+    const why = mine ? null : hireBlocker(state, p, b);
+    const who = mine ? "in your pay" : b.hiredBy ? `serving ${state.realms[b.hiredBy]!.name}` : b.men < b.full ? "rebuilding" : "free";
+    const men = mine ? state.regiments.filter((r) => r.merc === b.id).reduce((s, r) => s + r.size, 0) : b.men;
+    html += `<div class="regRow"><span><b>${b.name}</b> <span class="spSub">${who}</span></span>${bar((men / b.full) * 100, mine ? "#86b46c" : "#c9a55a")}<b>${formatCount(men)}</b>`;
+    html += mine
+      ? `<button class="spBtn" data-act="dismissMerc" data-arg="${b.id}" title="Let them go. Their pay stops; the men leave your armies.">Dismiss</button>`
+      : `<button class="spBtn" data-act="hireMerc" data-arg="${b.id}" ${why ? "disabled" : ""} title="${why ?? `${hireCost(b)} gold now, then about ${Math.round(bandUpkeep(b))} a month`}">Hire<small>${hireCost(b)}g</small></button>`;
+    html += `<span class="spSub">${Math.round(bandUpkeep(b))}/mo · ${[...new Set(b.mix)].map((t) => UNITS[t].label).join(", ")}</span></div>`;
   }
   return html;
 }

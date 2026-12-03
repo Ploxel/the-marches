@@ -10,6 +10,8 @@ import type { GameState } from "./types";
 /** Court by rank (count, duke, king, emperor), gold/month, plus a little per cell ruled directly. */
 export const COURT_BY_RANK = [0, 2, 5, 12, 24] as const;
 export const COURT_PER_CELL = 0.05;
+/** v0.6 R5: each direct vassal keeps envoys, a seat at court and a share of the feasting. */
+export const COURT_PER_VASSAL = 0.4;
 /** Garrison per fortification level of each held town (fort level counts castle, walls and capital). */
 export const GARRISON_PER_FORT = 0.4;
 /** Keep of each district level, and of each settlement level above the first. */
@@ -17,7 +19,9 @@ export const DISTRICT_UPKEEP = 0.3;
 export const HOLDING_UPKEEP = 0.6;
 
 export function courtUpkeep(state: GameState, realm: number): number {
-  return COURT_BY_RANK[realmRank(state, realm)] + casillasOf(state, realm).length * COURT_PER_CELL;
+  let vassals = 0;
+  for (const r of state.realms) if (r && r.alive && r.liege === realm) vassals++;
+  return COURT_BY_RANK[realmRank(state, realm)] + casillasOf(state, realm).length * COURT_PER_CELL + vassals * COURT_PER_VASSAL;
 }
 
 /** Garrisons and the keep of buildings, in one pass over the realm's cells. */

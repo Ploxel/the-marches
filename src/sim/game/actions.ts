@@ -44,12 +44,13 @@ export function maxManpower(_state: GameState, realm: Realm): number {
 export const regimentFull = (r: Regiment) => UNITS[r.type].size * (r.level ?? 1);
 export function manpowerOf(state: GameState, realm: Realm): number {
   let serving = 0;
-  for (const r of state.regiments) if (r.owner === realm.id) serving += r.size;
+  for (const r of state.regiments) if (r.owner === realm.id && !r.merc) serving += r.size; // sellswords are not our people
   return Math.max(0, maxManpower(state, realm) - serving);
 }
 export const upgradeRegimentCost = (r: Regiment) => Math.round(UNITS[r.type].cost * 0.5 * (r.level ?? 1));
 export function upgradeRegimentBlocker(_state: GameState, realm: Realm, r: Regiment | undefined): string | null {
   if (!r || r.owner !== realm.id) return "No such regiment.";
+  if (r.merc) return "Sellswords are not yours to train.";
   if ((r.level ?? 1) >= MAX_REGIMENT_LEVEL) return `Already at level ${MAX_REGIMENT_LEVEL}.`;
   if (realm.gold < upgradeRegimentCost(r)) return `Not enough gold — need ${upgradeRegimentCost(r)}.`;
   return null;
@@ -66,6 +67,10 @@ export function upgradeRegiment(state: GameState, realm: Realm, r: Regiment | un
 export function regimentsOfRealm(state: GameState, realmId: number) {
   return state.regiments.filter((r) => r.owner === realmId);
 }
+/** v0.6 R5: the crown's own regiments (free companies don't count against the cap). */
+export function ownRegiments(state: GameState, realmId: number) {
+  return state.regiments.filter((r) => r.owner === realmId && !r.merc);
+}
 
 /** v0.4: one lance of knights per castle you hold (CK3-style expandable cap). */
 export function knightCap(state: GameState, realm: Realm): number {
@@ -78,7 +83,7 @@ export function knightCap(state: GameState, realm: Realm): number {
 }
 
 export function buyBlocker(state: GameState, realm: Realm, type: RegimentType): string | null {
-  if (regimentsOfRealm(state, realm.id).length >= regimentCap(state, realm)) return "Regiment limit reached — more counties raise it.";
+  if (ownRegiments(state, realm.id).length >= regimentCap(state, realm)) return "Regiment limit reached — more counties raise it.";
   if (type === "knights" && regimentsOfRealm(state, realm.id).filter((r) => r.type === "knights").length >= knightCap(state, realm)) return "One lance of knights per castle you hold.";
   if (realm.gold < UNITS[type].cost) return `Not enough gold — need ${UNITS[type].cost}.`;
   return null;
@@ -167,7 +172,7 @@ export function militaryTick(state: GameState): void {
   const grown = new Set<Army>();
   for (const r of state.regiments) {
     const full = regimentFull(r);
-    if (r.size >= full) continue;
+    if (r.size >= full || r.merc) continue; // free companies replace their own losses between contracts
     // CK3: regiments in the field reinforce too while on their own land, at half the pace; never in battle.
     const army = r.army ? state.armies.find((a) => a.id === r.army) : undefined;
     if (army && (army.battle || state.countyOwner[army.county] !== r.owner)) continue;

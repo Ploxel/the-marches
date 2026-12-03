@@ -73,6 +73,17 @@ echarle un buen vistazo de cómo diseñarlo para que no sea una puta basura"). A
 - Sim speed at 5×: profile and cut (target ≥ 40 days/s on the 534 map).
 - Review pass with screenshots; fix what looks wrong.
 
+## Progress (2026-12-03)
+- R1 lives, R2 opinion: done (commit 0aeca1b and earlier).
+- R3 factions + R4 events (13 events, shared choice engine): done (dbc1a2c).
+- R5: done. Free companies (`mercs.ts`): a world pool (crowns/2, 4–12 bands, 1,000–2,500 men), hire = 4 months'
+  upkeep, upkeep ×2 (no half pay in camp), outside the regiment cap and manpower, no reinforcement while hired, leave
+  after a month unpaid, refill 5 %/month when free. AI crowns at war hire when gold > hire + 3 months + 150, join the
+  army on their land (no extra army slot), dismiss at peace. Court +0.4/month per direct vassal.
+  Measured (534, 2 years): AI crowns already spend income on armies (gold ~100–500); 3–4 bands hired at a time; the
+  player's idle surplus is ~+500/month (Vellmar) — sinks are now choices (mercs, feasts, gifts, buildings), not taxes.
+- Known, not fixed: scenario crowns start over their regiment cap (Vellmar 23/11), so Buy is disabled at start.
+
 ## Out of scope this run
 Marriages/alliances by marriage, religions, culture conversion, claimant factions with pretenders' armies, council.
 
