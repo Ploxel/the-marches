@@ -36,6 +36,7 @@ writeFileSync(join(out, "the-marches.html"), html);
 const world = join(root, "public/world/avantrere");
 mkdirSync(join(out, "world/avantrere"), { recursive: true });
 copyFileSync(join(world, "world.json"), join(out, "world/avantrere/world.json"));
+copyFileSync(join(world, "kingdoms-534.json"), join(out, "world/avantrere/kingdoms-534.json")); // v0.6 scenario
 writeFileSync(join(out, "world/avantrere/tiles.gz.b64.txt"), readFileSync(join(world, "tiles.gzbin")).toString("base64"));
 // Logo and icons (served as image files next to the page).
 mkdirSync(join(out, "brand"), { recursive: true });
