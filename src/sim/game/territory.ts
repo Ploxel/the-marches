@@ -65,9 +65,29 @@ export function vassalsOf(state: GameState, id: number): number[] {
 
 /** The realm and every vassal below it. */
 export function blocOf(state: GameState, id: number): number[] {
+  // v0.6 perf: one pass over the realms builds who serves whom (a crown with 60 vassals used to scan them all 60 times).
+  const kids = new Map<number, number[]>();
+  for (const r of state.realms) {
+    if (!r || !r.alive || !r.liege || r.liege === r.id) continue;
+    let l = kids.get(r.liege);
+    if (!l) kids.set(r.liege, (l = []));
+    l.push(r.id);
+  }
   const out = [id];
-  for (let i = 0; i < out.length; i++) for (const v of vassalsOf(state, out[i]!)) out.push(v);
+  for (let i = 0; i < out.length; i++) for (const v of kids.get(out[i]!) ?? []) out.push(v);
   return out;
+}
+
+/** Is `id` the realm `realm` or a vassal of it at any depth? (`blocOf(realm).includes(id)` without building the bloc.) */
+export function inBloc(state: GameState, id: number, realm: number): boolean {
+  let r = id;
+  for (let guard = 0; guard < 10; guard++) {
+    if (r === realm) return true;
+    const v = state.realms[r];
+    if (!v?.alive || !v.liege || v.liege === v.id) return false;
+    r = v.liege;
+  }
+  return false;
 }
 
 export const sameRealm = (state: GameState, a: number, b: number) => !!a && !!b && topLiege(state, a) === topLiege(state, b);

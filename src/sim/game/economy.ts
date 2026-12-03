@@ -200,8 +200,15 @@ export function vassalTribute(state: GameState, realm: Realm): number {
     if (atWarWith(state, v, realm.id)) continue; // rebels pay nothing
     const vr = state.realms[v]!;
     const share = TAX_SHARE[vr.obligation] * loyaltyTributeShare(liegeOpinion(state, vr)); // v0.6: bitter vassals withhold
-    for (const c of countiesOf(state, v)) sum += countyTax(state, c) * share;
+    sum += (vr.taxBase ?? vassalTaxBase(state, vr)) * share;
   }
+  return sum;
+}
+
+/** All county taxes of a vassal's land (what its tribute is a share of). */
+function vassalTaxBase(state: GameState, vr: Realm): number {
+  let sum = 0;
+  for (const c of countiesOf(state, vr.id)) sum += countyTax(state, c);
   return sum;
 }
 
@@ -350,6 +357,12 @@ function payDay(state: GameState): void {
 }
 
 function payRealms(state: GameState, week: boolean): void {
+  // v0.6 perf: a vassal's tax base (its tribute's basis) is refreshed once a month, staggered, and saved with it —
+  // the crowns' tribute used to re-tax the whole map every day.
+  for (const v of state.realms) {
+    if (!v || !v.alive || !v.liege) continue;
+    if (v.taxBase === undefined || (state.tick + v.id) % DAYS_PER_MONTH === 0) v.taxBase = vassalTaxBase(state, v);
+  }
   for (const realm of state.realms) {
     if (!realm || !realm.alive || realm.id === 0) continue;
     // Rates are kept current every day (HUD, AI); the treasury is paid once a week.

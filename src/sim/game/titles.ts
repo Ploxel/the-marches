@@ -6,7 +6,7 @@
 //   a name of their choosing; it is kept while they hold most of its counties.
 // - Every title its holder keeps can be renamed.
 // Fixed per match only in what was founded: titles are saved with the match.
-import { blocOf, topLiege } from "./territory";
+import { inBloc, topLiege } from "./territory";
 import { adoptIntoRealm, highTitleList } from "./highTitles";
 import type { Duchy, GameState, Realm } from "./types";
 
@@ -100,14 +100,16 @@ function syncDuchies(state: GameState): void {
 
 /** Casillas of a title held by `realm` and its vassals. */
 export function titleHeld(state: GameState, title: Duchy, realm: number): number {
-  const bloc = new Set(blocOf(state, realm));
-  return title.counties.filter((c) => bloc.has(state.countyOwner[c]!)).length;
+  let n = 0;
+  for (const c of title.counties) if (inBloc(state, state.countyOwner[c]!, realm)) n++;
+  return n;
 }
 
 /** County titles of a duchy whose holder is `realm` (or a vassal of it). */
 export function duchyCountiesHeld(state: GameState, duchy: Duchy, realm: number): number {
-  const bloc = new Set(blocOf(state, realm));
-  return (duchy.titles ?? []).filter((t) => bloc.has(state.countyTitles[t]!.holder)).length;
+  let n = 0;
+  for (const t of duchy.titles ?? []) if (inBloc(state, state.countyTitles[t]!.holder, realm)) n++;
+  return n;
 }
 
 /** County titles the realm holds (it holds the seat town). */

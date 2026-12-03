@@ -4,7 +4,7 @@
 import { characterById, charactersOf } from "./characters";
 import { countyName } from "./counties";
 import { makeRealm } from "./createGame";
-import { atWar, makeVassal, opinion, realmStrength } from "./diplomacy";
+import { atWar, makeVassal, opinion, realmStrength, withVassalPass } from "./diplomacy";
 export { WITHHOLD_BELOW, liegeOpinion, loyaltyLevyShare, loyaltyTributeShare } from "./diplomacy";
 import { countiesOfRealm, eliminate, setCountyOwner, vassalsOf } from "./territory";
 import { countyTax } from "./economy";
@@ -223,6 +223,10 @@ function aiCourt(state: GameState, liege: Realm): void {
 /** Monthly: tyranny and favour fade; opinions are taken; AI courts; bitter vassals rise for independence. */
 export function vassalsTick(state: GameState): void {
   if (state.tick % 30 !== 20) return;
+  withVassalPass(() => vassalPass(state));
+}
+
+function vassalPass(state: GameState): void {
   const lieges = new Set<number>();
   for (const v of state.realms) {
     if (!v?.alive || !v.liege) continue;

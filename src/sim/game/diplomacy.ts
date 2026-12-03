@@ -108,7 +108,36 @@ function strength(state: GameState, realm: Realm): number {
 }
 
 export function realmStrength(state: GameState, id: number): number {
-  return strength(state, state.realms[id]!);
+  return passMemo ? memo(`s${id}`, () => strength(state, state.realms[id]!)) : strength(state, state.realms[id]!);
+}
+
+/**
+ * v0.6 perf: inside the monthly vassal pass, a realm's strength and whether its wars go badly are worked out once
+ * (they were per vassal). Only the sim's own pass memoizes, so the UI can never leave stale values behind.
+ */
+let passMemo: Map<string, number> | null = null;
+function memo(key: string, f: () => number): number {
+  let v = passMemo!.get(key);
+  if (v === undefined) passMemo!.set(key, (v = f()));
+  return v;
+}
+export function withVassalPass(f: () => void): void {
+  passMemo = new Map();
+  try {
+    f();
+  } finally {
+    passMemo = null;
+  }
+}
+function losingWars(state: GameState, liege: number, vassal: number): boolean {
+  const worst = () => {
+    let min = Infinity;
+    for (const w of warsOf(state, liege)) min = Math.min(min, (sideOf(w, liege) === 0 ? 1 : -1) * warscore(state, w));
+    return min;
+  };
+  if (passMemo ? memo(`w${liege}`, worst) > -25 : worst() > -25) return false;
+  // a vassal fighting against its liege doesn't count the liege's losses against it
+  return warsOf(state, liege).some((w) => !w.attackers.includes(vassal) && (sideOf(w, liege) === 0 ? 1 : -1) * warscore(state, w) <= -25);
 }
 
 export function opinionFactors(state: GameState, of: number, toward: number): AdvantageFactor[] {
@@ -187,7 +216,7 @@ export function vassalFactors(state: GameState, vassal: Realm, liege: Realm): Ad
   if ((vassal.favor ?? 0) >= 1) out.push({ label: "Gifts", value: Math.round(vassal.favor!) });
   const feast = feastGoodwill(state, liege);
   if (feast >= 1) out.push({ label: "Your feast", value: Math.round(feast) });
-  if (warsOf(state, liege.id).some((w) => !w.attackers.includes(vassal.id) && (sideOf(w, liege.id) === 0 ? 1 : -1) * warscore(state, w) <= -25)) {
+  if (losingWars(state, liege.id, vassal.id)) {
     out.push({ label: "Your wars go badly", value: -10 });
   }
   if (liege.crushedTick !== undefined && state.tick - liege.crushedTick < 365 * 5) out.push({ label: "Fear: a revolt crushed", value: Math.max(1, Math.round(10 * (1 - (state.tick - liege.crushedTick) / (365 * 5)))) });

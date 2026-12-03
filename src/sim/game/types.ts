@@ -56,6 +56,8 @@ export interface Realm {
   loan?: { payment: number; until: number };
   /** v0.6 R5: days its free companies have gone unpaid. */
   mercsUnpaid?: number;
+  /** v0.6 perf: a vassal's county taxes, refreshed monthly (its tribute is a share). */
+  taxBase?: number;
   /** v0.4: trained men available to recruit and reinforce men-at-arms (EU5's manpower). Missing in old saves. */
   manpower?: number;
   /** v0.5 food: the realm's stores (units: a person fed for a month), last month's account, food trade and its share of market profits by influence (gold/month). */

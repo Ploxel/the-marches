@@ -18,23 +18,49 @@ const FIELD_REACH = 2;
 
 const isTown = (state: GameState, c: number) => state.counties[c]!.holdings.some((h) => h.daysLeft <= 0 && h.kind !== "castle");
 
+// v0.6 perf: the two searches below mark visited casillas in reusable stamp arrays instead of fresh Sets
+// (they run for every town each time caps are worked out). Two arrays, as fieldsOf calls fieldTown inside its search.
+class Stamps {
+  private a = new Int32Array(0);
+  private m = 0;
+  start(n: number): void {
+    if (this.a.length < n) {
+      this.a = new Int32Array(n);
+      this.m = 0;
+    }
+    if (++this.m > 2e9) {
+      this.a.fill(0);
+      this.m = 1;
+    }
+  }
+  /** True the first time `c` is seen since start(). */
+  visit(c: number): boolean {
+    if (this.a[c] === this.m) return false;
+    this.a[c] = this.m;
+    return true;
+  }
+}
+const townSeen = new Stamps();
+const fieldSeen = new Stamps();
+
 /** The town of the same lord that a casilla's fields would feed: the nearest within two steps, or −1. */
 export function fieldTown(state: GameState, casilla: number): number {
   const owner = state.countyOwner[casilla]!;
   if (!owner) return -1;
   const top = topLiege(state, owner);
+  townSeen.start(state.counties.length);
+  townSeen.visit(casilla);
   let frontier = [casilla];
-  const seen = new Set(frontier);
   for (let d = 1; d <= FIELD_REACH; d++) {
     const next: number[] = [];
     let found = -1;
     for (const c of frontier) for (const nb of state.geo.counties[c]!.neighbors) {
-      if (seen.has(nb)) continue;
-      seen.add(nb);
+      if (!townSeen.visit(nb)) continue;
       next.push(nb);
       // A town of the same lord, or of the same realm (a vassal's fields beside the liege's town).
+      if (found >= 0) continue;
       const o = state.countyOwner[nb]!;
-      if (found < 0 && o && (o === owner || topLiege(state, o) === top) && isTown(state, nb)) found = nb;
+      if (o && (o === owner || topLiege(state, o) === top) && isTown(state, nb)) found = nb;
     }
     if (found >= 0) return found;
     frontier = next;
@@ -45,13 +71,13 @@ export function fieldTown(state: GameState, casilla: number): number {
 /** Worked (or being cleared) casillas that feed `town`. */
 export function fieldsOf(state: GameState, town: number, includeWorks = false): number[] {
   const out: number[] = [];
+  fieldSeen.start(state.counties.length);
+  fieldSeen.visit(town);
   let frontier = [town];
-  const seen = new Set(frontier);
   for (let d = 1; d <= FIELD_REACH; d++) {
     const next: number[] = [];
     for (const c of frontier) for (const nb of state.geo.counties[c]!.neighbors) {
-      if (seen.has(nb)) continue;
-      seen.add(nb);
+      if (!fieldSeen.visit(nb)) continue;
       next.push(nb);
       const k = state.counties[nb]!;
       if ((k.worked || (includeWorks && k.fieldWorks)) && fieldTown(state, nb) === town) out.push(nb);
