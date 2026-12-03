@@ -13,7 +13,7 @@ import { MAX_INFLATION, MINT_GAIN, MINT_INFLATION, inflationCost, mintInflation 
 import { DAYS_PER_WEEK, formatDate } from "../sim/game/calendar";
 import { harvestFactors } from "../sim/game/climate";
 import { titlesOf } from "../sim/game/duchies";
-import { blocArea, vassalsOf } from "../sim/game/territory";
+import { blocArea, blocPopulation, vassalsOf } from "../sim/game/territory";
 import { OBLIGATION_TEXT } from "../sim/game/vassals";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { SKY_NAMES } from "../sim/world/weather";
@@ -83,10 +83,11 @@ export function renderWindow(state: GameState, id: string): string {
       const lim = domainLimit(state, p);
       const rank = realmRank(state, p.id);
       const hist = history();
-      const prev = hist.length >= 2 ? hist[hist.length - 2]!.people : p.population;
+      const people = blocPopulation(state, p.id);
+      const prev = hist.length >= 2 ? hist[hist.length - 2]!.people : people;
       let h = head(p.name, `${RANK_TITLE[rank]}${ruler ? ` ${ruler.name}` : ""} · ${RANK_REALM[rank]} · ${p.counties} cells`, p.color);
       h += `<div class="statGrid">`;
-      h += bigStat("People", formatCount(p.population), `${p.population >= prev ? "+" : ""}${formatCount(p.population - prev)} last month`, p.population >= prev, sparkline(hist.map((x) => x.people), "#7fb069", 70, 26));
+      h += bigStat("People", formatCount(people), `${people >= prev ? "+" : ""}${formatCount(people - prev)} last month${people > p.population ? ` · domain ${formatCount(p.population)}` : ""}`, people >= prev, sparkline(hist.map((x) => x.people), "#7fb069", 70, 26));
       h += bigStat("Land", `${((blocArea(state, p.id) / state.world.landArea) * 100).toFixed(1)}%`, "of Sundermark", null);
       h += `</div>`;
       h += `<div class="meterRow"${tipAttr(partsTip("Domain limit", [], lim, "settlements", "Settlements you hold yourself. Above the limit, income falls 4 % per settlement. Stewardship and titles raise it."))}><span>Domain</span>${meter(held, lim, held > lim ? "#d0573f" : "#d9a441")}<b>${held} / ${lim}</b></div>`;
@@ -207,7 +208,7 @@ export function renderWindow(state: GameState, id: string): string {
       const all = state.realms.filter((r) => r && r.id !== 0 && r.alive && !r.liege).sort((a, b) => size(b.id) - size(a.id));
       let h = head("Ledger", "Every independent realm");
       h += `<table class="ledger"><tr><th>#</th><th>Realm</th><th>Land</th><th>People</th></tr>` +
-        all.slice(0, 40).map((r, k) => `<tr class="${r.id === p.id ? "me" : ""}"><td>${k + 1}</td><td><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</td><td>${((size(r.id) / state.world.landArea) * 100).toFixed(1)}%</td><td>${formatCount(r.population)}</td></tr>`).join("") + "</table>";
+        all.slice(0, 40).map((r, k) => `<tr class="${r.id === p.id ? "me" : ""}"><td>${k + 1}</td><td><span class="swatch" style="background:${hex(r.color)}"></span>${r.name}</td><td>${((size(r.id) / state.world.landArea) * 100).toFixed(1)}%</td><td>${formatCount(blocPopulation(state, r.id))}</td></tr>`).join("") + "</table>";
       return h;
     }
     default:

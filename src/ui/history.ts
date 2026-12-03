@@ -1,3 +1,4 @@
+import { blocPopulation } from "../sim/game/territory";
 // v0.5 design pass ("show the change, not the total"): the player's treasury, food and people
 // at the start of each month, for the windows' sparklines. Kept in memory for this match only.
 import { dateOf } from "../sim/game/calendar";
@@ -25,7 +26,7 @@ export function recordHistory(state: GameState): void {
   if (m === lastMonth) return;
   if (m < lastMonth) samples = []; // a save from earlier was loaded
   lastMonth = m;
-  samples.push({ gold: p.gold, food: foodStored(state, p.id), people: p.population, net: p.income - p.upkeep });
+  samples.push({ gold: p.gold, food: foodStored(state, p.id), people: blocPopulation(state, p.id), net: p.income - p.upkeep });
   if (samples.length > MAX) samples.shift();
 }
 

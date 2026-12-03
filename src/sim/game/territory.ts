@@ -72,6 +72,11 @@ export function blocOf(state: GameState, id: number): number[] {
 
 export const sameRealm = (state: GameState, a: number, b: number) => !!a && !!b && topLiege(state, a) === topLiege(state, b);
 
+/** People of a realm with all its vassals (CK3: the realm, not only the domain). */
+export function blocPopulation(state: GameState, id: number): number {
+  return blocOf(state, id).reduce((s, r) => s + state.realms[r]!.population, 0);
+}
+
 /** Area of a realm with all its vassals (dominance, leaderboard). */
 export function blocArea(state: GameState, id: number): number {
   return blocOf(state, id).reduce((s, r) => s + state.realms[r]!.area, 0);

@@ -341,8 +341,8 @@ export function spawnBlocker(state: GameState, county: number): string | null {
   return null;
 }
 
-export function spawnPlayer(state: GameState, county: number): boolean {
-  if (state.scenario) return scenarioSpawn(state, county);
+export function spawnPlayer(state: GameState, county: number, realm?: number): boolean {
+  if (state.scenario) return scenarioSpawn(state, county, realm);
   if (state.phase !== "spawn" || spawnBlocker(state, county)) return false;
   const player = state.realms[state.playerId]!;
   player.alive = true;

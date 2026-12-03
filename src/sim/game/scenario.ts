@@ -4,9 +4,10 @@
 // Every realm holds its land from the first day; each duchy but the crown's own
 // is held by a duke sworn to the realm; every county has a seat town. The player
 // picks any realm or duke to play.
-import { addCountyPop, seedRealmPopulation } from "./counties";
+import { realmPopCap, seedRealmPopulation } from "./counties";
 import { setupCharacters } from "./characters";
 import { makeVassal } from "./diplomacy";
+import { grossIncome, realmUpkeep } from "./economy";
 import { syncHighTitles } from "./highTitles";
 import { SITE } from "./sites";
 import { setCountyOwner } from "./territory";
@@ -56,8 +57,8 @@ export interface ScenarioData {
 }
 
 export const SCENARIO_ID = "kingdoms534";
-/** People per casilla at the start (a free-world kingdom has ~100). */
-const PEOPLE_PER_CASILLA = 90;
+/** Share of the land's room for people filled at the start. */
+const START_FILL = 0.92;
 
 const LORE_PREFIX = /^(Grand Duchy|Duchy|County Palatine|County|Principality|Margraviate|Temple-Electorate|Free City|Free Workshop|Abbey|Republic|Banate|Despotate|Theme|Archontate|Jarldom|Hold|Valley|City|Clan|Lordship|Pontifical See|Leagues|Kingdom|Imperium|Basileia|Oath|Holds|Deep Courts|Jarls|League|Order|Principalities) of (the )?/;
 /** "Duchy of Brennach" → "Brennach"; "Rocheval (north coast)" → "Rocheval". */
@@ -94,6 +95,9 @@ export function setupScenario(state: GameState, data: ScenarioData): void {
     const duke = makeRealmLike(state, cap(coreName(d.name)), tint(liege.color, i * 7 + 3), "minor");
     duke.capital = casilla(d.capital);
     makeVassal(state, duke, liege.id);
+    // Great dukes of an old realm owe the low contract (10 % of their taxes): with 1,500 cells each
+    // crown would otherwise draw ten times its own domain's taxes from tribute alone.
+    duke.obligation = 0;
     return duke.id;
   });
 
@@ -161,12 +165,16 @@ export function setupScenario(state: GameState, data: ScenarioData): void {
   // People, treasuries, courts and standing troops, by size.
   for (const r of state.realms) {
     if (!r?.alive || r.id <= 1) continue;
-    seedRealmPopulation(state, r.id, r.counties * PEOPLE_PER_CASILLA);
+    // v0.6: people fill the land to just under what it can feed (above it they would starve at once).
+    seedRealmPopulation(state, r.id, realmPopCap(state, r.id) * START_FILL);
     if (r.kind === "kingdom") {
       r.gold = 300 + Math.round(r.counties * 0.15);
       setupCharacters(state, r.id, 3);
-      const regiments = Math.max(1, Math.round(r.counties / 400));
-      for (let k = 0; k < regiments; k++) state.regiments.push({ id: state.nextRegimentId++, owner: r.id, type: "spearmen", size: REGIMENT_SIZE, army: 0 });
+      // v0.6: a crown keeps men-at-arms for its whole realm (its dukes bring levies), ~1 company per 120 cells.
+      const realmCells = data.duchies.reduce((n, d, i) => n + (holder[i] && state.realms[holder[i]!]!.liege === r.id ? d.cells : 0), r.counties);
+      const regiments = Math.max(2, Math.round(realmCells / 120));
+      const mix = ["spearmen", "spearmen", "archers", "heavyInfantry", "lightCavalry"] as const;
+      for (let k = 0; k < regiments; k++) state.regiments.push({ id: state.nextRegimentId++, owner: r.id, type: mix[k % mix.length]!, size: REGIMENT_SIZE, army: 0 });
     } else {
       // A sworn duke is a minor lord, as in the free game: no income of its own (its liege takes a
       // share of its taxes) and so no standing troops to pay; its levies defend it.
@@ -175,8 +183,6 @@ export function setupScenario(state: GameState, data: ScenarioData): void {
     }
     r.nextThinkTick = 10 + (r.id % 60);
   }
-  // Seat towns hold more of the people than the open land around them.
-  for (const t of state.countyTitles) addCountyPop(state, t.seat, PEOPLE_PER_CASILLA * 2);
   state.setup = { kingdoms: crown.length, minors: state.realms.filter((r) => r?.alive && r.kind === "minor").length };
 }
 
@@ -201,10 +207,23 @@ export function scenarioSpawnBlocker(state: GameState, county: number): string |
   return null;
 }
 
-/** Take up the rule of the realm (or duke) holding `county`. */
-export function scenarioSpawn(state: GameState, county: number): boolean {
+/** The lords of `county`, CK3-style: its holder, then each liege above it up to the crown. */
+export function lordsOf(state: GameState, county: number): Realm[] {
+  const out: Realm[] = [];
+  let r = state.realms[state.countyOwner[county] ?? 0];
+  while (r?.alive && r.id !== 0 && !out.includes(r)) {
+    out.push(r);
+    r = r.liege ? state.realms[r.liege] : undefined;
+  }
+  return out;
+}
+
+/** Take up the rule of `realm` (the holder of `county` by default, or one of its lieges). */
+export function scenarioSpawn(state: GameState, county: number, realm?: number): boolean {
   if (state.phase !== "spawn" || scenarioSpawnBlocker(state, county)) return false;
-  const t = state.realms[state.countyOwner[county]!]!;
+  const lords = lordsOf(state, county);
+  const t = realm === undefined ? lords[0]! : lords.find((r) => r.id === realm);
+  if (!t) return false;
   const placeholder = state.realms[state.playerId];
   if (placeholder && placeholder.id !== t.id) placeholder.kind = "minor"; // the unused founder slot stays dead
   t.kind = "player";
@@ -212,6 +231,9 @@ export function scenarioSpawn(state: GameState, county: number): boolean {
   // A duke taken up by the player starts with a company of men-at-arms, as a new realm does.
   if (!state.regiments.some((r) => r.owner === t.id)) state.regiments.push({ id: state.nextRegimentId++, owner: t.id, type: "spearmen", size: REGIMENT_SIZE, army: 0 });
   state.phase = "play";
+  // The top bar shows the rates from the first frame, not +0 until the first day.
+  t.income = grossIncome(state, t);
+  t.upkeep = realmUpkeep(state, t);
   for (let c = 0; c < state.counties.length; c++) state.changed.push(c);
   const liege = t.liege ? state.realms[t.liege] : undefined;
   state.events.push({ tick: state.tick, kind: "info", text: liege ? `You rule ${t.name}, sworn to ${liege.name}.` : `You rule ${t.name}.`, realm: t.id });

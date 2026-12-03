@@ -1,7 +1,8 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import { createGame, spawnBlocker, spawnPlayer } from "../../src/sim/game/createGame";
-import type { ScenarioData } from "../../src/sim/game/scenario";
+import { lordsOf, type ScenarioData } from "../../src/sim/game/scenario";
+import { blocPopulation } from "../../src/sim/game/territory";
 import { countyTax, countyTaxParts, partsTotal } from "../../src/sim/game/economy";
 import { step } from "../../src/sim/game/step";
 import { loadGame, saveGame } from "../../src/sim/game/save";
@@ -49,6 +50,17 @@ describe("Kingdoms of 534 scenario", () => {
     for (const k of crowns) expect(s.countyOwner[k.capital]).toBe(k.id);
     const solaria = crowns.find((r) => r.name === "Solaria")!;
     expect(s.kingdoms!.find((k) => k.holder === solaria.id)!.name).toBe("Imperium of Solaria");
+  });
+
+  it("lets the player choose the crown above a duke's land (CK3 style)", () => {
+    const s = scenario();
+    const duke = s.realms.find((r) => r?.alive && r.kind === "minor")!;
+    const lords = lordsOf(s, duke.capital);
+    expect(lords.map((r) => r.id)).toEqual([duke.id, duke.liege]);
+    expect(spawnPlayer(s, duke.capital, 99999)).toBe(false);
+    expect(spawnPlayer(s, duke.capital, duke.liege)).toBe(true);
+    expect(s.playerId).toBe(duke.liege);
+    expect(blocPopulation(s, s.playerId)).toBeGreaterThan(s.realms[s.playerId]!.population * 3);
   });
 
   it("lets the player take up any realm or duke, then runs and saves", () => {

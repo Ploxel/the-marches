@@ -309,7 +309,7 @@ export interface Battle {
 }
 
 export type Command =
-  | { kind: "spawn"; county: number }
+  | { kind: "spawn"; county: number; /** Scenario: which lord of that land (the holder or one of its lieges). */ realm?: number }
   | { kind: "claim"; county: number }
   | { kind: "raise"; county: number; levyShare: number; regiments: number[]; commander: number }
   | { kind: "move"; army: number; county: number }
@@ -362,6 +362,8 @@ export interface GameEvent {
   realm: number;
   /** Every realm the event concerns besides `realm` (v0.2: the feed shows only the player's). */
   about?: number[];
+  /** v0.6: news of the great realms (wars between crowns, their peace): shown to everyone. */
+  great?: boolean;
 }
 
 export interface MatchResult {

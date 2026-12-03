@@ -12,6 +12,8 @@ export const TRUCE_DAYS = 365 * 5;
 export const PACT_DAYS = 365 * 10;
 const ENFORCE_AT = 50;
 const AUTO_ENFORCE_AT = 100;
+/** Occupation is weighed against this many times the war goal's area (or the side's land, if smaller). */
+const STAKE_FACTOR = 2;
 const REPARATIONS_MONTHS = 6;
 
 // ---------- relations ----------
@@ -277,6 +279,9 @@ export function startWar(state: GameState, attacker: number, target: number, cb:
   d.grudges[attacker] = (d.grudges[attacker] ?? 0) + 60;
   if (target === state.playerId || attacker === state.playerId || war.defenders.includes(state.playerId) || war.attackers.includes(state.playerId)) {
     state.events.push({ tick: state.tick, kind: "attacked", text: `${a.name} declares war on ${d.name}: ${cbLabel(state, cb)}.`, realm: attacker, about: [target, ...war.attackers, ...war.defenders] });
+  } else if (!a.liege && !d.liege && a.kind !== "minor" && d.kind !== "minor") {
+    // v0.6: the world's great wars are news everywhere.
+    state.events.push({ tick: state.tick, kind: "info", text: `${a.name} declares war on ${d.name}: ${cbLabel(state, cb)}.`, realm: attacker, about: [target], great: true });
   }
   if (d.kind === "kingdom" && attacker === state.playerId) d.attitude = Math.max(-100, d.attitude - 30);
   return war;
@@ -298,9 +303,14 @@ export function warscoreParts(state: GameState, war: War): AdvantageFactor[] {
     if (so === 0 && sw === 1) occByAtt += area;
     if (so === 1 && sw === 0) occByDef += area;
   }
+  // v0.6: what is at stake is the war goal, not the whole realm: in a world of great realms
+  // (1,500 cells) holding all of the goal counted for a few points and wars never ended.
+  let goalArea = 0;
+  for (const c of war.goal) goalArea += state.geo.counties[c]!.area;
+  const stake = (side: number[]) => (goalArea > 0 ? Math.min(areaOf(side), goalArea * STAKE_FACTOR) : areaOf(side));
   const parts: AdvantageFactor[] = [
     { label: "Battles", value: Math.round(war.battleScore) },
-    { label: "Occupation", value: Math.round(60 * (occByAtt / areaOf(war.defenders)) - 60 * (occByDef / areaOf(war.attackers))) },
+    { label: "Occupation", value: Math.round(Math.min(60, 60 * (occByAtt / stake(war.defenders))) - Math.min(60, 60 * (occByDef / stake(war.attackers)))) },
   ];
   const goalHeld = war.goal.length > 0 && war.goal.every((c) => sideOf(war, state.counties[c]!.occupier) === 0 || sideOf(war, state.countyOwner[c]!) === 0);
   if (goalHeld) parts.push({ label: "War goal held", value: 25 });
@@ -377,7 +387,7 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
     if (!state.realms[army.owner]?.alive || !all.includes(army.owner) || canEnter(state, army.owner, army.county)) continue;
     marchHome(state, army.owner, army.id);
   }
-  if (all.includes(state.playerId) || (a.kind === "kingdom" && d.kind === "kingdom")) state.events.push({ tick: state.tick, kind: "info", text, realm: winner === 1 ? war.defender : war.attacker, about: all });
+  if (all.includes(state.playerId) || (a.kind === "kingdom" && d.kind === "kingdom")) state.events.push({ tick: state.tick, kind: "info", text, realm: winner === 1 ? war.defender : war.attacker, about: all, great: !all.includes(state.playerId) && !a.liege && !d.liege });
 }
 
 /** D-66: `vassal` swears fealty to `liege` (normal obligations). */
@@ -498,6 +508,6 @@ export function diplomacyTick(state: GameState): void {
     const human = war.attacker === state.playerId || war.defender === state.playerId;
     if (war.attacker !== state.playerId && ws >= 70) endWar(state, war, 0);
     else if (war.defender !== state.playerId && ws <= -70) endWar(state, war, 1);
-    else if (!human && state.tick - war.startTick > 365 * 4 && Math.abs(ws) < 25) endWar(state, war, -1);
+    else if (!human && state.tick - war.startTick > 365 * 2 && Math.abs(ws) < 25) endWar(state, war, -1);
   }
 }

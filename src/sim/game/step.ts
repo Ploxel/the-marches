@@ -32,7 +32,7 @@ function applyCommand(state: GameState, cmd: Command): void {
   const playing = state.phase === "play" && player.alive;
   switch (cmd.kind) {
     case "spawn":
-      spawnPlayer(state, cmd.county);
+      spawnPlayer(state, cmd.county, cmd.realm);
       return;
     case "claim":
       if (playing) startClaim(state, player, cmd.county);

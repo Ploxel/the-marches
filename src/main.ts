@@ -5,7 +5,7 @@
 import "@fontsource/marcellus-sc/400.css";
 import { Application, Container, Sprite, Texture } from "pixi.js";
 import { createGame, spawnBlocker } from "./sim/game/createGame";
-import type { ScenarioData } from "./sim/game/scenario";
+import { lordsOf, type ScenarioData } from "./sim/game/scenario";
 import { applyCommands, step, stepHour } from "./sim/game/step";
 import { settings } from "./ui/settings";
 import { initMinimize } from "./ui/minimize";
@@ -19,20 +19,20 @@ import { writeAutosave } from "./ui/autosave";
 import { dateOf } from "./sim/game/calendar";
 import { armiesOf, findPath, maxArmies } from "./sim/game/armies";
 import { canEnter } from "./sim/game/diplomacy";
-import { topLiege } from "./sim/game/territory";
+import { blocOf, blocPopulation, topLiege } from "./sim/game/territory";
 import { DAYLIGHT_MAX_SPEED, SPEED_DAYS_PER_SECOND } from "./sim/game/calendar";
 import { Sunlight, darkness, moonlight } from "./render/sunlight";
 import { WeatherLayer } from "./render/weatherLayer";
 import { FleetLayer } from "./render/fleetLayer";
 import { BattleView } from "./render/battleView";
 import { boardBlocker, isPort } from "./sim/game/navy";
-import type { GameState, HoldingKind } from "./sim/game/types";
+import type { GameState, HoldingKind, Realm } from "./sim/game/types";
 import { HOLDING_MIN_SPACING, holdingBlocker } from "./sim/game/actions";
 import type { World, WorldTiles } from "./sim/world/world";
 import { loadWorld } from "./render/loadWorld";
 import { bakeTerrain } from "./render/terrainTexture";
 import { TerritoryOverlay } from "./render/territoryOverlay";
-import { RealmLabels } from "./render/labels";
+import { RealmLabels, formatCount } from "./render/labels";
 import { Markers } from "./render/markers";
 import { Camera } from "./render/camera";
 import { ArmyLayer } from "./render/armyLayer";
@@ -638,6 +638,21 @@ async function bootstrap(): Promise<void> {
     else session.markers.pulse(county, true, performance.now(), session.camera.scale);
   }
 
+  function openLordPicker(s: GameState, county: number, lords: Realm[]): void {
+    const titleOf = (r: Realm) => s.kingdoms?.find((k) => k.holder === r.id)?.name ?? s.duchies.find((d) => d.holder === r.id)?.name ?? r.name;
+    const list = document.getElementById("lordList")!;
+    list.innerHTML = [...lords].reverse().map((r) => {
+      const rank = r.liege ? `Sworn to ${s.realms[r.liege]!.name}` : `${blocOf(s, r.id).length - 1} vassals`;
+      return `<button class="mmBtn lordBtn" data-realm="${r.id}" type="button"><span class="banner" style="background:#${r.color.toString(16).padStart(6, "0")}"></span><span>${titleOf(r)}<small>${rank} · ${formatCount(blocPopulation(s, r.id))} people · ${r.counties} cells held directly</small></span></button>`;
+    }).join("");
+    list.querySelectorAll<HTMLButtonElement>(".lordBtn").forEach((b) => b.addEventListener("click", () => {
+      document.getElementById("lordModal")!.classList.add("hidden");
+      s.commands.push({ kind: "spawn", county, realm: Number(b.dataset.realm) });
+    }));
+    document.getElementById("lordModal")!.classList.remove("hidden");
+  }
+  document.getElementById("lordCancel")!.addEventListener("click", () => document.getElementById("lordModal")!.classList.add("hidden"));
+
   function click(county: number): void {
     const s = session.state;
     if (county < 0) {
@@ -649,6 +664,12 @@ async function bootstrap(): Promise<void> {
       if (why) {
         session.markers.pulse(county, false, performance.now(), session.camera.scale);
         showToast(why);
+        return;
+      }
+      // v0.6 (user, CK3): in the scenario the land has a duke and a crown above it: choose whom to play.
+      const lords = s.scenario ? lordsOf(s, county) : [];
+      if (lords.length > 1) {
+        openLordPicker(s, county, lords);
         return;
       }
       s.commands.push({ kind: "spawn", county });

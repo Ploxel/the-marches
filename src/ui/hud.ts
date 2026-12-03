@@ -26,7 +26,7 @@ import { atSea } from "../sim/game/routes";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { opinion } from "../sim/game/diplomacy";
 import { relationText } from "./panels";
-import { blocArea, blocOf, topLiege, vassalsOf } from "../sim/game/territory";
+import { blocArea, blocOf, blocPopulation, topLiege, vassalsOf } from "../sim/game/territory";
 
 export interface HudHandlers {
   onSpeed(speed: number): void;
@@ -239,7 +239,9 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
       player.gold < 0 ? "In debt: armies lose morale and desert, and fight at ×0.9." : "Solvent: armies fight at ×1.1. Armies cost more far from your land, double at sea.");
   }
   $("popFill").style.width = `${Math.min(100, (player.population / cap) * 100)}%`;
-  $("popText").textContent = `${formatCount(player.population)} / ${formatCount(cap)}`;
+  // v0.6 (user): the realm's people with its vassals; the bar is the domain's room.
+  const realmPeople = player.alive ? blocPopulation(state, player.id) : 0;
+  $("popText").textContent = realmPeople > player.population * 1.01 ? formatCount(realmPeople) : `${formatCount(player.population)} / ${formatCount(cap)}`;
   const war = player.alive && atWar(state, player);
   const growth = player.alive ? populationGrowth(state, player) * DAYS_PER_MONTH : 0;
   $("popRate").textContent = `${growth >= 0 ? "+" : ""}${formatCount(growth)}/mo${war ? " · war" : ""}`;
@@ -247,9 +249,10 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
     const mine = countiesOf(state, player.id);
     const full = mine.filter((c) => c.population >= countyPopCap(state, c) * 0.98).length;
     $("popStat").dataset.tip = partsTip("Population", [
-      { label: `People in ${mine.length} cells`, value: player.population },
-      { label: "Room left (land can feed)", value: Math.max(0, cap - player.population) },
-    ], cap, "cap", `Growth ${growth >= 0 ? "+" : ""}${formatCount(growth)}/month${war ? " (×0.7 at war)" : ""}. ${full} of ${mine.length} cells are full: develop them, build farms or take more land.`, 0);
+      { label: `Your domain (${mine.length} cells)`, value: player.population },
+      ...(realmPeople > player.population ? [{ label: `Vassals (${blocOf(state, player.id).length - 1})`, value: realmPeople - player.population }] : []),
+      { label: "Room left in your domain", value: Math.max(0, cap - player.population) },
+    ], realmPeople + Math.max(0, cap - player.population), "realm + room", `Growth ${growth >= 0 ? "+" : ""}${formatCount(growth)}/month${war ? " (×0.7 at war)" : ""}. ${full} of ${mine.length} cells are full: develop them, build farms or take more land.`, 0);
   }
 
   // Selected army
@@ -344,7 +347,7 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
     // v0.2: by default only what concerns the player's realm and vassals — plus the fall of a kingdom.
     const bloc = new Set(player.alive ? blocOf(state, player.id) : [player.id]);
     const mine = (e: GameEvent) =>
-      feedAll || bloc.has(e.realm) || (e.about ?? []).some((r) => bloc.has(r)) || (e.kind === "eliminated" && state.realms[e.realm]?.kind === "kingdom");
+      feedAll || e.great || bloc.has(e.realm) || (e.about ?? []).some((r) => bloc.has(r)) || (e.kind === "eliminated" && state.realms[e.realm]?.kind === "kingdom");
     const size = feedOpen ? FEED_BIG : FEED_SMALL;
     const relevant: GameEvent[] = [];
     for (let i = state.events.length - 1; i >= 0 && relevant.length < size && i >= state.events.length - 2000; i--) {

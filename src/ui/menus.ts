@@ -266,7 +266,7 @@ export function closeModal(id: string): void {
 }
 /** Closes the topmost open modal; true if one was open. */
 export function closeTopModal(): boolean {
-  for (const id of ["noticeModal", "newsModal", "roadmapModal", "leaderboardModal", "settingsModal", "creditsModal", "setupModal"]) {
+  for (const id of ["lordModal", "noticeModal", "newsModal", "roadmapModal", "leaderboardModal", "settingsModal", "creditsModal", "setupModal"]) {
     if (!$(id).classList.contains("hidden")) {
       closeModal(id);
       return true;

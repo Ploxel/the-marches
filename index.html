@@ -350,6 +350,9 @@
       .mmBtn small { display: block; font-family: "Segoe UI", sans-serif; font-size: 11px; letter-spacing: 0.02em; color: var(--muted); margin-top: 2px; }
       #mmFoot { display: flex; gap: 16px; align-items: center; color: var(--muted); font-size: 12px; }
       #mmFoot button { background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+      #lordList { display: flex; flex-direction: column; gap: 8px; }
+      #lordList .lordBtn { display: flex; align-items: center; gap: 12px; text-align: left; }
+      #lordList .lordBtn .banner { width: 26px; height: 34px; flex: none; border-radius: 2px 2px 13px 13px; border: 1px solid rgba(0,0,0,0.4); }
       .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(10, 9, 7, 0.55); }
       .modalBox { position: static; padding: 22px 26px; min-width: 320px; max-width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; display: flex; flex-direction: column; gap: 14px; font-size: 13px; }
       #roadmapBox { max-width: min(720px, calc(100vw - 32px)); width: 720px; }
@@ -705,6 +708,15 @@
       <div></div>
     </div>
 
+    <div id="lordModal" class="modal hidden">
+      <div class="modalBox panel">
+        <h2>Whom will you rule?</h2>
+        <div class="rule"></div>
+        <p style="margin:0 0 10px;color:var(--muted)">This land answers to more than one lord. Take up the crown, or a vassal sworn to it.</p>
+        <div id="lordList"></div>
+        <div class="row"><button class="btn" id="lordCancel" type="button">Choose other land</button></div>
+      </div>
+    </div>
     <div id="setupModal" class="modal hidden">
       <div class="modalBox panel">
         <h2>Found your kingdom</h2>
