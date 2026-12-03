@@ -106,7 +106,9 @@ answered in later sessions and moved up into "Decided".
 - **Single player first**, in the browser (this TS prototype): the conquest game.
 - **Multiplayer comes with the Steam release**, as a desktop game — not in the
   browser. Anti-cheat and server authority belong to that build.
-- **Server: Rust.** **Godot is ruled out** as the client. The client engine for
-  the Steam build is still open (options: Bevy or another Rust engine, or this
-  TS/Pixi renderer wrapped as a desktop app, e.g. Tauri).
+- **Server: Rust. Client: Godot** (decided 2026-12-03, reverses the 2026-12-02
+  "Godot ruled out"). The Godot client is built on the **current v2.0 design**
+  (cell grid, rules and UI validated in this TS prototype), **not** the paused
+  v1.0 design (Voronoi, macro/micro zoom, `client-gdext/` at tag
+  `v1.0-rust-godot`). Port validated rules, not v1.0 code.
 - In-game wording: the map's smallest unit is a **cell** (was "casilla").
