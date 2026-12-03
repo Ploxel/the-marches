@@ -143,9 +143,28 @@ export function countyPopCapParts(state: GameState, county: County): { label: st
 
 /** People the county can hold: its land, development, farms and the seat of the realm. */
 export function countyPopCap(state: GameState, county: County): number {
+  if (capMemo) {
+    const v = capMemo[county.id]!;
+    if (!Number.isNaN(v)) return v;
+  }
   let add = 0, mul = 1;
   for (const p of countyPopCapParts(state, county)) if (p.mul) mul *= p.value; else add += p.value;
+  if (capMemo) capMemo[county.id] = add * mul;
   return add * mul;
+}
+
+// Caps don't depend on how many people live there: while only people move (growth, migration,
+// taxes), each casilla's cap is worked out once.
+let capMemo: Float64Array | null = null;
+/** Run `f` with casilla caps memoised; `f` must not change land, towns, fields, owners or titles. */
+export function withPopCapMemo<T>(state: GameState, f: () => T): T {
+  if (capMemo) return f();
+  capMemo = new Float64Array(state.counties.length).fill(NaN);
+  try {
+    return f();
+  } finally {
+    capMemo = null;
+  }
 }
 
 export function realmPopCap(state: GameState, realmId: number): number {

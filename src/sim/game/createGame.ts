@@ -19,6 +19,7 @@ import { seedKingdoms } from "./highTitles";
 import { generateMarkets } from "./markets";
 import { seedFields } from "./fields";
 import { nameSeed, placeName } from "../names/names";
+import { scenarioBlocker, scenarioSpawn, scenarioSpawnBlocker, setScenarioMakeRealm, setupScenario, type ScenarioData } from "./scenario";
 
 const START_POPULATION = 1500;
 /** v0.5 casillas: AI kingdoms start with about a duchy (~30 casillas), minors with a county or two. */
@@ -89,6 +90,8 @@ export interface GameOptions {
   playerColor: number;
   /** The world's tiles: water crossings and sea routes are read from them (v0.2). */
   tiles?: WorldTiles;
+  /** v0.6: start in a fixed scenario (the Kingdoms of 534) instead of a generated world. */
+  scenario?: ScenarioData;
 }
 
 export function makeRealm(id: number, name: string, color: number, kind: RealmKind): Realm {
@@ -112,6 +115,8 @@ export function makeRealm(id: number, name: string, color: number, kind: RealmKi
     tyranny: 0,
   };
 }
+
+setScenarioMakeRealm(makeRealm);
 
 function holdingFor(rng: () => number): HoldingKind {
   const r = rng();
@@ -187,6 +192,17 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
   const player = makeRealm(1, opts.playerName, opts.playerColor, "player");
   player.alive = false; // until spawned
   state.realms.push(player);
+
+  if (opts.scenario) {
+    const why = scenarioBlocker(state, opts.scenario);
+    if (why) throw new Error(why);
+    setupScenario(state, opts.scenario);
+    generateMarkets(state);
+    for (const r of state.realms) if (r?.alive && r.capital >= 0) seedFields(state, r.capital);
+    fillLevies(state);
+    state.changed.length = 0;
+    return state;
+  }
 
   const taken: number[] = [];
   const farFrom = (county: number, minDist: number) =>
@@ -314,6 +330,7 @@ function fillLevies(state: GameState): void {
 
 /** Reason the player can't start in `county`, or null. */
 export function spawnBlocker(state: GameState, county: number): string | null {
+  if (state.scenario) return scenarioSpawnBlocker(state, county);
   if (county < 0) return "Choose a county on land.";
   if (state.countyOwner[county] !== 0) return "That county already has a lord — pick unclaimed land.";
   if (state.world.terrain[state.geo.counties[county]!.seat] === Terrain.Mountains) return "Too rugged to rule from — pick lower ground.";
@@ -325,6 +342,7 @@ export function spawnBlocker(state: GameState, county: number): string | null {
 }
 
 export function spawnPlayer(state: GameState, county: number): boolean {
+  if (state.scenario) return scenarioSpawn(state, county);
   if (state.phase !== "spawn" || spawnBlocker(state, county)) return false;
   const player = state.realms[state.playerId]!;
   player.alive = true;

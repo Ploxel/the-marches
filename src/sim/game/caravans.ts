@@ -7,7 +7,7 @@
 // (caravanLayer.ts), wagons and ships come and go between towns when you zoom in.
 import { MinHeap } from "./heap";
 import { atWar, tradeRelation } from "./diplomacy";
-import { roadKey, roadLevel } from "./roads";
+import { edgeKey, markRoaded, roadKey, roadedEdges, roadLevel } from "./roads";
 import type { GameState } from "./types";
 
 export interface TradeRoute {
@@ -60,36 +60,49 @@ export function marketPort(state: GameState, m: number): number {
   return best;
 }
 
+// Reused Dijkstra buffers: a generation stamp marks the cells touched by the current search.
+let buf: { gen: number; stamp: Int32Array; dist: Float64Array; prev: Int32Array } | null = null;
+function scratch(n: number) {
+  if (!buf || buf.stamp.length < n) buf = { gen: 0, stamp: new Int32Array(n), dist: new Float64Array(n), prev: new Int32Array(n) };
+  return buf;
+}
+
 /**
  * Shortest way over land between two cells, through the given markets' regions only: roads are
  * quicker, rivers slower, open water is never crossed. Returns the cells, or null.
  */
 export function landPath(state: GameState, from: number, to: number, allowed: (m: number) => boolean): { path: number[]; km: number } | null {
   const cm = state.cellMarket!;
-  const dist = new Map<number, number>([[from, 0]]);
-  const prev = new Map<number, number>();
+  const roads = roadedEdges(state);
+  const S = scratch(state.links.length);
+  const gen = ++S.gen;
+  const seen = (c: number) => S.stamp[c] === gen;
+  S.stamp[from] = gen;
+  S.dist[from] = 0;
+  S.prev[from] = -1;
   const heap = new MinHeap();
   heap.push(0, from);
   while (heap.size) {
     const c = heap.pop()!;
     if (c === to) break;
-    const dc = dist.get(c)!;
+    const dc = S.dist[c]!;
     for (const l of state.links[c] ?? []) {
       if (l.sea || !allowed(cm[l.to]!)) continue;
-      const road = state.roads[c < l.to ? `${c}-${l.to}` : `${l.to}-${c}`]?.level ?? 0;
+      const road = roads.has(edgeKey(c, l.to));
       const cost = l.km * (road ? 0.5 : 1) * (l.river >= 2 && !road ? 2 : l.river || l.water ? 1.3 : 1);
       const d = dc + cost;
-      if (d < (dist.get(l.to) ?? Infinity)) {
-        dist.set(l.to, d);
-        prev.set(l.to, c);
+      if (!seen(l.to) || d < S.dist[l.to]!) {
+        S.stamp[l.to] = gen;
+        S.dist[l.to] = d;
+        S.prev[l.to] = c;
         heap.push(d, l.to);
       }
     }
   }
-  if (from !== to && !prev.has(to)) return null;
+  if (from !== to && !seen(to)) return null;
   const path = [to];
   for (let c = to; c !== from; ) {
-    c = prev.get(c)!;
+    c = S.prev[c]!;
     path.push(c);
   }
   path.reverse();
@@ -161,6 +174,7 @@ function wearTrack(state: GameState, a: number, b: number, owner: number): void 
   const key = roadKey(a, b);
   if (state.roads[key]?.level) return;
   state.roads[key] = { a: Math.min(a, b), b: Math.max(a, b), level: 1, building: null, owner, auto: true };
+  markRoaded(state, a, b);
 }
 
 /**

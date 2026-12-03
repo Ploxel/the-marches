@@ -58,6 +58,26 @@ export function roadLevel(state: GameState, a: number, b: number): number {
   return state.roads[roadKey(a, b)]?.level ?? 0;
 }
 
+// Hot path (pathfinding over 33k casillas): edges with a built road as numbers, no string keys.
+// Levels only ever rise, so the set grows as works finish or tracks are worn (markRoaded).
+// Keyed by the roads object itself: a loaded game swaps in its saved roads on the same state.
+const roadIndex = new WeakMap<GameState["roads"], Set<number>>();
+export const edgeKey = (a: number, b: number) => (a < b ? a * 65536 + b : b * 65536 + a);
+/** Set of edgeKey(a, b) for every built road (level ≥ 1). */
+export function roadedEdges(state: GameState): Set<number> {
+  let set = roadIndex.get(state.roads);
+  if (!set) {
+    set = new Set<number>();
+    for (const r of Object.values(state.roads)) if (r.level > 0) set.add(edgeKey(r.a, r.b));
+    roadIndex.set(state.roads, set);
+  }
+  return set;
+}
+/** Keep the index in step when a road reaches its first level. */
+export function markRoaded(state: GameState, a: number, b: number): void {
+  roadIndex.get(state.roads)?.add(edgeKey(a, b));
+}
+
 function terrainFactor(state: GameState, a: number, b: number): number {
   const t = (c: number) => TERRAIN_BUILD[state.world.terrain[state.geo.counties[c]!.seat]!] ?? 1;
   return (t(a) + t(b)) / 2;
@@ -112,6 +132,7 @@ export function roadsTick(state: GameState, onDone: (road: Road) => void): void 
     if (--road.building.daysLeft > 0) continue;
     road.level = road.building.level;
     road.building = null;
+    markRoaded(state, road.a, road.b);
     onDone(road);
   }
 }
@@ -142,14 +163,18 @@ export function roadUpkeep(state: GameState, realmId: number): number {
 const tradeCache = new WeakMap<GameState, { tick: number; vals: Float32Array }>();
 export function roadTrade(state: GameState, county: number): number {
   // Cached per day: taxes ask for it for every casilla every day, and levels change only in roadsTick.
+  // One pass over the roads (all on land links: roadBlocker and caravan tracks never cross the sea).
   let hit = tradeCache.get(state);
   if (!hit || hit.tick !== state.tick) {
-    hit = { tick: state.tick, vals: new Float32Array(state.counties.length).fill(-1) };
+    const levels = new Float32Array(state.counties.length);
+    for (const r of Object.values(state.roads)) {
+      if (!r.level) continue;
+      levels[r.a]! += r.level;
+      levels[r.b]! += r.level;
+    }
+    for (let c = 0; c < levels.length; c++) levels[c] = 1 + Math.min(TRADE_MAX, levels[c]! * TRADE_PER_LEVEL);
+    hit = { tick: state.tick, vals: levels };
     tradeCache.set(state, hit);
   }
-  const v = hit.vals[county]!;
-  if (v >= 0) return v;
-  let levels = 0;
-  for (const l of state.links[county] ?? []) if (!l.sea) levels += roadLevel(state, county, l.to);
-  return (hit.vals[county] = 1 + Math.min(TRADE_MAX, levels * TRADE_PER_LEVEL));
+  return hit.vals[county]!;
 }

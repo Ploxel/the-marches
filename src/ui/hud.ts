@@ -190,6 +190,16 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
   const player = state.realms[state.playerId]!;
 
   $("spawnToast").classList.toggle("hidden", state.phase !== "spawn");
+  if (state.phase === "spawn") {
+    const toast = $("spawnToast");
+    const want = state.scenario ? "scenario" : "free";
+    if (toast.dataset.mode !== want) {
+      toast.dataset.mode = want;
+      toast.innerHTML = state.scenario
+        ? "Choose the realm you will rule<small>Click any land: you take up its lord — a crown, or a duke sworn to one. Scroll to zoom, drag to pan.</small>"
+        : "Choose your starting county<small>Click an unclaimed county with room around it. Scroll to zoom, drag to pan.</small>";
+    }
+  }
 
   // Realm card + leaderboard
   $("realmBanner").style.background = hex(player.color);

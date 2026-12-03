@@ -38,6 +38,8 @@ const NAMES = ["Valmarch", "Ashenreach", "Corwynne", "Highmere", "Duncairn", "Ea
 export interface MenuHandlers {
   /** Start a new match with this kingdom; the player then picks a starting county. */
   onNewKingdom(name: string, color: number, world: { kingdoms: number; minors: number }): void;
+  /** v0.6: start the "Realms of Astrenne, 534 AS" scenario; resolves to why it can't start, or null. */
+  onKingdoms(): Promise<string | null>;
   /** A save file was chosen (main menu or game menu). Returns why it can't load, or null. */
   onLoad(file: unknown): string | null;
   /** The game menu opened or closed (the match pauses while it is open). */
@@ -75,6 +77,19 @@ export function initMenus(h: MenuHandlers): void {
   $("mmNew").addEventListener("click", () => {
     playMusic();
     openSetup();
+  });
+  $("mmKingdoms").addEventListener("click", () => {
+    playMusic();
+    const btn = $<HTMLButtonElement>("mmKingdoms");
+    btn.disabled = true;
+    void handlers.onKingdoms().then((why) => {
+      btn.disabled = false;
+      if (why) {
+        $("mmKingdomsNote").textContent = why;
+        return;
+      }
+      hideMainMenu();
+    });
   });
   $("mmLoad").addEventListener("click", () => {
     playMusic();

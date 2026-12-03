@@ -438,6 +438,8 @@ export interface GameState {
   prospects?: { casilla: number; realm: number; done: number }[];
   /** v0.4.2: how the world was set up (kingdoms and minor lords asked for). */
   setup?: { kingdoms: number; minors: number };
+  /** v0.6: a fixed scenario ("kingdoms534"); absent in a free world. */
+  scenario?: string;
   /** v0.5 AI: "army:target" → tick an army found no way there (searched again after 60 days). */
   aiNoWay?: Record<string, number>;
   /** Counties whose owner changed since the renderer last drained this list. */

@@ -15,7 +15,7 @@ import { districtWeight, hasDistrict } from "./districts";
 import type { Army, County, GameState, Realm, Regiment } from "./types";
 import { atSea } from "./routes";
 import { roadTrade, roadUpkeep } from "./roads";
-import { addCountyPop, countiesOf, countyPopCap, countyPopGrowth, holdingStats, landUse, realmPopCap, unspoiled } from "./counties";
+import { addCountyPop, countiesOf, countyPopCap, countyPopGrowth, holdingStats, landUse, realmPopCap, unspoiled, withPopCapMemo } from "./counties";
 import { countyDistance, vassalsOf } from "./territory";
 import { TITLE_TAX, duchyOf, titlesOf } from "./duchies";
 import { atWar as atWarWith } from "./diplomacy";
@@ -71,34 +71,91 @@ export interface Part {
   mul?: boolean;
 }
 
-/** County tax as its parts: people and land, then each multiplier (null when it pays nothing). */
-export function countyTaxParts(state: GameState, county: County): Part[] | null {
+interface TaxTerms {
+  realm: Realm;
+  pop: number;
+  land: number;
+  h: ReturnType<typeof harvestFactors>;
+  levy: number;
+  held: ReturnType<typeof holdingStats>;
+  market: number;
+  countyTitle: number;
+  duchyTitle: number;
+  royal: number;
+  roads: number;
+  blockade: number;
+}
+
+/** The numbers behind a county's tax (null when it pays nothing). */
+function taxTerms(state: GameState, county: County): TaxTerms | null {
   const realm = state.realms[state.countyOwner[county.id]!];
   if (!realm || county.occupier) return null; // occupied: the enemy takes it (D-57)
   const pop = county.population;
   const fill = Math.min(1, pop / Math.max(1, countyPopCap(state, county)));
-  const held = holdingStats(county);
   // v0.3: the land's yield follows the farming year and the day's weather (climate.ts).
   // v0.5: only worked land pays — a town and its fields; wild land yields a little game and timber.
   const worked = landUse(state, county) === "wild" ? WILD_YIELD : 1;
   const land = state.geo.counties[county.id]!.fertility * LAND_YIELD * (0.5 + 0.5 * fill) * worked * unspoiled(county);
-  const h = harvestFactors(state, county.id);
+  return {
+    realm,
+    pop,
+    land,
+    h: harvestFactors(state, county.id),
+    levy: levyYield(state, county.id),
+    held: holdingStats(county),
+    market: 1 + 0.35 * districtWeight(county, "market"),
+    countyTitle: countyTitleOf(state, county.id)?.holder === realm.id ? COUNTY_TITLE_TAX : 1, // v0.5
+    duchyTitle: duchyOf(state, county.id)?.holder === realm.id ? TITLE_TAX : 1, // D-64
+    royal: highTitleTax(state, realm.id), // v0.5 kingdoms and empires
+    roads: roadTrade(state, county.id),
+    blockade: blockadeFactor(state, county.id),
+  };
+}
+
+/** County tax as its parts: people and land, then each multiplier (null when it pays nothing). */
+export function countyTaxParts(state: GameState, county: County): Part[] | null {
+  const t = taxTerms(state, county);
+  if (!t) return null;
+  const { land, h } = t;
   return [
-    { label: "People", value: pop * TAX_PER_PERSON },
+    { label: "People", value: t.pop * TAX_PER_PERSON },
     { label: "Land", value: land },
     { label: `Harvest (${seasonLabel(dateOf(state.tick).month, h.w.climate).toLowerCase()})`, value: land * (h.season - 1) },
     { label: `Weather (${SKY_NAMES[h.w.sky].toLowerCase()})`, value: land * h.season * (h.weather - 1) },
-    { label: "Men away at war", value: land * h.season * h.weather * (levyYield(state, county.id) - 1) },
+    { label: "Men away at war", value: land * h.season * h.weather * (t.levy - 1) },
     { label: "Development", value: 1 + county.development / 50, mul: true },
     { label: "Control", value: county.control / 100, mul: true },
-    { label: held.label, value: held.tax, mul: true },
-    { label: "Market", value: 1 + 0.35 * districtWeight(county, "market"), mul: true },
-    { label: "County title", value: countyTitleOf(state, county.id)?.holder === realm.id ? COUNTY_TITLE_TAX : 1, mul: true }, // v0.5
-    { label: "Duchy title", value: duchyOf(state, county.id)?.holder === realm.id ? TITLE_TAX : 1, mul: true }, // D-64
-    { label: "Royal title", value: highTitleTax(state, realm.id), mul: true }, // v0.5 kingdoms and empires
-    { label: "Roads", value: roadTrade(state, county.id), mul: true },
-    { label: "Blockade", value: blockadeFactor(state, county.id), mul: true },
+    { label: t.held.label, value: t.held.tax, mul: true },
+    { label: "Market", value: t.market, mul: true },
+    { label: "County title", value: t.countyTitle, mul: true },
+    { label: "Duchy title", value: t.duchyTitle, mul: true },
+    { label: "Royal title", value: t.royal, mul: true },
+    { label: "Roads", value: t.roads, mul: true },
+    { label: "Blockade", value: t.blockade, mul: true },
   ];
+}
+
+/** The same total as partsTotal(countyTaxParts(…)), in the same order of operations, without the labels. */
+function countyTaxValue(state: GameState, county: County): number {
+  const t = taxTerms(state, county);
+  if (!t) return 0;
+  const { land, h } = t;
+  let add = 0, mul = 1;
+  add += t.pop * TAX_PER_PERSON;
+  add += land;
+  add += land * (h.season - 1);
+  add += land * h.season * (h.weather - 1);
+  add += land * h.season * h.weather * (t.levy - 1);
+  mul *= 1 + county.development / 50;
+  mul *= county.control / 100;
+  mul *= t.held.tax;
+  mul *= t.market;
+  mul *= t.countyTitle;
+  mul *= t.duchyTitle;
+  mul *= t.royal;
+  mul *= t.roads;
+  mul *= t.blockade;
+  return add * mul;
 }
 
 /** Sum the added parts, then apply the multipliers. */
@@ -108,9 +165,18 @@ export function partsTotal(parts: Part[]): number {
   return add * mul;
 }
 
+// While economyTick pays the realms, a county's tax is the same for every realm that asks
+// (its holder, then its liege's tribute): worked out once. Cleared when anything changes.
+let taxMemo: Float64Array | null = null;
+
 export function countyTax(state: GameState, county: County): number {
-  const parts = countyTaxParts(state, county);
-  return parts ? partsTotal(parts) : 0;
+  if (taxMemo) {
+    const v = taxMemo[county.id]!;
+    if (!Number.isNaN(v)) return v;
+  }
+  const v = countyTaxValue(state, county);
+  if (taxMemo) taxMemo[county.id] = v;
+  return v;
 }
 
 /** True while the realm is in any declared war (D-34, D-55). */
@@ -247,6 +313,10 @@ export function treasuryCombatFactor(realm: Realm): number {
 }
 
 export function economyTick(state: GameState): void {
+  withPopCapMemo(state, () => payDay(state));
+}
+
+function payDay(state: GameState): void {
   const week = isWeekTick(state.tick);
   const warOf = new Map<number, boolean>();
   const o = state.countyOwner;
@@ -260,6 +330,15 @@ export function economyTick(state: GameState): void {
     const g = countyPopGrowth(state, state.counties[i]!, war) * DAYS_PER_WEEK;
     if (g) addCountyPop(state, i, g);
   }
+  taxMemo = new Float64Array(state.counties.length).fill(NaN);
+  try {
+    payRealms(state, week);
+  } finally {
+    taxMemo = null;
+  }
+}
+
+function payRealms(state: GameState, week: boolean): void {
   for (const realm of state.realms) {
     if (!realm || !realm.alive || realm.id === 0) continue;
     // Rates are kept current every day (HUD, AI); the treasury is paid once a week.
@@ -277,6 +356,7 @@ export function economyTick(state: GameState): void {
     if (realm.gold < 0) {
       for (const a of state.armies) {
         if (a.owner !== realm.id) continue;
+        taxMemo?.fill(NaN); // losses change the men away from the land
         applyLosses(state, a, a.size * DEBT_DESERTION_PER_TICK, false);
         a.morale = Math.max(0, a.morale - DEBT_MORALE_LOSS_PER_TICK);
       }

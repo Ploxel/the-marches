@@ -7,7 +7,7 @@ import { isWeekTick } from "./calendar";
 import { addCountyPop, countyPopCap } from "./counties";
 import { atWar } from "./diplomacy";
 import { MinHeap } from "./heap";
-import { roadLevel } from "./roads";
+import { edgeKey, roadedEdges } from "./roads";
 import type { GameState } from "./types";
 
 /** How far people walk to another settlement, in casilla steps (a road step counts half). */
@@ -19,42 +19,103 @@ interface Conn {
   to: number;
   d: number;
 }
-const cache = new WeakMap<GameState, { sig: string; links: Map<number, Conn[]> }>();
+interface Cache {
+  isTown: Uint8Array;
+  /** Roaded edges as of the last build (roads only ever get built, never lost). */
+  roads: Set<number>;
+  links: Map<number, Conn[]>;
+  /** Cells each town's search touched: a change there may change its connections. */
+  reach: Map<number, Int32Array>;
+}
+// Keyed by the counties array: a loaded game swaps in its saved counties on the same state.
+const cache = new WeakMap<GameState["counties"], Cache>();
 
 const standing = (state: GameState, c: number) => state.counties[c]!.holdings.some((h) => h.daysLeft <= 0);
 
-/** Settlement → settlements within reach by land (cached until settlements or roads change). */
-export function settlementConnections(state: GameState): Map<number, Conn[]> {
-  const towns: number[] = [];
-  for (let c = 0; c < state.counties.length; c++) if (standing(state, c)) towns.push(c);
-  // Road levels count too (a better road shortens the way): a stale cache made a loaded game drift.
-  let roadSig = 0;
-  for (const r of Object.values(state.roads)) roadSig = (Math.imul(roadSig, 31) + r.a * 7 + r.b * 13 + (r.level ?? 0)) | 0;
-  const sig = `${towns.join(",")}|${roadSig}`;
-  const hit = cache.get(state);
-  if (hit && hit.sig === sig) return hit.links;
-  const isTown = new Set(towns);
-  const links = new Map<number, Conn[]>();
-  for (const a of towns) {
-    const out: Conn[] = [];
-    const dist = new Map<number, number>([[a, 0]]);
-    const heap = new MinHeap();
-    heap.push(0, a);
-    while (heap.size) {
-      const c = heap.pop()!;
-      const d = dist.get(c)!;
-      if (c !== a && isTown.has(c)) out.push({ to: c, d });
-      for (const l of state.links[c]!) {
-        if (l.sea) continue;
-        const nd = d + (roadLevel(state, c, l.to) > 0 ? 0.5 : 1);
-        if (nd > MIGRATION_RANGE || nd >= (dist.get(l.to) ?? Infinity)) continue;
-        dist.set(l.to, nd);
-        heap.push(nd, l.to);
-      }
+// Reused search buffers (generation-stamped).
+let buf: { gen: number; stamp: Int32Array; dist: Float64Array } | null = null;
+
+function connectionsOf(state: GameState, a: number, isTown: Uint8Array, roads: Set<number>): { out: Conn[]; reach: Int32Array } {
+  const n = state.links.length;
+  if (!buf || buf.stamp.length < n) buf = { gen: 0, stamp: new Int32Array(n), dist: new Float64Array(n) };
+  const S = buf;
+  const gen = ++S.gen;
+  const out: Conn[] = [];
+  const touched: number[] = [a];
+  S.stamp[a] = gen;
+  S.dist[a] = 0;
+  const heap = new MinHeap();
+  heap.push(0, a);
+  while (heap.size) {
+    const c = heap.pop()!;
+    const d = S.dist[c]!;
+    if (c !== a && isTown[c]) out.push({ to: c, d });
+    for (const l of state.links[c]!) {
+      if (l.sea) continue;
+      const nd = d + (roads.has(edgeKey(c, l.to)) ? 0.5 : 1);
+      if (nd > MIGRATION_RANGE || (S.stamp[l.to] === gen && nd >= S.dist[l.to]!)) continue;
+      if (S.stamp[l.to] !== gen) touched.push(l.to);
+      S.stamp[l.to] = gen;
+      S.dist[l.to] = nd;
+      heap.push(nd, l.to);
     }
-    links.set(a, out);
   }
-  cache.set(state, { sig, links });
+  return { out, reach: Int32Array.from(touched) };
+}
+
+/**
+ * Settlement → settlements within reach by land. Kept between calls: when towns rise or fall, or a
+ * road is built, only the towns whose reach touched the change are searched again.
+ */
+export function settlementConnections(state: GameState): Map<number, Conn[]> {
+  const n = state.counties.length;
+  const isTown = new Uint8Array(n);
+  for (let c = 0; c < n; c++) if (standing(state, c)) isTown[c] = 1;
+  const roads = roadedEdges(state);
+  const hit = cache.get(state.counties);
+  if (!hit) {
+    const links = new Map<number, Conn[]>();
+    const reach = new Map<number, Int32Array>();
+    for (let a = 0; a < n; a++) {
+      if (!isTown[a]) continue;
+      const r = connectionsOf(state, a, isTown, roads);
+      links.set(a, r.out);
+      reach.set(a, r.reach);
+    }
+    cache.set(state.counties, { isTown, roads: new Set(roads), links, reach });
+    return links;
+  }
+  // What changed since the last build.
+  const dirty = new Uint8Array(n);
+  let any = false;
+  for (let c = 0; c < n; c++) if (isTown[c] !== hit.isTown[c]) (dirty[c] = 1), (any = true);
+  if (roads.size !== hit.roads.size) {
+    for (const e of roads) {
+      if (hit.roads.has(e)) continue;
+      dirty[Math.floor(e / 65536)] = 1;
+      dirty[e % 65536] = 1;
+      any = true;
+    }
+  }
+  if (!any) return hit.links;
+  const links = new Map<number, Conn[]>();
+  for (let a = 0; a < n; a++) {
+    if (!isTown[a]) {
+      hit.reach.delete(a);
+      continue;
+    }
+    const old = hit.reach.get(a);
+    let stale = !old || !hit.isTown[a];
+    if (!stale) for (const c of old!) if (dirty[c]) { stale = true; break; }
+    if (stale) {
+      const r = connectionsOf(state, a, isTown, roads);
+      links.set(a, r.out);
+      hit.reach.set(a, r.reach);
+    } else links.set(a, hit.links.get(a)!);
+  }
+  hit.isTown = isTown;
+  hit.roads = new Set(roads);
+  hit.links = links;
   return links;
 }
 
