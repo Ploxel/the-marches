@@ -1,0 +1,22 @@
+Imperium of Solaria                  6911  20.9%
+Basileia of Argyra                   2684   8.1%
+Kingdom of Vellmar                   2376   7.2%
+Oath of Valdora                      2237   6.8%
+Principalities of Kholmsk            2070   6.3%
+Lodmark                              1816   5.5%
+Jarls of Hvalland                    1713   5.2%
+Urzhak (hordes)                      1610   4.9%
+Holds of Gzaveti                     1537   4.7%
+Grand Duchy of Suvanto               1503   4.6%
+Llyswen                              1405   4.3%
+Kingdom of Várhely                   1388   4.2%
+The Ommelands                        1122   3.4%
+Old Ostrevel (warlord counts)         905   2.7%
+Burnt Steppe (hordes)                 877   2.7%
+The Verge of Coed Arian               843   2.6%
+League of Seren                       691   2.1%
+Caer Ddu                              619   1.9%
+Deep Courts of Kerdon                 412   1.2%
+Order of the Ash Wall                 289   0.9%
+Ostrevel Ultra (Solaria)               16   0.0%
+minors: akritia=978, alvar=888, arvenne=300, aumere=701, aurea=404, belozersk=272, brakkenstee=322, brennach=216, calvarra=181, candora=861, chrysonesi=184, dobbelow=237, dornstadt=189, dvinsk=133, eisenrode=196, ember_isles=153, engiadra=810, ezkarra=656, grey_hundred=153, haldmarsruh=104, hesperia_magna=621, hohenrad=104, ilhas_bruma=76, jungle_march=558, kaltenbruck=92, kivijarvi=584, kvarel=468, lokmaria=288, mesembria=308, montserra=190, morlais=285, mtsvari=309, nant_gwyn=380, ostmund=119, palatinate=54, porto_ammaro=24, provincia_media=154, ravensfurt=194, rkina=213, rocheval=404, seren_city=252, sursolva=256, szekra=617, ulfnes=425, valdecruz=617, vyshgorod=314, wendhausen=185
