@@ -45,14 +45,38 @@ describe("townFine (real-scale town)", () => {
     expect(r).toBeLessThan(750);
   });
 
-  it("builds no house on water", () => {
-    for (const kind of ["river", "coast"] as const) {
-      const { f, isLand } = make(kind, 3000);
-      for (const h of f.houses) {
-        const [mx, my] = centre(h.poly);
-        expect(isLand(f.cx + mx / f.k, f.cy + my / f.k)).toBe(true);
+  it("builds nothing on water but bridges", () => {
+    for (const kind of ["river", "coast"] as const) for (const pop of [1500, 3000, 8000]) {
+      const { f, isLand } = make(kind, pop, 3, true);
+      const dry = (x: number, y: number) => isLand(f.cx + x / f.k, f.cy + y / f.k);
+      // Every house and plot, all round its outline (every metre) and at its centre.
+      const outline = (p: number[]) => {
+        const [mx, my] = centre(p);
+        if (!dry(mx, my)) return false;
+        const n = p.length / 2;
+        for (let i = 0; i < n; i++) {
+          const ax = p[i * 2]!, ay = p[i * 2 + 1]!, bx = p[((i + 1) % n) * 2]!, by = p[((i + 1) % n) * 2 + 1]!;
+          const steps = Math.ceil(Math.hypot(bx - ax, by - ay));
+          for (let s = 0; s <= steps; s++) if (!dry(ax + ((bx - ax) * s) / steps, ay + ((by - ay) * s) / steps)) return false;
+        }
+        return true;
+      };
+      for (const h of f.houses) expect(outline(h.poly), `${kind} ${pop} ${h.kind}`).toBe(true);
+      for (const p of f.plots) expect(outline(p.poly), `${kind} ${pop} plot`).toBe(true);
+      // Roads: off a bridge, the middle of every piece is dry (ends touch the bank).
+      for (const r of f.roads) if (!r.bridge) {
+        for (let i = 0; i + 3 < r.pts.length; i += 2) expect(dry((r.pts[i]! + r.pts[i + 2]!) / 2, (r.pts[i + 1]! + r.pts[i + 3]!) / 2)).toBe(true);
       }
+      for (const run of f.wall?.runs ?? []) for (let i = 0; i + 3 < run.length; i += 2) expect(dry((run[i]! + run[i + 2]!) / 2, (run[i + 1]! + run[i + 3]!) / 2)).toBe(true);
     }
+  });
+
+  it("bridges the river where a road crosses it", () => {
+    const { f } = make("river", 3000);
+    const bridges = f.roads.filter((r) => r.bridge);
+    expect(bridges.length).toBeGreaterThan(0);
+    const { f: flat } = make("flat", 3000);
+    expect(flat.roads.some((r) => r.bridge)).toBe(false);
   });
 
   it("every house sits in a plot of its block", () => {

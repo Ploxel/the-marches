@@ -114,6 +114,13 @@ function buildingScore(kind: TradeKind, guild: Guild, b: Building, plan: TownPla
   }
 }
 
+/** The cells (flat sx, sy, …) on dry ground. */
+function onDry(cells: number[], dry: (sx: number, sy: number) => boolean): number[] {
+  const out: number[] = [];
+  for (let q = 0; q < cells.length; q += 2) if (dry(cells[q]!, cells[q + 1]!)) out.push(cells[q]!, cells[q + 1]!);
+  return out;
+}
+
 // ---------- colours ----------
 
 const TRADE_ROOF: Partial<Record<TradeKind, number>> = {
@@ -557,13 +564,16 @@ export class Markers {
           const j = (k + 2) % ring.length;
           wall.push(...lineCells(ring[k]!, ring[k + 1]!, ring[j]!, ring[j + 1]!, 2));
         }
-        this.fillCells(this.top, wall, 0x6f7378);
-        const towers: number[] = [];
+        // Nothing of the wall stands on water: it stops at the river bank or the shore.
+        this.fillCells(this.top, onDry(wall, dry), 0x6f7378);
+        let towers: number[] = [];
         for (let k = 0; k < ring.length; k += 2) towers.push(...this.block(Math.floor(ring[k]! * SUB), Math.floor(ring[k + 1]! * SUB), 4));
+        towers = onDry(towers, dry);
         this.fillCells(this.top, towers, 0x8b8f96);
-        const gates: number[] = [];
+        let gates: number[] = [];
         const gatePts = plan.wall ? plan.wall.gates.filter((g) => g * 2 + 1 < ring.length).map((g) => ({ x: ring[g * 2]!, y: ring[g * 2 + 1]! })) : this.gates(ring, plan);
         for (const g of gatePts) gates.push(...this.block(Math.floor(g.x * SUB), Math.floor(g.y * SUB), 5));
+        gates = onDry(gates, dry);
         this.fillCells(this.top, gates, 0x585c62);
         if (near) {
           const solid = new Set<number>();
@@ -632,11 +642,12 @@ export class Markers {
       this.fillCells(this.ground, ring(0, R - 1), 0xb7aa86);
       const wall = ring(R - 1, R);
       this.fillCells(this.top, wall, 0x8f8a80);
-      const towers: number[] = [];
+      let towers: number[] = [];
       const t = 2;
       for (const [x, y] of [[-R, -R], [R, -R], [-R, R], [R, R], [0, -R], [-R, 0], [R, 0]]) towers.push(...this.block(cx + x!, cy + y!, t * 2 + 1));
+      towers = onDry(towers, dry);
       this.fillCells(this.top, towers, 0x7f7a71);
-      const gate = [...this.block(cx - 3, cy + R, 3), ...this.block(cx + 3, cy + R, 3)];
+      const gate = onDry([...this.block(cx - 3, cy + R, 3), ...this.block(cx + 3, cy + R, 3)], dry);
       this.fillCells(this.top, gate, 0x6c675f);
       this.fillCells(this.top, rect(cx - 1, cy + R - 1, 3, 2), 0x4a3c2c); // the gate
       // Bailey buildings along the inner wall: stables, barracks, the hall.

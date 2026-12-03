@@ -4,6 +4,10 @@ The town generator on its own, to change it and see the result at once — and t
 RPG's real-scale towns will be built on.
 
 ## Use
+- Tablet: `node scripts/build-tablet.mjs` also writes `dist-tablet/town-lab.html` (one file, reads the same
+  `world/avantrere/` files as the game). Touch: tap a panel, drag pans, pinch zooms, tap a house for its readout,
+  "Back to grid" and "Fit" buttons stand in for Esc and F. Settings and baseline may not persist in a sandboxed
+  viewer.
 - `npm run lab` (or `/town-lab.html` on the dev server). Edit `src/render/townPlan.ts`: Vite reloads, the settings
   stay (they live in the URL).
 - Sites: synthetic `flat`, `river`, `coast`, `estuary`, `lake`, `hills-pass` (roads 2–6, river width in subcells,
@@ -48,6 +52,10 @@ Derived from the plan (same wards, gates, wall, water), re-proportioned, not jus
   shops and taverns on the main roads toward the market, halls central, tanneries out on the water, docks on the
   shore (or as near it as the town reaches). 3,000 people → ~140 trade buildings in ~470 houses. The rest are
   homes (manors, hovels, barracks by ward). Rural towns get no trades.
+- Nothing stands on water but bridges: every plot and house is dry all round its outline (checked every 1.5 m);
+  a road over water becomes a bridge (`bridge: true`, drawn as a timber deck); the wall stops at the river or the
+  shore (`wall.runs`). On the map the same holds: buildings never took water subcells, and now the wall, its
+  towers and gates skip them too (`render/markers.ts`).
 - Readout under the mouse: trade, house kind, storeys, people, plot and house m², metres. Scale bar down to 1 m.
 - Tests (`tests/render/townFine.test.ts`): deterministic, capacity within ±15% of population, house sizes,
   no house on water.

@@ -49,11 +49,13 @@ export interface FineTown {
   plots: FinePlot[];
   houses: FineHouse[];
   /** Roads, metres, with their real width. */
-  roads: { pts: number[]; width: number; main: boolean }[];
+  /** Pieces over water are bridges (`bridge`); nothing else of the town stands on water. */
+  roads: { pts: number[]; width: number; main: boolean; bridge?: boolean }[];
   /** The market square (metres), if it stands. */
   plaza: number[] | null;
   /** Wall line (closed, metres) and its thickness. */
-  wall: { pts: number[]; thickness: number } | null;
+  /** `runs`: the stretches on dry ground (open lines) — the wall stops at a river or the shore. */
+  wall: { pts: number[]; thickness: number; runs: number[][] } | null;
   /** People the houses hold, and what the town was sized for. */
   capacity: number;
   population: number;
@@ -166,7 +168,7 @@ export function build(input: FineInput, k: number, trades = true): FineTown {
     const dc = Math.hypot(c0.x, c0.y);
     if (b.landmark) {
       const hall = insetConvex(block, () => 4);
-      if (hall && dry(centroid(hall).x, centroid(hall).y)) {
+      if (hall && allDry(hall, dry)) {
         town.houses.push({ poly: hall, kind: ward === "castle" ? "keep" : "church", plot: -1, storeys: 3, people: ward === "castle" ? 30 : 4 });
       }
       return;
@@ -177,11 +179,12 @@ export function build(input: FineInput, k: number, trades = true): FineTown {
       for (const plot of row.plots) {
         const c = centroid(plot);
         if (!dry(c.x, c.y)) continue; // a plot in the river or the sea stays open water
+        if (!allDry(plot, dry)) continue; // nor one the bank cuts across (no building ever stands on water)
         const plotIndex = town.plots.push({ poly: plot, block: blockIndex, ward }) - 1;
         const house = frontHouse(plot, row.ax, row.ay, row.ux, row.uy, lerp(r, rule.depth));
         if (!house) continue;
         const hc = centroid(house);
-        if (!dry(hc.x, hc.y)) continue;
+        if (!dry(hc.x, hc.y) || !allDry(house, dry)) continue;
         const kind = input.profile ? homeOf(rule, r) : rule.kind(r);
         const top = Math.round(rule.storeys[1] - Math.min(1, dc / 700) * (rule.storeys[1] - rule.storeys[0]));
         const storeys = Math.max(rule.storeys[0], Math.min(rule.storeys[1], top - (r() < 0.3 ? 1 : 0)));
@@ -212,13 +215,18 @@ export function build(input: FineInput, k: number, trades = true): FineTown {
       }
       pts.push(mx, my);
     }
-    if (pts.length >= 4) town.roads.push({ pts, width: rd.minor ? LANE_WIDTH : MAIN_WIDTH, main: !rd.minor });
+    if (pts.length < 4) continue;
+    // On water the road is a bridge (the map's roads cross rivers, never the sea).
+    for (const run of runs(pts, dry)) {
+      town.roads.push({ pts: run.pts, width: rd.minor ? LANE_WIDTH : MAIN_WIDTH, main: !rd.minor, ...(run.wet ? { bridge: true } : {}) });
+    }
   }
   const wall = input.wall ?? plan.wall?.pts ?? null;
   if (wall && wall.length >= 6) {
     const pts: number[] = [];
     for (let i = 0; i < wall.length; i += 2) pts.push((wall[i]! - cx) * k, (wall[i + 1]! - cy) * k);
-    town.wall = { pts, thickness: WALL_THICKNESS };
+    const ring = [...pts, pts[0]!, pts[1]!];
+    town.wall = { pts, thickness: WALL_THICKNESS, runs: runs(ring, dry).filter((r) => !r.wet).map((r) => r.pts) };
   }
   return town;
 }
@@ -498,4 +506,54 @@ function distToSegments(l: number[], x: number, y: number): number {
     best = Math.min(best, Math.hypot(ax + dx * t - x, ay + dy * t - y));
   }
   return best;
+}
+
+// ---------- water ----------
+
+const SAMPLE = 1.5; // metres between checks along an outline or a line
+
+/** Every point of the outline (every SAMPLE metres) is dry ground. */
+function allDry(poly: number[], dry: (x: number, y: number) => boolean): boolean {
+  const n = poly.length / 2;
+  for (let i = 0; i < n; i++) {
+    const ax = poly[i * 2]!, ay = poly[i * 2 + 1]!, bx = poly[((i + 1) % n) * 2]!, by = poly[((i + 1) % n) * 2 + 1]!;
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / SAMPLE));
+    for (let s = 0; s < steps; s++) if (!dry(ax + ((bx - ax) * s) / steps, ay + ((by - ay) * s) / steps)) return false;
+  }
+  return true;
+}
+
+/** A line cut into stretches over dry ground and over water (each stretch ends where the next begins). */
+function runs(pts: number[], dry: (x: number, y: number) => boolean): { pts: number[]; wet: boolean }[] {
+  const out: { pts: number[]; wet: boolean }[] = [];
+  let cur: { pts: number[]; wet: boolean } | null = null;
+  const add = (x: number, y: number) => {
+    const wet = !dry(x, y);
+    if (!cur) cur = { pts: [x, y], wet };
+    else if (wet !== cur.wet) {
+      // Close the stretch at this point and start the next one from it.
+      cur.pts.push(x, y);
+      out.push(cur);
+      cur = { pts: [x, y], wet };
+    } else cur.pts.push(x, y);
+  };
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const ax = pts[i]!, ay = pts[i + 1]!, bx = pts[i + 2]!, by = pts[i + 3]!;
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / SAMPLE));
+    for (let s = 0; s < steps; s++) add(ax + ((bx - ax) * s) / steps, ay + ((by - ay) * s) / steps);
+  }
+  if (pts.length >= 2) add(pts[pts.length - 2]!, pts[pts.length - 1]!);
+  if (cur) out.push(cur);
+  // Straight lines stay straight: drop the sample points that lie on a line (keep corners).
+  return out.filter((r) => r.pts.length >= 4).map((r) => ({ pts: simplify(r.pts), wet: r.wet }));
+}
+
+function simplify(p: number[]): number[] {
+  const out = [p[0]!, p[1]!];
+  for (let i = 2; i + 2 < p.length; i += 2) {
+    const ax = out[out.length - 2]!, ay = out[out.length - 1]!, bx = p[i]!, by = p[i + 1]!, cx = p[i + 2]!, cy = p[i + 3]!;
+    if (Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) > 1e-6 * Math.hypot(cx - ax, cy - ay)) out.push(bx, by);
+  }
+  out.push(p[p.length - 2]!, p[p.length - 1]!);
+  return out;
 }

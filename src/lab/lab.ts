@@ -65,7 +65,20 @@ function writeConfig(c: Config): void {
     if (v === undefined) continue;
     q.set(k, Array.isArray(v) ? v.join(",") : typeof v === "boolean" ? (v ? "1" : "0") : String(v));
   }
-  history.replaceState(null, "", `#${q}`);
+  try {
+    history.replaceState(null, "", `#${q}`);
+  } catch {
+    /* a sandboxed page (the claude.ai viewer) may refuse: settings then last only this visit */
+  }
+}
+
+/** localStorage, or nothing where the page may not use it (sandboxed viewers). */
+function store(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 // ---------- world (real sites), loaded on demand ----------
@@ -110,7 +123,7 @@ const BASE_KEY = "marches.townLab.baseline.v1";
 const settingsKey = (c: Config) => JSON.stringify([c.site, c.pop, c.variant, c.seat ?? "", c.rural, c.density, c.extraCells, c.reach, c.roads, c.riverWidth]);
 function loadBaseline(): { key: string; seeds: Record<string, BaseEntry> } | null {
   try {
-    return JSON.parse(localStorage.getItem(BASE_KEY) ?? "null");
+    return JSON.parse(store()?.getItem(BASE_KEY) ?? "null");
   } catch {
     return null;
   }
@@ -235,7 +248,7 @@ function control(): void {
   b1.onclick = () => setBaseline();
   const b2 = Object.assign(document.createElement("button"), { textContent: "Clear" });
   b2.onclick = () => {
-    localStorage.removeItem(BASE_KEY);
+    store()?.removeItem(BASE_KEY);
     draw();
   };
   const b3 = Object.assign(document.createElement("button"), { textContent: "Bench ×10", title: "Time every panel ten times" });
@@ -246,7 +259,20 @@ function control(): void {
   const base = loadBaseline();
   side.append(Object.assign(document.createElement("div"), { className: "muted", textContent: base ? (base.key === settingsKey(cfg) ? `Baseline set for these settings (${Object.keys(base.seeds).length} seeds). Hold B to see it.` : "Baseline is for other settings.") : "No baseline." }));
   side.append(Object.assign(document.createElement("div"), { id: "summary" }));
-  side.append(Object.assign(document.createElement("div"), { className: "muted keys", innerHTML: "Click a panel: large view (wheel zooms, drag pans, Esc back). R reroll · B baseline · F fit." }));
+  side.append(Object.assign(document.createElement("div"), { className: "muted keys", innerHTML: "Click/tap a panel: large view (wheel or pinch zooms, drag pans, Esc or Back returns; tap a house for its readout). R reroll · B baseline · F fit." }));
+  if (focus >= 0) {
+    // Touch screens have no Esc or F: the same as buttons, at the top of the side bar.
+    const back = Object.assign(document.createElement("button"), { textContent: "← Back to grid" });
+    back.onclick = () => backToGrid();
+    const fit = Object.assign(document.createElement("button"), { textContent: "Fit" });
+    fit.onclick = () => {
+      view.k = 0;
+      draw();
+    };
+    const bar = Object.assign(document.createElement("div"), { className: "row" });
+    bar.append(back, fit);
+    side.insertBefore(bar, side.children[2] ?? null);
+  }
 }
 
 function set(p: Partial<Config>): void {
@@ -298,10 +324,14 @@ function setBaseline(): void {
   });
   const data = { key: settingsKey(cfg), seeds };
   try {
-    localStorage.setItem(BASE_KEY, JSON.stringify(data));
+    store()?.setItem(BASE_KEY, JSON.stringify(data));
   } catch {
     for (const s of Object.values(seeds)) delete s.img; // too big with images: keep the numbers
-    localStorage.setItem(BASE_KEY, JSON.stringify(data));
+    try {
+      store()?.setItem(BASE_KEY, JSON.stringify(data));
+    } catch {
+      /* no storage: the baseline is not kept */
+    }
   }
   control();
   draw();
@@ -595,16 +625,7 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
   g.translate(w / 2 - v.cx * k, h / 2 - v.cy * k);
   g.scale(k, k);
   const x0 = v.cx - w / 2 / k, x1 = v.cx + w / 2 / k, y0 = v.cy - h / 2 / k, y1 = v.cy + h / 2 / k;
-  if (L.has("water")) {
-    // The map's water mapped back (it is subcell-coarse on the map: steps of 125 m / scale).
-    const step = Math.max(1, 3 / k);
-    g.fillStyle = "#6f9fcf";
-    const isLand = ctx!.site.geo.isLand;
-    for (let y = Math.floor(y0 / step) * step; y < y1; y += step) for (let x = Math.floor(x0 / step) * step; x < x1; x += step) {
-      if (!isLand(t.cx + (x + step / 2) / t.k, t.cy + (y + step / 2) / t.k)) g.fillRect(x, y, step + px, step + px);
-    }
-  }
-  if (L.has("tiles")) grid(g, x0, x1, y0, y1, k >= 2 ? 10 : 100, "rgba(0,0,0,0.07)", px);
+  // Ground first (ward tints, blocks), then the water over it: plots and houses never stand on water.
   if (L.has("wards")) {
     for (const wd of t.wards) {
       poly(g, wd.poly);
@@ -617,25 +638,45 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
       g.fill();
     }
   }
-  if (L.has("roads")) {
-    for (const r of t.roads) {
-      g.beginPath();
-      g.moveTo(r.pts[0]!, r.pts[1]!);
-      for (let q = 2; q < r.pts.length; q += 2) g.lineTo(r.pts[q]!, r.pts[q + 1]!);
-      g.strokeStyle = r.main ? "#b8935a" : "#a88b60";
-      g.lineWidth = r.width;
-      g.lineJoin = "round";
-      g.lineCap = "round";
-      g.stroke();
-    }
-  }
   if (L.has("lots")) {
-    // Blocks (street gaps between them), plots, houses.
     g.fillStyle = "#e2d9bd";
     for (const b of t.blocks) {
       poly(g, b);
       g.fill();
     }
+  }
+  if (L.has("water")) {
+    // The map's water mapped back (it is subcell-coarse on the map: steps of 125 m / scale).
+    const step = Math.max(1, 3 / k);
+    g.fillStyle = "#6f9fcf";
+    const isLand = ctx!.site.geo.isLand;
+    for (let y = Math.floor(y0 / step) * step; y < y1; y += step) for (let x = Math.floor(x0 / step) * step; x < x1; x += step) {
+      if (!isLand(t.cx + (x + step / 2) / t.k, t.cy + (y + step / 2) / t.k)) g.fillRect(x, y, step + px, step + px);
+    }
+  }
+  if (L.has("tiles")) grid(g, x0, x1, y0, y1, k >= 2 ? 10 : 100, "rgba(0,0,0,0.07)", px);
+  if (L.has("roads")) {
+    const line = (pts: number[]) => {
+      g.beginPath();
+      g.moveTo(pts[0]!, pts[1]!);
+      for (let q = 2; q < pts.length; q += 2) g.lineTo(pts[q]!, pts[q + 1]!);
+    };
+    g.lineJoin = "round";
+    for (const r of t.roads) {
+      line(r.pts);
+      g.lineCap = r.bridge ? "butt" : "round";
+      if (r.bridge) {
+        // Timber deck with dark parapets.
+        g.strokeStyle = "#3b2a18";
+        g.lineWidth = r.width + 1.2;
+        g.stroke();
+        g.strokeStyle = "#8a6a3a";
+      } else g.strokeStyle = r.main ? "#b8935a" : "#a88b60";
+      g.lineWidth = r.width;
+      g.stroke();
+    }
+  }
+  if (L.has("lots")) {
     g.strokeStyle = "rgba(90,70,40,0.35)";
     g.lineWidth = Math.max(0.15, px * 0.8);
     for (const p of t.plots) {
@@ -652,10 +693,16 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
     }
   }
   if (L.has("wall") && t.wall) {
-    poly(g, t.wall.pts);
+    // Only the stretches on dry ground: the wall stops at the river or the shore.
     g.strokeStyle = "#4a5560";
     g.lineWidth = t.wall.thickness;
-    g.stroke();
+    g.lineCap = "butt";
+    for (const run of t.wall.runs) {
+      g.beginPath();
+      g.moveTo(run[0]!, run[1]!);
+      for (let q = 2; q < run.length; q += 2) g.lineTo(run[q]!, run[q + 1]!);
+      g.stroke();
+    }
   }
   g.restore();
   scaleBar(g, k, h, true);
@@ -663,6 +710,8 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
     const mx = v.cx + (hover.x - w / 2) / k, my = v.cy + (hover.y - h / 2) / k;
     const lines = [`${Math.round(mx)} m E, ${Math.round(my)} m S of the centre · map tile ${(t.cx + mx / t.k).toFixed(3)}, ${(t.cy + my / t.k).toFixed(3)}`];
     const hs = t.houses.find((x) => inside(x.poly, mx, my));
+    const br = t.roads.find((x) => x.bridge && nearLine(x.pts, mx, my, x.width / 2));
+    if (br) lines.push(`bridge · ${br.width} m wide · ${Math.round(lineLength(br.pts))} m long`);
     if (hs) lines.push(`${hs.trade ? `${hs.trade} (${hs.kind})` : hs.kind} · ${Math.abs(polyArea(hs.poly)).toFixed(0)} m² · ${hs.storeys} storey(s) · ${hs.people} people`);
     const pl = t.plots.findIndex((x) => inside(x.poly, mx, my));
     if (pl >= 0) lines.push(`plot ${pl} (${t.plots[pl]!.ward}) · ${Math.abs(polyArea(t.plots[pl]!.poly)).toFixed(0)} m² · block ${t.plots[pl]!.block}`);
@@ -736,6 +785,21 @@ function readout(g: CanvasRenderingContext2D, run: LabRun, w: number, h: number,
   lines.forEach((l, i) => g.fillText(l, w - wBox, 24 + i * 16));
 }
 
+function lineLength(p: number[]): number {
+  let s = 0;
+  for (let i = 0; i + 3 < p.length; i += 2) s += Math.hypot(p[i + 2]! - p[i]!, p[i + 3]! - p[i + 1]!);
+  return s;
+}
+
+function nearLine(p: number[], x: number, y: number, r: number): boolean {
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    const ax = p[i]!, ay = p[i + 1]!, dx = p[i + 2]! - ax, dy = p[i + 3]! - ay;
+    const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    if (Math.hypot(ax + dx * u - x, ay + dy * u - y) <= r) return true;
+  }
+  return false;
+}
+
 function inside(p: number[], x: number, y: number): boolean {
   let c = false;
   for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
@@ -746,48 +810,89 @@ function inside(p: number[], x: number, y: number): boolean {
 }
 
 function bindFocus(cv: HTMLCanvasElement): void {
-  let drag: { x: number; y: number } | null = null;
-  cv.onwheel = (e) => {
-    e.preventDefault();
+  // Pointers down (mouse, pen, fingers): one drags, two pinch-zoom about their midpoint.
+  const down = new Map<number, { x: number; y: number }>();
+  let pinch = 0;
+  const local = (e: PointerEvent) => {
     const r = cv.getBoundingClientRect();
-    const mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2;
-    const f = Math.exp(-e.deltaY * 0.0015);
+    return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+  };
+  const zoomAbout = (x: number, y: number, w: number, h: number, f: number) => {
+    const mx = x - w / 2, my = y - h / 2;
     const wx = view.cx + mx / view.k, wy = view.cy + my / view.k;
     view.k = Math.max(0.01, Math.min(20000, view.k * f));
     view.cx = wx - mx / view.k;
     view.cy = wy - my / view.k;
+  };
+  cv.onwheel = (e) => {
+    e.preventDefault();
+    const r = cv.getBoundingClientRect();
+    zoomAbout(e.clientX - r.left, e.clientY - r.top, r.width, r.height, Math.exp(-e.deltaY * 0.0015));
     draw();
   };
   cv.onpointerdown = (e) => {
-    drag = { x: e.clientX, y: e.clientY };
+    const p = local(e);
+    down.set(e.pointerId, { x: p.x, y: p.y });
     cv.setPointerCapture(e.pointerId);
-  };
-  cv.onpointermove = (e) => {
-    const r = cv.getBoundingClientRect();
-    hover = { x: e.clientX - r.left, y: e.clientY - r.top };
-    if (drag) {
-      view.cx -= (e.clientX - drag.x) / view.k;
-      view.cy -= (e.clientY - drag.y) / view.k;
-      drag = { x: e.clientX, y: e.clientY };
+    hover = { x: p.x, y: p.y }; // a tap shows the readout where the finger is
+    if (down.size === 2) {
+      const [a, b] = [...down.values()];
+      pinch = Math.hypot(a!.x - b!.x, a!.y - b!.y);
     }
     draw();
   };
-  cv.onpointerup = () => (drag = null);
-  cv.onpointerleave = () => {
+  cv.onpointermove = (e) => {
+    const p = local(e);
+    const prev = down.get(e.pointerId);
+    if (!prev) {
+      hover = { x: p.x, y: p.y };
+      draw();
+      return;
+    }
+    if (down.size >= 2) {
+      down.set(e.pointerId, { x: p.x, y: p.y });
+      const [a, b] = [...down.values()];
+      const d = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+      const mx = (a!.x + b!.x) / 2, my = (a!.y + b!.y) / 2;
+      // Pan with the midpoint, zoom with the spread.
+      const pmx = mx - (p.x - prev.x) / 2, pmy = my - (p.y - prev.y) / 2;
+      view.cx -= (mx - pmx) / view.k;
+      view.cy -= (my - pmy) / view.k;
+      if (pinch > 0 && d > 0) zoomAbout(mx, my, p.w, p.h, d / pinch);
+      pinch = d;
+    } else {
+      view.cx -= (p.x - prev.x) / view.k;
+      view.cy -= (p.y - prev.y) / view.k;
+      down.set(e.pointerId, { x: p.x, y: p.y });
+      hover = { x: p.x, y: p.y };
+    }
+    draw();
+  };
+  const up = (e: PointerEvent) => {
+    down.delete(e.pointerId);
+    if (down.size < 2) pinch = 0;
+  };
+  cv.onpointerup = up;
+  cv.onpointercancel = up;
+  cv.onpointerleave = (e) => {
+    if (e.pointerType !== "mouse") return; // a lifted finger keeps its readout
     hover = null;
     draw();
   };
 }
 
+function backToGrid(): void {
+  focus = -1;
+  cfg.seed = gridSeed;
+  writeConfig(cfg);
+  control();
+  void rebuild();
+}
+
 window.addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
-  if (e.key === "Escape" && focus >= 0) {
-    focus = -1;
-    cfg.seed = gridSeed;
-    writeConfig(cfg);
-    control();
-    void rebuild();
-  } else if (e.key === "r" || e.key === "R") set({ seed: Math.floor(Math.random() * 1e9) });
+  if (e.key === "Escape" && focus >= 0) backToGrid();
+  else if (e.key === "r" || e.key === "R") set({ seed: Math.floor(Math.random() * 1e9) });
   else if (e.key === "f" || e.key === "F") {
     view.k = 0;
     draw();

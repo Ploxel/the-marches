@@ -50,5 +50,27 @@ for (const g of readdirSync(join(root, "public/icons"))) {
   mkdirSync(join(out, "icons", g), { recursive: true });
   for (const f of readdirSync(join(root, "public/icons", g))) copyFileSync(join(root, "public/icons", g, f), join(out, "icons", g, f));
 }
+// The town lab (dev page) as one more single-file page, reading the same world files.
 rmSync(tmp, { recursive: true, force: true });
-console.log(`dist-tablet/the-marches.html ${(html.length / 1024).toFixed(0)} KB`);
+await build({
+  root,
+  base: "./",
+  logLevel: "warn",
+  publicDir: false,
+  build: { outDir: tmp, emptyOutDir: true, chunkSizeWarningLimit: 4000, rolldownOptions: { input: join(root, "town-lab.html"), output: { codeSplitting: false } } },
+});
+let lab = readFileSync(join(tmp, "town-lab.html"), "utf8");
+const labJs = readFileSync(join(tmp, "assets", readdirSync(join(tmp, "assets")).find((f) => f.endsWith(".js"))), "utf8");
+if (labJs.includes("</script")) throw new Error("lab bundle contains </script");
+lab = lab
+  .replace(/<!doctype html>\s*<html[^>]*>\s*<head>/i, "")
+  .replace(/<meta charset="UTF-8" \/>\s*/, "")
+  .replace(/<meta name="viewport"[^>]*>\s*/, "")
+  .replace(/<script type="module" crossorigin src="[^"]+"><\/script>\s*/, "")
+  .replace(/<\/head>\s*<body>/, "")
+  .replace(/<\/body>\s*<\/html>\s*$/, "");
+// Keep UTF-8 explicit: the lab's text has ·, →, × and m².
+lab = `<meta charset="utf-8">\n${lab.trim()}\n<script type="module">\n${labJs}\n</script>\n`;
+writeFileSync(join(out, "town-lab.html"), lab);
+rmSync(tmp, { recursive: true, force: true });
+console.log(`dist-tablet/the-marches.html ${(html.length / 1024).toFixed(0)} KB · town-lab.html ${(lab.length / 1024).toFixed(0)} KB`);
