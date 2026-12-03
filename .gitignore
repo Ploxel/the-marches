@@ -18,3 +18,4 @@ Thumbs.db
 .env
 dist-tablet
 vite.log
+.review/
