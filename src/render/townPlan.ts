@@ -372,6 +372,53 @@ function segDist(x: number, y: number, ax: number, ay: number, bx: number, by: n
   return Math.hypot(x - ax - t * dx, y - ay - t * dy);
 }
 
+/**
+ * Distance to the nearest of many segments (flat [ax, ay, bx, by, …]), bucketed on a grid of
+ * `cell` tiles and searched ring by ring: exactly the brute-force minimum, much faster.
+ */
+function nearestSegment(segs: number[], cell: number): (x: number, y: number) => number {
+  if (!segs.length) return () => Infinity;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let k = 0; k < segs.length; k += 2) {
+    x0 = Math.min(x0, segs[k]!);
+    x1 = Math.max(x1, segs[k]!);
+    y0 = Math.min(y0, segs[k + 1]!);
+    y1 = Math.max(y1, segs[k + 1]!);
+  }
+  const w = Math.floor((x1 - x0) / cell) + 1, h = Math.floor((y1 - y0) / cell) + 1;
+  const buckets: number[][] = Array.from({ length: w * h }, () => []);
+  for (let k = 0; k < segs.length; k += 4) {
+    const gx0 = Math.floor((Math.min(segs[k]!, segs[k + 2]!) - x0) / cell), gx1 = Math.floor((Math.max(segs[k]!, segs[k + 2]!) - x0) / cell);
+    const gy0 = Math.floor((Math.min(segs[k + 1]!, segs[k + 3]!) - y0) / cell), gy1 = Math.floor((Math.max(segs[k + 1]!, segs[k + 3]!) - y0) / cell);
+    for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) buckets[gy * w + gx]!.push(k);
+  }
+  const seen = new Int32Array(segs.length / 4);
+  let stamp = 0;
+  return (x, y) => {
+    stamp++;
+    let best = Infinity;
+    const qx = Math.floor((x - x0) / cell), qy = Math.floor((y - y0) / cell);
+    // Rings until the nearest found is closer than anything beyond the ring can be.
+    const far = Math.max(Math.abs(qx), Math.abs(qx - w), Math.abs(qy), Math.abs(qy - h)) + 1;
+    for (let ring = 0; ring <= far; ring++) {
+      if (best <= (ring - 1) * cell) break;
+      for (let gy = qy - ring; gy <= qy + ring; gy++) {
+        if (gy < 0 || gy >= h) continue;
+        const edgeRow = gy === qy - ring || gy === qy + ring;
+        for (let gx = qx - ring; gx <= qx + ring; gx += edgeRow || ring === 0 ? 1 : 2 * ring) {
+          if (gx < 0 || gx >= w) continue;
+          for (const k of buckets[gy * w + gx]!) {
+            if (seen[k >> 2] === stamp) continue;
+            seen[k >> 2] = stamp;
+            best = Math.min(best, segDist(x, y, segs[k]!, segs[k + 1]!, segs[k + 2]!, segs[k + 3]!));
+          }
+        }
+      }
+    }
+    return best;
+  };
+}
+
 /** Direction of a polygon's longest side. */
 function ridge(p: number[]): number {
   const le = longestEdge(p);
@@ -719,11 +766,7 @@ export function planTown(input: PlanInput): TownPlan {
   const buildings: Building[] = [];
   const roadSegs: number[] = [];
   for (const rd of roads) for (let k = 0; k + 3 < rd.pts.length; k += 2) roadSegs.push(rd.pts[k]!, rd.pts[k + 1]!, rd.pts[k + 2]!, rd.pts[k + 3]!);
-  const roadDist = (x: number, y: number) => {
-    let best = Infinity;
-    for (let k = 0; k < roadSegs.length; k += 4) best = Math.min(best, segDist(x, y, roadSegs[k]!, roadSegs[k + 1]!, roadSegs[k + 2]!, roadSegs[k + 3]!));
-    return best;
-  };
+  const roadDist = nearestSegment(roadSegs, P);
   const core = 2.4 * P;
   const plazaIds = new Set<number>();
   {

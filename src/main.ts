@@ -47,7 +47,7 @@ import { raiseChoice } from "./sim/game/choices";
 import { hasNewChoice, initChoiceModal, openChoice, renderChoices } from "./ui/choiceModal";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openCountyId, openMarket, openMenAtArms, openRaise, openWar, openWindow, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
-import { closeTopModal, gameMenuOpen, initMenus, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
+import { closeTopModal, gameMenuOpen, initMenus, hideMainMenu, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
 import { setMood } from "./ui/music";
 import { atWar as realmAtWar } from "./sim/game/economy";
 import { loadGame, saveBlocker, saveGame, type SaveFile } from "./sim/game/save";
@@ -176,6 +176,38 @@ async function bootstrap(): Promise<void> {
     (window as unknown as { marches: () => Session }).marches = () => session;
     // Dev: raise any event for the player (e.g. marchesEvent("plague", {county: 12})).
     (window as unknown as { marchesEvent: (id: string, data?: Record<string, number>) => unknown }).marchesEvent = (id, data = {}) => raiseChoice(session.state, id, session.state.playerId, data, 45);
+    // v0.7 town editor: dev server only, loaded on demand (never in a build).
+    const startScenario = async (towns?: TownDesign[]) => {
+      scenarioData ??= (await fetch(`${WORLD_URL}/kingdoms-534.json`).then((r) => r.json())) as ScenarioData;
+      closePanel();
+      session = newSession({ seed: 1, scenario: scenarioData, towns: towns ?? (await loadTownDesigns()) }, world, tiles);
+      if (towns) session.markers.setDesigns(towns);
+      hideMainMenu();
+      speed = 0;
+      setSpeedDisplay(0);
+    };
+    const openTownEditor = async () => {
+      if (!session.state.scenario) await startScenario();
+      const { openEditor } = await import("./editor/editor");
+      openEditor({
+        session: () => session,
+        tiles,
+        subgrid,
+        canvas: app.canvas,
+        baked: () => loadTownDesigns(),
+        restart: (towns) => startScenario(towns),
+        saveUrl: "/__towns534",
+      });
+    };
+    const dbg = document.getElementById("debugPanel");
+    if (dbg) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Town editor";
+      b.onclick = () => void openTownEditor();
+      dbg.appendChild(b);
+    }
+    if (new URLSearchParams(location.search).has("editor")) void openTownEditor();
   }
 
   let pendingSelectRaise = false;
