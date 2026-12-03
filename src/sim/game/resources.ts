@@ -89,12 +89,12 @@ export const RESOURCES: ResourceDef[] = [
   { id: "ivory", name: "Ivory", group: "valuables", price: 4, hidden: false, work: "hunt", region: 200, scarcity: 0.55, weight: (s) => (s.biome === SAVANNA || s.biome === TROP_RAIN ? 0.9 : 0) },
   { id: "horses", name: "Horses", group: "valuables", price: 3, hidden: false, work: "herd", region: 160, scarcity: 0.4, weight: (s) => (open(s) && (s.biome === GRASSLAND || s.biome === COLD_DESERT || s.biome === SAVANNA) ? 1.6 : 0) },
   // ---- Fantasy (always hidden, rare) ----
-  { id: "mithril", name: "Mithril", group: "fantasy", price: 20, hidden: true, work: "mine", region: 260, scarcity: 0.7, weight: (s) => (peaks(s) && s.h >= 75 ? 0.35 : 0) },
-  { id: "star_iron", name: "Star iron", group: "fantasy", price: 15, hidden: true, work: "mine", region: 300, scarcity: 0.9, weight: (s) => (s.terrain !== Terrain.Mountains ? 0.08 : 0) },
-  { id: "mana_crystals", name: "Mana crystals", group: "fantasy", price: 12, hidden: true, work: "mine", region: 240, scarcity: 0.85, weight: () => 0.12 },
-  { id: "elderwood", name: "Elderwood", group: "fantasy", price: 8, hidden: true, work: "cut", region: 220, scarcity: 0.8, weight: (s) => (is(s.biome, TEMP_DECIDUOUS, TEMP_RAIN, TROP_RAIN) ? 0.4 : 0) },
-  { id: "moonsilver", name: "Moonsilver", group: "fantasy", price: 10, hidden: true, work: "gather", region: 260, scarcity: 0.85, weight: (s) => (s.river ? 0.25 : 0) },
-  { id: "runestone", name: "Runestone", group: "fantasy", price: 9, hidden: true, work: "quarry", region: 240, scarcity: 0.7, weight: (s) => (peaks(s) ? 0.3 : 0) },
+  { id: "mithril", name: "Mithril", group: "fantasy", price: 60, hidden: true, work: "mine", region: 260, scarcity: 0.7, weight: (s) => (peaks(s) && s.h >= 75 ? 0.35 : 0) },
+  { id: "star_iron", name: "Star iron", group: "fantasy", price: 45, hidden: true, work: "mine", region: 300, scarcity: 0.9, weight: (s) => (s.terrain !== Terrain.Mountains ? 0.08 : 0) },
+  { id: "mana_crystals", name: "Mana crystals", group: "fantasy", price: 30, hidden: true, work: "mine", region: 240, scarcity: 0.85, weight: () => 0.12 },
+  { id: "elderwood", name: "Elderwood", group: "fantasy", price: 15, hidden: true, work: "cut", region: 220, scarcity: 0.8, weight: (s) => (is(s.biome, TEMP_DECIDUOUS, TEMP_RAIN, TROP_RAIN) ? 0.4 : 0) },
+  { id: "moonsilver", name: "Moonsilver", group: "fantasy", price: 25, hidden: true, work: "gather", region: 260, scarcity: 0.85, weight: (s) => (s.river ? 0.25 : 0) },
+  { id: "runestone", name: "Runestone", group: "fantasy", price: 15, hidden: true, work: "quarry", region: 240, scarcity: 0.7, weight: (s) => (peaks(s) ? 0.3 : 0) },
   { id: "spirit_herbs", name: "Spirit herbs", group: "fantasy", price: 6, hidden: true, work: "gather", region: 220, scarcity: 0.8, weight: (s) => (s.biome === WETLAND || forest(s.biome) ? 0.3 : 0) },
   { id: "obsidian", name: "Obsidian and deepglass", group: "fantasy", price: 5, hidden: true, work: "quarry", region: 240, scarcity: 0.85, weight: (s) => (peaks(s) && s.h >= 70 ? 0.4 : 0) },
 ];
@@ -123,13 +123,15 @@ const BOOST: Record<string, number> = {
   sheep: 0.4, // user 2026-12-02: far too many goats in the hills
   vines: 6, mushrooms: 4, hemp: 5, pitch: 2, iron: 3, tin: 4, copper: 6, silver: 10, gold: 5,
   salt: 6, silk: 5, spices: 2, incense: 2, amber: 5, pearls: 5, gems: 14, marble: 16, ivory: 2,
-  mithril: 60, star_iron: 3, mana_crystals: 2, elderwood: 8, moonsilver: 14, runestone: 14, obsidian: 14, spirit_herbs: 2,
+  // v0.6 (user): the arcane goods of the lore are a handful of famous deposits, worth a war.
+  mithril: 10, star_iron: 0.55, mana_crystals: 1.2, elderwood: 2, moonsilver: 8, runestone: 2.3, obsidian: 3.7, spirit_herbs: 0.7,
 };
 /** Regions are softened: value noise rarely reaches its extremes, so the scarcity cut is eased by this much. */
 const SCARCITY_EASE = 0.22;
 
-/** A casilla with no resource at all: weight of "nothing" against the rest. */
-const NOTHING = (s: Spot) => (s.terrain === Terrain.Mountains ? 3 : s.biome === HOT_DESERT || s.biome === 11 ? 4 : 1.2);
+/** A casilla with no resource at all: weight of "nothing" against the rest. v0.6 (user): about half the land is plain. */
+const EMPTY_FACTOR = 7;
+const NOTHING = (s: Spot) => EMPTY_FACTOR * (s.terrain === Terrain.Mountains ? 3 : s.biome === HOT_DESERT || s.biome === 11 ? 4 : 1.2);
 
 /** Resource index + 1 per casilla (0 = none). */
 export function generateResources(state: GameState): Uint8Array {

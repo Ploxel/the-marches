@@ -161,6 +161,8 @@ function routeOpen(state: GameState, r: TradeRoute, hostile: Set<number>): boole
   return true;
 }
 
+const NEW_TRADE_PATHS_PER_MONTH = 400;
+
 /** Segments of a path that still lack a road, in order. */
 const missingRoads = (state: GameState, path: number[]) => {
   const out: [number, number][] = [];
@@ -185,6 +187,9 @@ function wearTrack(state: GameState, a: number, b: number, owner: number): void 
 export function wearTracksTick(state: GameState): void {
   const markets = state.markets ?? [];
   if (!state.cellMarket) return;
+  // v0.6: a world of thousands of towns would find all their ways in one day (a stall): a few
+  // hundred a month, the rest the months after.
+  let budget = NEW_TRADE_PATHS_PER_MONTH;
   for (let t = 0; t < state.geo.count; t++) {
     const owner = state.countyOwner[t]!;
     const k = state.counties[t]!;
@@ -192,7 +197,10 @@ export function wearTracksTick(state: GameState): void {
     const m = state.cellMarket[t]!;
     const centre = markets[m]?.centre ?? -1;
     if (centre < 0 || centre === t || !tradeRelation(state, owner, state.countyOwner[centre]!)) continue;
-    if (!k.tradePath) k.tradePath = landPath(state, t, centre, (x) => x === m)?.path;
+    if (!k.tradePath) {
+      if (budget-- <= 0) continue;
+      k.tradePath = landPath(state, t, centre, (x) => x === m)?.path;
+    }
     if (!k.tradePath) continue;
     // Two stretches a month, from the town outward.
     for (const gap of missingRoads(state, k.tradePath).slice(0, 2)) wearTrack(state, gap[0], gap[1], owner);

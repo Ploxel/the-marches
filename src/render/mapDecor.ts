@@ -20,7 +20,11 @@ const MOUNTAIN_INK = 0x3b3127;
 const MOUNTAIN_LIGHT = 0xd9cfbf;
 const MOUNTAIN_SHADE = 0x8c7f6e;
 const RELIEF_FROM = 1.3; // px per tile
+/** Trees only from here (px per tile): further out they are specks, and ~95k sprites cost every frame. */
+const TREES_FROM = 2.2;
 const TREE_PX = 0.075; // tiles per tree-sprite pixel
+/** Trees are kept in square chunks (tiles) so only those in view are walked and drawn. */
+const TREE_CHUNK = 40;
 
 function hash(i: number): number {
   let h = (i * 374761393 + 668265263) | 0;
@@ -59,6 +63,8 @@ export class MapDecor {
   readonly over = new Container();
   private relief = new Graphics();
   private trees = new Container();
+  private treeChunks: { c: Container; x0: number; y0: number; x1: number; y1: number }[] = [];
+  private viewKey = "";
   private coast = new Graphics();
   private names = new Container();
   private coastLines: Float32Array[] = [];
@@ -96,6 +102,9 @@ export class MapDecor {
     }
 
     this.drawRelief();
+    // Rows top to bottom, so a chunk further down is drawn over the one above it.
+    this.treeChunks.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+    for (const k of this.treeChunks) this.trees.addChild(k.c);
     this.placeNames(tiles);
   }
 
@@ -116,6 +125,21 @@ export class MapDecor {
       if (!cellAt.has(key) || hash(c) < 0.5) cellAt.set(key, c);
     }
     const items = [...cellAt.values()].sort((a, b) => w.cy[a]! - w.cy[b]!); // back to front
+    const chunkCols = Math.ceil(w.width / TREE_CHUNK);
+    const chunks = new Map<number, Container>();
+    const chunkAt = (x: number, y: number) => {
+      const cx = Math.max(0, Math.floor(x / TREE_CHUNK)), cy = Math.max(0, Math.floor(y / TREE_CHUNK));
+      const key = cy * chunkCols + cx;
+      let c = chunks.get(key);
+      if (!c) {
+        c = new Container();
+        c.visible = false;
+        chunks.set(key, c);
+        // A tree can lean a few tiles out of its chunk: pad the box used for culling.
+        this.treeChunks.push({ c, x0: cx * TREE_CHUNK - 4, y0: cy * TREE_CHUNK - 4, x1: (cx + 1) * TREE_CHUNK + 4, y1: (cy + 1) * TREE_CHUNK + 4 });
+      }
+      return c;
+    };
     for (const c of items) {
       const t = w.terrain[c]!;
       const x = w.cx[c]! + (hash(c * 3) - 0.5) * 2;
@@ -147,7 +171,7 @@ export class MapDecor {
           tree.anchor.set(0.5, 0.9);
           tree.position.set(tx, ty);
           tree.scale.set(TREE_PX * (0.85 + hash(c * 41 + k) * 0.35));
-          this.trees.addChild(shadow, tree);
+          chunkAt(x, y).addChild(shadow, tree);
         }
       }
     }
@@ -228,8 +252,15 @@ export class MapDecor {
     });
   }
 
-  /** Line widths and name visibility follow the zoom. */
-  update(pxPerTile: number): void {
+  /** Line widths and name visibility follow the zoom; tree chunks follow the view. */
+  update(pxPerTile: number, view?: { x0: number; y0: number; x1: number; y1: number }): void {
+    if (view && pxPerTile >= TREES_FROM) {
+      const vk = `${Math.floor(view.x0 / 8)},${Math.floor(view.y0 / 8)},${Math.ceil(view.x1 / 8)},${Math.ceil(view.y1 / 8)}`;
+      if (vk !== this.viewKey) {
+        this.viewKey = vk;
+        for (const k of this.treeChunks) k.c.visible = k.x1 >= view.x0 && k.x0 <= view.x1 && k.y1 >= view.y0 && k.y0 <= view.y1;
+      }
+    }
     const key = Math.round(Math.log2(pxPerTile) * 3);
     if (key === this.zoomKey) return;
     this.zoomKey = key;
@@ -256,7 +287,7 @@ export class MapDecor {
     this.coast.stroke({ width: 1.1 * inv, color: COAST_INK, alpha: 0.7, cap: "square" });
 
     this.relief.visible = pxPerTile >= RELIEF_FROM;
-    this.trees.visible = this.relief.visible;
+    this.trees.visible = pxPerTile >= TREES_FROM;
     // Fade in as you zoom in; step back again at street level so towns read clearly.
     this.relief.alpha = Math.min(1, (pxPerTile - RELIEF_FROM) / 0.8 + 0.2) * (pxPerTile > 10 ? Math.max(0.35, 1 - (pxPerTile - 10) / 20) : 1);
     this.trees.alpha = this.relief.alpha;

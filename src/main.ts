@@ -730,7 +730,10 @@ async function bootstrap(): Promise<void> {
     const day = state.tick + dayFrac;
     const moon = moonlight(day);
     session.sun.update(dayFrac * 24, daylight && state.phase === "play", dt / 1000, moon);
-    session.weather.update(day, performance.now(), camera.scale);
+    {
+      const a = camera.screenToTile(0, 0), b = camera.screenToTile(window.innerWidth, window.innerHeight);
+      session.weather.update(day, performance.now(), camera.scale, { x0: a.x, y0: a.y, x1: b.x, y1: b.y });
+    }
     // Town lights: as dark as it is at the view's centre (local solar time), when day and night show.
     const viewX = camera.screenToTile(window.innerWidth / 2, 0).x / state.world.width;
     const localHour = dayFrac * 24 + (Math.max(0, Math.min(1, viewX)) - 0.5) * 4;
@@ -750,7 +753,6 @@ async function bootstrap(): Promise<void> {
     lastZoomKey = zoomKey;
     if (zoomed || frame % 5 === 0) session.borders.update(camera.scale);
     session.titleHighlight.update(state.phase === "play" ? openCountyId() : -1, camera.scale);
-    session.decor.update(camera.scale);
     // Realm colour steps back when zoomed in so the land and towns show (borders stay).
     const fade = camera.scale <= 2.5 ? 1 : 1 - (camera.scale - 2.5) / 9;
     session.territory.alpha = Math.max(overlay.mapMode === "political" ? 0.28 : 0.6, fade);
@@ -761,6 +763,7 @@ async function bootstrap(): Promise<void> {
     const tl = camera.screenToTile(0, 0);
     const br = camera.screenToTile(window.innerWidth, window.innerHeight);
     const view = { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y };
+    session.decor.update(camera.scale, view);
     session.rivers.update(camera.scale, view);
     session.resIcons.update(overlay.mapMode === "resources", camera.scale, view);
     session.weatherIcons.update(camera.scale, view);

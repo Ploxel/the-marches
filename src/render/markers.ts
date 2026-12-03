@@ -305,6 +305,7 @@ export class Markers {
     const kind = t.rural ? undefined : county.kind;
     const has = (b: string) => hasDistrict(county, b as never);
     const ground = this.ground;
+    if (view && (t.x + 12 < view.x0 || t.x - 12 > view.x1 || t.y + 12 < view.y0 || t.y - 12 > view.y1)) return;
     const noPlanYet = lod > 0 && !this.layouts.has(`${t.id}:${this.seatOf(t) ?? ""}`) && this.planBudget <= 0;
     if (noPlanYet) this.plansPending = true;
     if (lod === 0 || noPlanYet) {
@@ -771,21 +772,41 @@ export class Markers {
   redrawSettlements(pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null = null): void {
     const { state } = this;
     const lod = pxPerTile < LOD1 ? 0 : pxPerTile < LOD2 ? 1 : 2;
-    let sig = `${lod}|`;
-    let siteSig = "";
+    // A numeric fingerprint of what is drawn (v0.6: a 33k-casilla string every 15 frames was a stall).
+    // Up close only the casillas around the view count: a town growing far away needs no redraw.
+    // Drawn around the view with a margin wider than the view may move before the next redraw.
+    const cell = lod === 2 ? 40 : lod === 1 ? 120 : 200;
+    const m = Math.max(20, cell * 0.6);
+    const pad = view ? { x0: view.x0 - m, y0: view.y0 - m, x1: view.x1 + m, y1: view.y1 + m } : null;
+    const geo = state.geo.counties;
+    let h = Math.imul(lod + 1, 0x9e3779b1);
+    const mix = (v: number) => {
+      h = Math.imul(h ^ (v | 0), 0x85ebca6b);
+      h ^= h >>> 13;
+    };
     for (let c = 0; c < state.countyOwner.length; c++) {
-      const owner = state.countyOwner[c]!;
       const county = state.counties[c]!;
-      for (const h of county.holdings) siteSig += `${h.id},`;
+      if (pad) {
+        const g = geo[c]!;
+        if (g.x < pad.x0 - 12 || g.x > pad.x1 + 12 || g.y < pad.y0 - 12 || g.y > pad.y1 + 12) continue;
+      }
+      const owner = state.countyOwner[c]!;
+      for (const hd of county.holdings) mix(hd.id);
       if (!owner) continue;
       // Redraw when a town gains or loses a roof (one roof ≈ PEOPLE_PER_ROOF people) or changes.
-      sig += `${c}:${owner}:${Math.round(county.population / PEOPLE_PER_ROOF)}:${Math.round(county.peak / PEOPLE_PER_ROOF)}:${county.kind.charAt(0)}${county.holdings.reduce((n, h) => n + (h.districts?.length ?? 0) + (h.level ?? 1), 0)}:${county.holdings.map((h) => (h.daysLeft > 0 ? "b" : h.kind.charAt(0))).join("")},`;
+      mix(c);
+      mix(owner);
+      mix(Math.round(county.population / PEOPLE_PER_ROOF));
+      mix(Math.round(county.peak / PEOPLE_PER_ROOF));
+      mix(county.kind.charCodeAt(0));
+      for (const hd of county.holdings) {
+        mix((hd.districts?.length ?? 0) + (hd.level ?? 1));
+        mix(hd.daysLeft > 0 ? 98 : hd.kind.charCodeAt(0));
+      }
     }
-    sig += `s${siteSig}`;
-    sig += `z${Math.round(Math.log2(pxPerTile) * 3)}`;
+    let sig = `${lod}|${h}|z${Math.round(Math.log2(pxPerTile) * 3)}`;
     // Mid and near detail depend on what is on screen: rebuild when the view moves a lot.
-    if (lod > 0 && view) {
-      const cell = lod === 2 ? 40 : 120;
+    if (view) {
       sig += `v${Math.round(view.x0 / cell)},${Math.round(view.y0 / cell)}`;
     }
     if (sig === this.signature) {
@@ -800,7 +821,6 @@ export class Markers {
     this.top.clear();
     this.chimneys = [];
     this.lights.clear();
-    const pad = view ? { x0: view.x0 - 20, y0: view.y0 - 20, x1: view.x1 + 20, y1: view.y1 + 20 } : null;
     const live = new Set<number>();
     for (let c = 0; c < state.countyOwner.length; c++) {
       const owner = state.countyOwner[c]!;

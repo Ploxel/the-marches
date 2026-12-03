@@ -23,6 +23,14 @@ const hash = (i: number) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
+/** A rectangle of layer pixels, x1/y1 exclusive. */
+interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 class Layer {
   readonly canvas = document.createElement("canvas");
   readonly ctx: CanvasRenderingContext2D;
@@ -41,8 +49,9 @@ class Layer {
     this.sprite.height = H;
     this.sprite.eventMode = "none";
   }
-  flush(): void {
-    this.ctx.putImageData(this.img, 0, 0);
+  flush(r?: Rect): void {
+    if (r) this.ctx.putImageData(this.img, 0, 0, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+    else this.ctx.putImageData(this.img, 0, 0);
     this.tex.source.update();
   }
 }
@@ -89,8 +98,8 @@ export class WeatherLayer {
     return this.clouds.sprite;
   }
 
-  /** `day`: fractional game day; `now`: ms; `pxPerTile`: zoom. */
-  update(day: number, now: number, pxPerTile: number): void {
+  /** `day`: fractional game day; `now`: ms; `pxPerTile`: zoom; `view`: visible tiles (clouds are repainted only there). */
+  update(day: number, now: number, pxPerTile: number, view?: { x0: number; y0: number; x1: number; y1: number }): void {
     // Seasons change slowly: once a game day, at most twice a second.
     const d = Math.floor(day);
     if (d !== this.seasonDay && now - this.seasonAt > 500) {
@@ -103,7 +112,7 @@ export class WeatherLayer {
     if (key !== this.cloudKey && now - this.cloudAt > 120) {
       this.cloudKey = key;
       this.cloudAt = now;
-      this.paintClouds(day);
+      this.paintClouds(day, view && this.rectOf(view));
     }
     this.clouds.sprite.alpha = pxPerTile <= 6 ? 1 : Math.max(0.2, 1 - (pxPerTile - 6) / 20);
   }
@@ -153,11 +162,24 @@ export class WeatherLayer {
   }
 
   private flashSeed = 0;
+  /** Up close only the view (and a margin) is repainted; the rest of the layer is off screen. */
+  private rectOf(view: { x0: number; y0: number; x1: number; y1: number }): Rect | undefined {
+    const M = 6;
+    const r = {
+      x0: Math.max(0, Math.floor(view.x0 / STEP) - M),
+      y0: Math.max(0, Math.floor(view.y0 / STEP) - M),
+      x1: Math.min(this.w, Math.ceil(view.x1 / STEP) + M),
+      y1: Math.min(this.h, Math.ceil(view.y1 / STEP) + M),
+    };
+    if (r.x1 <= r.x0 || r.y1 <= r.y0) return undefined;
+    return (r.x1 - r.x0) * (r.y1 - r.y0) > this.w * this.h * 0.6 ? undefined : r;
+  }
 
-  private paintClouds(day: number): void {
+  private paintClouds(day: number, r?: Rect): void {
     const px = this.clouds.img.data;
     this.flashSeed = (this.flashSeed + 7919) | 0; // a new set of flashes each repaint
-    for (let sy = 0; sy < this.h; sy++) for (let sx = 0; sx < this.w; sx++) {
+    const x0 = r?.x0 ?? 0, y0 = r?.y0 ?? 0, x1 = r?.x1 ?? this.w, y1 = r?.y1 ?? this.h;
+    for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) {
       const k = sy * this.w + sx;
       const p = k * 4;
       const x = sx * STEP + 2, y = sy * STEP + 2;
@@ -179,6 +201,6 @@ export class WeatherLayer {
       px[p + 2] = 246 - 104 * dark;
       px[p + 3] = Math.min(0.6, cover * 0.3 + dark * 0.24) * 255;
     }
-    this.clouds.flush();
+    this.clouds.flush(r);
   }
 }
