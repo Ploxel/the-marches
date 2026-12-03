@@ -79,3 +79,6 @@ Phases as shipped (the build order became T1 format → T2 sim sprawl → T3 edi
 - Audit 534 (24 months, full mode), pop + levies: before 2.983M → 2.910M (flat after year 1); with the 40 baked
   towns 3.053M → 2.917M — same end, but year 2 is not flat (2.996M → 2.917M) and hunger at m24 is 45K vs 26K:
   more wars and more levies raised by the bigger capitals. Peace-mode numbers below.
+- Peace mode (AI thinking off, so no war divergence), 40 baked towns vs before: 24.54 vs 24.53 ms/day (+0.0%);
+  population 3.053M → 3.156M (+3.4%) vs 2.983M → 3.087M (+3.5%) — no structural bleed. The full-mode year-2 decline
+  is war-driven (bigger capitals raise more levies: 105K vs 38K at m24). Worth watching in the next balance pass.
