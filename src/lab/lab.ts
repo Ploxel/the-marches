@@ -1,0 +1,664 @@
+// Town lab (v0.7, dev tool): the town generator on its own — no game, no sim — to try changes
+// to it and see them at once, in real units. Open /town-lab.html on the dev server.
+//
+// - Sites: synthetic (flat, river, coast, estuary, lake, pass) or real (a world cell, or a baked town
+//   from towns-534.json) with the world's water, cells ("casillas") and roads.
+// - A grid of seeds side by side; click one for a large view with pan, zoom and a readout under the mouse.
+// - Numbers per plan in metres and km (1 tile = kmPerTile km, 1 subcell = 1/32 tile), timings, a fingerprint.
+// - Baseline: freeze the current plans (fingerprints, numbers, images); after a code change every panel
+//   says whether it changed and by how much; hold B to see the baseline image.
+// Settings live in the URL, so a reload (Vite reloads on every edit of the generator) keeps them.
+import { loadWorld } from "../render/loadWorld";
+import { cellDesignGeo } from "../render/townDesign";
+import { polyArea, type WardKind } from "../render/townPlan";
+import { EMPTY_CELL, ROAD_CELL } from "../render/townGrid";
+import { SubGrid, SUB } from "../sim/world/subcells";
+import type { World, WorldTiles } from "../sim/world/world";
+import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "../sim/world/townDesign";
+import { settlementTier, tierName } from "../sim/game/towns";
+import { runLab, type LabRun, type LabSettings } from "./run";
+import { subcellMetres, type PlanStats } from "./stats";
+import { SYNTHETIC, syntheticSite, type Site, type SyntheticKind } from "./terrain";
+
+const WORLD_URL = `${import.meta.env.BASE_URL}world/avantrere`;
+const WARD_COLOR: Record<WardKind, string> = {
+  market: "#e8c560", castle: "#8d8f9e", cathedral: "#b6a6dd", merchant: "#d8843e", patriciate: "#5c83cc",
+  craft: "#a8653a", common: "#c9b98e", military: "#c8423e", slum: "#7f6450", farm: "#93b45e",
+};
+const LAYERS = ["wards", "lots", "unshown", "roads", "wall", "water", "cells", "tiles", "subcells", "marks"] as const;
+type Layer = (typeof LAYERS)[number];
+
+interface Config extends LabSettings {
+  site: string; // synthetic kind, "cell:N" or "baked:N"
+  grid: number;
+  roads: number;
+  riverWidth: number;
+  view: "plan" | "raster";
+  zoom: number; // px per tile; 0 = fit
+  layers: Layer[];
+}
+
+const DEFAULT: Config = {
+  site: "river", seed: 1, grid: 4, pop: 3000, variant: "radial", rural: false, density: 0.5, extraCells: 0, reach: 0,
+  roads: 4, riverWidth: 2, view: "plan", zoom: 0, layers: ["wards", "lots", "roads", "wall", "water", "cells", "tiles", "marks"],
+};
+
+function readConfig(): Config {
+  const c: Config = { ...DEFAULT, layers: DEFAULT.layers.slice() };
+  const q = new URLSearchParams(location.hash.slice(1));
+  for (const [k, v] of q) {
+    if (!(k in c)) continue;
+    const cur = (c as unknown as Record<string, unknown>)[k];
+    if (k === "layers") c.layers = v.split(",").filter((x): x is Layer => (LAYERS as readonly string[]).includes(x));
+    else if (k === "seat") c.seat = (v || undefined) as SeatKind | undefined;
+    else if (typeof cur === "number") (c as unknown as Record<string, number>)[k] = Number(v);
+    else if (typeof cur === "boolean") (c as unknown as Record<string, boolean>)[k] = v === "1";
+    else (c as unknown as Record<string, string>)[k] = v;
+  }
+  return c;
+}
+
+function writeConfig(c: Config): void {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(c)) {
+    if (v === undefined) continue;
+    q.set(k, Array.isArray(v) ? v.join(",") : typeof v === "boolean" ? (v ? "1" : "0") : String(v));
+  }
+  history.replaceState(null, "", `#${q}`);
+}
+
+// ---------- world (real sites), loaded on demand ----------
+
+let worldP: Promise<{ world: World; tiles: WorldTiles; grid: SubGrid; baked: TownDesign[] }> | null = null;
+function realWorld() {
+  worldP ??= (async () => {
+    const { world, tiles } = await loadWorld(WORLD_URL);
+    let baked: TownDesign[] = [];
+    try {
+      baked = parseTownFile(await (await fetch(`${WORLD_URL}/towns-534.json`)).json()).towns;
+    } catch {
+      /* no baked towns */
+    }
+    return { world, tiles, grid: new SubGrid(world, tiles), baked };
+  })();
+  return worldP;
+}
+
+let kmPerTile = 4; // Avantrère; replaced by the world's once loaded
+
+async function siteOf(c: Config): Promise<{ site: Site; design?: TownDesign; world?: World; tiles?: WorldTiles }> {
+  const [kind, num] = c.site.split(":");
+  if (kind === "cell" || kind === "baked") {
+    const { world, tiles, grid, baked } = await realWorld();
+    kmPerTile = world.kmPerTile;
+    const cell = Number(num);
+    if (!(cell >= 0 && cell < world.cellCount) || world.water[cell]) throw new Error(`Cell ${num} is water or off the map.`);
+    const design = kind === "baked" ? baked.find((d) => d.cell === cell) : undefined;
+    if (kind === "baked" && !design) throw new Error(`No baked design at cell ${cell}.`);
+    const x = design ? design.centre[0] : world.cx[cell]!, y = design ? design.centre[1] : world.cy[cell]!;
+    const geo = cellDesignGeo(world, tiles, grid, cell, x, y, design?.holding ?? c.seat, design ? !!design.rural : c.rural);
+    return { site: { label: `${kind} ${cell}`, x, y, geo, isWaterSub: (sx, sy) => grid.isWaterSub(sx, sy), cell }, design, world, tiles };
+  }
+  return { site: syntheticSite((SYNTHETIC as readonly string[]).includes(kind!) ? (kind as SyntheticKind) : "flat", { roads: c.roads, riverWidth: c.riverWidth }) };
+}
+
+// ---------- baseline ----------
+
+interface BaseEntry { hash: string; stats: PlanStats; planMs: number; img?: string }
+const BASE_KEY = "marches.townLab.baseline.v1";
+const settingsKey = (c: Config) => JSON.stringify([c.site, c.pop, c.variant, c.seat ?? "", c.rural, c.density, c.extraCells, c.reach, c.roads, c.riverWidth]);
+function loadBaseline(): { key: string; seeds: Record<string, BaseEntry> } | null {
+  try {
+    return JSON.parse(localStorage.getItem(BASE_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+// ---------- page ----------
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const cfg = readConfig();
+let runs: { seed: number; run: LabRun }[] = [];
+let ctx: { site: Site; design?: TownDesign; world?: World; tiles?: WorldTiles } | null = null;
+let focus = -1; // the panel shown large, or −1 for the grid
+let gridSeed = 0; // the grid's first seed while one panel is shown large
+let view = { cx: 0, cy: 0, k: 0 }; // focus view: centre (tiles), px per tile
+let showBase = false;
+let hover: { x: number; y: number } | null = null;
+
+function control(): void {
+  const side = $("side");
+  side.innerHTML = "";
+  const row = (label: string, el: HTMLElement, tip = "") => {
+    const r = document.createElement("label");
+    r.className = "row";
+    r.title = tip;
+    r.append(Object.assign(document.createElement("span"), { textContent: label }), el);
+    side.append(r);
+  };
+  const num = (key: keyof Config, min: number, max: number, step: number, tip: string) => {
+    const i = Object.assign(document.createElement("input"), { type: "number", min: String(min), max: String(max), step: String(step), value: String(cfg[key] ?? "") });
+    i.onchange = () => set({ [key]: Number(i.value) } as Partial<Config>);
+    row(String(key), i, tip);
+  };
+  const sel = (key: keyof Config, opts: string[], tip: string, labels?: string[]) => {
+    const s = document.createElement("select");
+    opts.forEach((o, k) => s.append(new Option(labels?.[k] ?? (o || "—"), o)));
+    s.value = String(cfg[key] ?? "");
+    s.onchange = () => set({ [key]: key === "grid" ? Number(s.value) : s.value || undefined } as Partial<Config>);
+    row(String(key), s, tip);
+  };
+  side.append(Object.assign(document.createElement("h1"), { textContent: "Town lab" }));
+  side.append(Object.assign(document.createElement("div"), { className: "muted", textContent: "The generator alone. Edit src/render/townPlan.ts: the page reloads with the same settings." }));
+  side.append(Object.assign(document.createElement("h2"), { textContent: "Site" }));
+  const site = document.createElement("select");
+  for (const s of SYNTHETIC) site.append(new Option(`synthetic: ${s}`, s));
+  site.append(new Option("real cell…", "cell"));
+  site.append(new Option("baked town…", "baked"));
+  site.value = cfg.site.includes(":") ? cfg.site.split(":")[0]! : cfg.site;
+  const cellIn = Object.assign(document.createElement("input"), { type: "number", placeholder: "world cell", value: cfg.site.split(":")[1] ?? "18586", style: "width:90px" });
+  const bakedSel = document.createElement("select");
+  const applySite = () => {
+    const k = site.value;
+    cellIn.style.display = k === "cell" ? "" : "none";
+    bakedSel.style.display = k === "baked" ? "" : "none";
+    if (k === "cell") set({ site: `cell:${cellIn.value || 18586}` });
+    else if (k === "baked") {
+      if (bakedSel.value) set({ site: `baked:${bakedSel.value}` });
+      else
+        void realWorld().then(({ baked }) => {
+          bakedSel.innerHTML = "";
+          for (const d of baked) bakedSel.append(new Option(`${d.name ?? d.id} (${d.cells.length} cells)`, String(d.cell)));
+          const want = cfg.site.startsWith("baked:") ? cfg.site.split(":")[1]! : String(baked[0]?.cell ?? "");
+          bakedSel.value = want;
+          set({ site: `baked:${bakedSel.value}`, ...(cfg.site.startsWith("baked:") ? {} : { seed: baked.find((d) => String(d.cell) === bakedSel.value)?.seed ?? cfg.seed }) });
+        });
+    } else set({ site: k });
+  };
+  site.onchange = applySite;
+  cellIn.onchange = applySite;
+  bakedSel.onchange = () => {
+    void realWorld().then(({ baked }) => set({ site: `baked:${bakedSel.value}`, seed: baked.find((d) => String(d.cell) === bakedSel.value)?.seed ?? cfg.seed }));
+  };
+  row("site", site, "Synthetic ground, a real world cell, or a baked town from towns-534.json");
+  const extra = document.createElement("span");
+  extra.append(cellIn, bakedSel);
+  side.append(extra);
+  cellIn.style.display = site.value === "cell" ? "" : "none";
+  bakedSel.style.display = site.value === "baked" ? "" : "none";
+  if (site.value === "baked")
+    void realWorld().then(({ baked }) => {
+      for (const d of baked) bakedSel.append(new Option(`${d.name ?? d.id} (${d.cells.length} cells)`, String(d.cell)));
+      bakedSel.value = cfg.site.split(":")[1] ?? "";
+    });
+  if (!cfg.site.includes(":")) {
+    num("roads", 2, 6, 1, "Synthetic: ways out of town");
+    num("riverWidth", 1, 8, 1, "Synthetic: river width in subcells (1 subcell = 125 m in Avantrère)");
+    num("reach", 0, 12, 0.5, "Synthetic: how far the town may spread (tiles; 0 = one cell)");
+  } else if (cfg.site.startsWith("cell:")) num("extraCells", 0, 7, 1, "Real cell: the town also covers this many neighbouring cells");
+
+  side.append(Object.assign(document.createElement("h2"), { textContent: "Town" }));
+  const seedRow = document.createElement("span");
+  const seed = Object.assign(document.createElement("input"), { type: "number", value: String(cfg.seed), style: "width:110px" });
+  seed.onchange = () => set({ seed: Number(seed.value) });
+  const reroll = Object.assign(document.createElement("button"), { textContent: "Reroll (R)" });
+  reroll.onclick = () => set({ seed: Math.floor(Math.random() * 1e9) });
+  seedRow.append(seed, reroll);
+  row("seed", seedRow, "First seed; panels show seed, seed+1, …");
+  num("pop", 50, 60000, 50, "People: how many lots stand, and whether it is walled");
+  if (!cfg.site.startsWith("baked:")) {
+    sel("variant", [...LAYOUT_VARIANTS], "Layout variant");
+    sel("seat", ["", "city", "castle", "temple"], "Seat holding kind");
+    const rural = Object.assign(document.createElement("input"), { type: "checkbox", checked: cfg.rural });
+    rural.onchange = () => set({ rural: rural.checked });
+    row("rural", rural, "A farming hamlet");
+    num("density", 0, 1, 0.05, "How full of buildings the wards are (0.5 = default)");
+  }
+  side.append(Object.assign(document.createElement("h2"), { textContent: "View" }));
+  sel("grid", ["1", "4", "9", "16"], "Seeds side by side");
+  sel("view", ["plan", "raster"], "Polygons, or the subcell grid the game lays them on");
+  num("zoom", 0, 2000, 10, "Pixels per tile (0 = fit). 1 tile = 4 km");
+  const layers = document.createElement("div");
+  layers.className = "layers";
+  for (const l of LAYERS) {
+    const lab = document.createElement("label");
+    const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: cfg.layers.includes(l) });
+    cb.onchange = () => set({ layers: cb.checked ? [...cfg.layers, l] : cfg.layers.filter((x) => x !== l) });
+    lab.append(cb, ` ${l}`);
+    layers.append(lab);
+  }
+  side.append(layers);
+  side.append(Object.assign(document.createElement("h2"), { textContent: "Baseline" }));
+  const b1 = Object.assign(document.createElement("button"), { textContent: "Set baseline", title: "Freeze these plans: after a code change each panel says what changed" });
+  b1.onclick = () => setBaseline();
+  const b2 = Object.assign(document.createElement("button"), { textContent: "Clear" });
+  b2.onclick = () => {
+    localStorage.removeItem(BASE_KEY);
+    draw();
+  };
+  const b3 = Object.assign(document.createElement("button"), { textContent: "Bench ×10", title: "Time every panel ten times" });
+  b3.onclick = () => bench();
+  const b4 = Object.assign(document.createElement("button"), { textContent: "Copy stats", title: "Copy the numbers of every panel (JSON)" });
+  b4.onclick = () => void navigator.clipboard?.writeText(JSON.stringify(runs.map((r) => ({ seed: r.seed, hash: r.run.hash, planMs: +r.run.planMs.toFixed(2), rasterMs: +r.run.rasterMs.toFixed(2), ...r.run.stats })), null, 2));
+  side.append(b1, b2, b3, b4);
+  const base = loadBaseline();
+  side.append(Object.assign(document.createElement("div"), { className: "muted", textContent: base ? (base.key === settingsKey(cfg) ? `Baseline set for these settings (${Object.keys(base.seeds).length} seeds). Hold B to see it.` : "Baseline is for other settings.") : "No baseline." }));
+  side.append(Object.assign(document.createElement("div"), { id: "summary" }));
+  side.append(Object.assign(document.createElement("div"), { className: "muted keys", innerHTML: "Click a panel: large view (wheel zooms, drag pans, Esc back). R reroll · B baseline · F fit." }));
+}
+
+function set(p: Partial<Config>): void {
+  Object.assign(cfg, p);
+  writeConfig(cfg);
+  control();
+  void rebuild();
+}
+
+async function rebuild(): Promise<void> {
+  const err = $("err");
+  err.textContent = "";
+  try {
+    $("status").textContent = cfg.site.includes(":") ? "Loading the world…" : "";
+    ctx = await siteOf(cfg);
+    $("status").textContent = "";
+    const seeds = focus >= 0 ? [cfg.seed] : Array.from({ length: cfg.grid }, (_, i) => cfg.seed + i);
+    runs = seeds.map((seed) => ({ seed, run: runLab(ctx!.site, { ...cfg, seed }, kmPerTile, ctx!.design) }));
+  } catch (e) {
+    err.textContent = (e as Error).message;
+    runs = [];
+  }
+  layout();
+  draw();
+}
+
+function bench(): void {
+  if (!ctx) return;
+  for (const r of runs) {
+    let p = 0, q = 0;
+    for (let k = 0; k < 10; k++) {
+      const x = runLab(ctx.site, { ...cfg, seed: r.seed }, kmPerTile, ctx.design);
+      p += x.planMs;
+      q += x.rasterMs;
+    }
+    r.run.planMs = p / 10;
+    r.run.rasterMs = q / 10;
+  }
+  draw();
+}
+
+function setBaseline(): void {
+  const seeds: Record<string, BaseEntry> = {};
+  const canvases = document.querySelectorAll<HTMLCanvasElement>("#panels canvas");
+  runs.forEach((r, i) => {
+    const img = canvases[i]?.toDataURL("image/webp", 0.7);
+    seeds[r.seed] = { hash: r.run.hash, stats: r.run.stats, planMs: r.run.planMs, ...(img ? { img } : {}) };
+  });
+  const data = { key: settingsKey(cfg), seeds };
+  try {
+    localStorage.setItem(BASE_KEY, JSON.stringify(data));
+  } catch {
+    for (const s of Object.values(seeds)) delete s.img; // too big with images: keep the numbers
+    localStorage.setItem(BASE_KEY, JSON.stringify(data));
+  }
+  control();
+  draw();
+}
+
+// ---------- layout & drawing ----------
+
+function layout(): void {
+  const host = $("panels");
+  host.innerHTML = "";
+  const n = focus >= 0 ? 1 : cfg.grid;
+  const cols = Math.ceil(Math.sqrt(n));
+  host.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  runs.forEach((r, i) => {
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    const cv = document.createElement("canvas");
+    const cap = document.createElement("div");
+    cap.className = "cap";
+    panel.append(cv, cap);
+    host.append(panel);
+    if (focus < 0) cv.onclick = () => {
+      focus = i;
+      gridSeed = cfg.seed;
+      cfg.seed = r.seed;
+      view = { cx: 0, cy: 0, k: 0 };
+      writeConfig(cfg);
+      control();
+      void rebuild();
+    };
+    else bindFocus(cv);
+  });
+}
+
+function fitK(run: LabRun, w: number, h: number): number {
+  if (cfg.zoom > 0) return cfg.zoom;
+  const bs = run.plan.buildings.slice(0, Math.max(run.shown, 20));
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const b of bs) for (let k = 0; k < b.poly.length; k += 2) {
+    x0 = Math.min(x0, b.poly[k]!);
+    x1 = Math.max(x1, b.poly[k]!);
+    y0 = Math.min(y0, b.poly[k + 1]!);
+    y1 = Math.max(y1, b.poly[k + 1]!);
+  }
+  const span = Math.max(0.6, Math.max(x1 - run.plan.x, run.plan.x - x0, y1 - run.plan.y, run.plan.y - y0) * 2 * 1.25);
+  return Math.min(w, h) / span;
+}
+
+function draw(): void {
+  const panels = document.querySelectorAll<HTMLDivElement>("#panels .panel");
+  const base = loadBaseline();
+  const sameKey = base?.key === settingsKey(cfg);
+  let changed = 0;
+  panels.forEach((panel, i) => {
+    const r = runs[i];
+    if (!r) return;
+    const cv = panel.querySelector("canvas")!;
+    const cap = panel.querySelector<HTMLDivElement>(".cap")!;
+    const dpr = window.devicePixelRatio || 1;
+    const w = panel.clientWidth, h = Math.max(120, panel.clientHeight - 64);
+    cv.width = w * dpr;
+    cv.height = h * dpr;
+    cv.style.width = `${w}px`;
+    cv.style.height = `${h}px`;
+    const g = cv.getContext("2d")!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const b = sameKey ? base!.seeds[r.seed] : undefined;
+    if (showBase && b?.img) {
+      const im = new Image();
+      im.onload = () => g.drawImage(im, 0, 0, w, h);
+      im.src = b.img;
+    } else {
+      if (focus >= 0 && !view.k) view = { cx: r.run.plan.x, cy: r.run.plan.y, k: fitK(r.run, w, h) };
+      const v = focus >= 0 ? view : { cx: r.run.plan.x, cy: r.run.plan.y, k: fitK(r.run, w, h) };
+      paint(g, r.run, w, h, v);
+    }
+    const s = r.run.stats;
+    let diff = "";
+    if (b) {
+      if (b.hash === r.run.hash) diff = `<span class="same">= baseline</span>`;
+      else {
+        changed++;
+        const d = (k: keyof PlanStats) => (s[k] !== b.stats[k] ? ` ${k} ${b.stats[k]}→${s[k]}` : "");
+        diff = `<span class="changed">changed</span>${d("lots")}${d("shown")}${d("lotSideM")}${d("spanKm")}${d("roadKm")}${d("unplaced")} · ms ${b.planMs.toFixed(1)}→${r.run.planMs.toFixed(1)}`;
+      }
+    }
+    cap.innerHTML =
+      `<b>seed ${r.seed}</b> <code>${r.run.hash}</code> · plan ${r.run.planMs.toFixed(1)} ms + raster ${r.run.rasterMs.toFixed(1)} ms<br>` +
+      `${s.shown}/${s.lots} lots shown · lot ~${s.lotSideM} m (${s.lotAreaM2.toLocaleString()} m²) · span ${s.spanKm} km · built ${s.builtKm2} km² · roads ${s.roadKm} km` +
+      `${s.unplaced ? ` · <span class="changed">${s.unplaced} lots unplaced</span>` : ""}${r.run.cells.length > 1 ? ` · ${r.run.cells.length} cells` : ""}${diff ? `<br>${diff}` : ""}`;
+  });
+  const sum = document.getElementById("summary");
+  if (sum && runs.length) {
+    const ms = runs.map((r) => r.run.planMs + r.run.rasterMs);
+    sum.innerHTML = `<h2>Summary</h2>${tierName(settlementTier(cfg.pop))} · ${runs.length} plan(s)<br>plan+raster: avg ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(1)} ms, max ${Math.max(...ms).toFixed(1)} ms` +
+      `<br>1 tile = ${kmPerTile} km · 1 subcell = ${subcellMetres(kmPerTile)} m` + (sameKey ? `<br>${changed ? `<span class="changed">${changed} changed</span>` : `<span class="same">all equal to baseline</span>`}` : "");
+  }
+}
+
+function paint(g: CanvasRenderingContext2D, run: LabRun, w: number, h: number, v: { cx: number; cy: number; k: number }): void {
+  const L = new Set(cfg.layers);
+  const { plan } = run;
+  const k = v.k;
+  g.fillStyle = "#d9d2b8";
+  g.fillRect(0, 0, w, h);
+  g.save();
+  g.translate(w / 2 - v.cx * k, h / 2 - v.cy * k);
+  g.scale(k, k);
+  const px = 1 / k;
+  const vx0 = v.cx - w / 2 / k, vx1 = v.cx + w / 2 / k, vy0 = v.cy - h / 2 / k, vy1 = v.cy + h / 2 / k;
+  const site = ctx!.site;
+  // Casillas (world cells): the seat's town cells tinted, borders along tile edges.
+  if (L.has("cells") && ctx!.world && ctx!.tiles) {
+    const wd = ctx!.world, t = ctx!.tiles.cell;
+    const mine = new Set(run.cells.length ? run.cells : [site.cell!]);
+    for (let ty = Math.max(0, Math.floor(vy0)); ty <= Math.min(wd.height - 1, vy1); ty++) for (let tx = Math.max(0, Math.floor(vx0)); tx <= Math.min(wd.width - 1, vx1); tx++) {
+      const c = t[ty * wd.width + tx]!;
+      if (mine.has(c)) {
+        g.fillStyle = "rgba(70,120,200,0.12)";
+        g.fillRect(tx, ty, 1, 1);
+      }
+    }
+    g.beginPath();
+    for (let ty = Math.max(0, Math.floor(vy0)); ty <= Math.min(wd.height - 2, vy1); ty++) for (let tx = Math.max(0, Math.floor(vx0)); tx <= Math.min(wd.width - 2, vx1); tx++) {
+      const c = t[ty * wd.width + tx]!;
+      if (t[ty * wd.width + tx + 1] !== c) g.moveTo(tx + 1, ty), g.lineTo(tx + 1, ty + 1);
+      if (t[(ty + 1) * wd.width + tx] !== c) g.moveTo(tx, ty + 1), g.lineTo(tx + 1, ty + 1);
+    }
+    g.strokeStyle = "rgba(40,30,20,0.6)";
+    g.lineWidth = 2 * px;
+    g.stroke();
+  }
+  if (L.has("water")) {
+    const step = Math.max(1, Math.ceil(1.5 / (k / SUB)));
+    g.fillStyle = "#6f9fcf";
+    for (let sy = Math.floor(vy0 * SUB); sy < vy1 * SUB; sy += step) for (let sx = Math.floor(vx0 * SUB); sx < vx1 * SUB; sx += step) if (site.isWaterSub(sx, sy)) g.fillRect(sx / SUB, sy / SUB, step / SUB + px, step / SUB + px);
+  }
+  if (L.has("subcells") && k / SUB >= 5) grid(g, vx0, vx1, vy0, vy1, 1 / SUB, "rgba(0,0,0,0.08)", px);
+  if (L.has("tiles")) grid(g, vx0, vx1, vy0, vy1, 1, "rgba(0,0,0,0.25)", px);
+  if (L.has("wards")) {
+    for (const p of plan.patches) {
+      if (p.poly.length < 6) continue;
+      poly(g, p.poly);
+      g.fillStyle = WARD_COLOR[p.ward] + (p.ward === "farm" ? "55" : "40");
+      g.fill();
+      g.strokeStyle = "rgba(60,45,30,0.35)";
+      g.lineWidth = px;
+      g.stroke();
+    }
+    const pz = plan.patches[plan.plaza];
+    if (pz) {
+      poly(g, pz.poly);
+      g.fillStyle = "rgba(232,197,96,0.5)";
+      g.fill();
+    }
+  }
+  if (cfg.view === "raster") {
+    const r = run.raster;
+    for (let q = 0; q < r.cells.length; q++) {
+      const c = r.cells[q]!;
+      if (c === EMPTY_CELL) continue;
+      g.fillStyle = c === ROAD_CELL ? "#b8935a" : c < run.shown ? WARD_COLOR[plan.patches[plan.buildings[c]!.patch]!.ward] : "rgba(80,60,40,0.15)";
+      g.fillRect((r.x0 + (q % r.w)) / SUB, (r.y0 + Math.floor(q / r.w)) / SUB, 1 / SUB, 1 / SUB);
+    }
+  } else if (L.has("lots")) {
+    plan.buildings.forEach((b, i) => {
+      if (i >= run.shown && !L.has("unshown")) return;
+      poly(g, b.poly);
+      if (i < run.shown) {
+        g.fillStyle = b.landmark ? "#5a5f78" : b.water ? "#6b4e3a" : "#9c4a33";
+        g.fill();
+      } else {
+        g.strokeStyle = "rgba(90,60,40,0.35)";
+        g.lineWidth = px;
+        g.stroke();
+      }
+    });
+  }
+  if (L.has("roads")) {
+    for (const r of plan.roads) {
+      g.beginPath();
+      g.moveTo(r.pts[0]!, r.pts[1]!);
+      for (let q = 2; q < r.pts.length; q += 2) g.lineTo(r.pts[q]!, r.pts[q + 1]!);
+      g.lineTo(r.out.x, r.out.y);
+      g.strokeStyle = r.minor ? "rgba(150,115,70,0.8)" : "#b8935a";
+      g.lineWidth = (r.minor ? 1.5 : 3) * px;
+      g.stroke();
+    }
+  }
+  if (L.has("wall") && run.wall) {
+    poly(g, run.wall);
+    g.strokeStyle = "#4a5560";
+    g.lineWidth = 3 * px;
+    g.stroke();
+    if (plan.wall) for (const gi of plan.wall.gates) {
+      g.fillStyle = "#ffb347";
+      g.fillRect(plan.wall.pts[gi * 2]! - 3 * px, plan.wall.pts[gi * 2 + 1]! - 3 * px, 6 * px, 6 * px);
+    }
+  }
+  if (L.has("marks") && plan.landmarks) {
+    g.font = `${11 * px}px sans-serif`;
+    for (const l of plan.landmarks) {
+      g.beginPath();
+      g.arc(l.x, l.y, 4 * px, 0, Math.PI * 2);
+      g.fillStyle = "#e3c27a";
+      g.fill();
+      g.fillStyle = "#111";
+      g.fillText(l.label ? `${l.kind}: ${l.label}` : l.kind, l.x + 6 * px, l.y - 4 * px);
+    }
+  }
+  // Centre.
+  g.strokeStyle = "#fff";
+  g.lineWidth = 2 * px;
+  g.beginPath();
+  g.moveTo(plan.x - 6 * px, plan.y);
+  g.lineTo(plan.x + 6 * px, plan.y);
+  g.moveTo(plan.x, plan.y - 6 * px);
+  g.lineTo(plan.x, plan.y + 6 * px);
+  g.stroke();
+  g.restore();
+  scaleBar(g, k, h);
+  if (focus >= 0 && hover) readout(g, run, w, h, v);
+}
+
+function grid(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number, step: number, color: string, px: number): void {
+  g.beginPath();
+  for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) g.moveTo(x, y0), g.lineTo(x, y1);
+  for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) g.moveTo(x0, y), g.lineTo(x1, y);
+  g.strokeStyle = color;
+  g.lineWidth = px;
+  g.stroke();
+}
+
+function poly(g: CanvasRenderingContext2D, p: number[]): void {
+  g.beginPath();
+  g.moveTo(p[0]!, p[1]!);
+  for (let k = 2; k < p.length; k += 2) g.lineTo(p[k]!, p[k + 1]!);
+  g.closePath();
+}
+
+/** A bar of a round number of metres, about 100 px long. */
+function scaleBar(g: CanvasRenderingContext2D, k: number, h: number): void {
+  const mPerPx = (kmPerTile * 1000) / k;
+  const nice = [10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000].find((m) => m / mPerPx >= 70) ?? 20000;
+  const len = nice / mPerPx;
+  g.fillStyle = "rgba(255,255,255,0.8)";
+  g.fillRect(8, h - 26, len + 60, 20);
+  g.fillStyle = "#222";
+  g.fillRect(12, h - 14, len, 4);
+  g.font = "11px sans-serif";
+  g.fillText(nice >= 1000 ? `${nice / 1000} km` : `${nice} m`, 16 + len, h - 10);
+}
+
+function readout(g: CanvasRenderingContext2D, run: LabRun, w: number, h: number, v: { cx: number; cy: number; k: number }): void {
+  const x = v.cx + (hover!.x - w / 2) / v.k, y = v.cy + (hover!.y - h / 2) / v.k;
+  const m = kmPerTile * 1000;
+  const lines = [
+    `tile ${x.toFixed(3)}, ${y.toFixed(3)} · subcell ${Math.floor(x * SUB)}, ${Math.floor(y * SUB)}`,
+    `from centre: ${Math.round((x - run.plan.x) * m)} m E, ${Math.round((y - run.plan.y) * m)} m S`,
+  ];
+  if (ctx!.world && ctx!.tiles) {
+    const t = ctx!.tiles.cell[Math.floor(y) * ctx!.world.width + Math.floor(x)];
+    if (t !== undefined) lines.push(`world cell (casilla) ${t}${run.cells.includes(t) ? " — in the town" : ""}`);
+  }
+  if (ctx!.site.isWaterSub(Math.floor(x * SUB), Math.floor(y * SUB))) lines.push("water");
+  const pi = run.plan.patches.findIndex((p) => inside(p.poly, x, y));
+  if (pi >= 0) {
+    const p = run.plan.patches[pi]!;
+    lines.push(`ward ${pi}: ${p.ward}${p.guild ? ` (${p.guild})` : ""} · order ${p.order} · ${(Math.abs(polyArea(p.poly)) * m * m / 1e4).toFixed(1)} ha${p.locked !== undefined ? " · locked" : ""}`);
+  }
+  const bi = run.plan.buildings.findIndex((b) => inside(b.poly, x, y));
+  if (bi >= 0) {
+    const b = run.plan.buildings[bi]!;
+    lines.push(`lot ${bi}${bi < run.shown ? "" : " (not standing yet)"}: ${Math.round(Math.abs(b.area) * m * m).toLocaleString()} m² · ${run.raster.building[bi]!.length / 2} subcells${b.onRoad ? " · on a main road" : ""}${b.landmark ? " · landmark" : ""}`);
+  }
+  g.font = "12px sans-serif";
+  const wBox = Math.max(...lines.map((l) => g.measureText(l).width)) + 16;
+  g.fillStyle = "rgba(20,16,12,0.85)";
+  g.fillRect(w - wBox - 8, 8, wBox, lines.length * 16 + 10);
+  g.fillStyle = "#efe5cf";
+  lines.forEach((l, i) => g.fillText(l, w - wBox, 24 + i * 16));
+}
+
+function inside(p: number[], x: number, y: number): boolean {
+  let c = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const xi = p[i]!, yi = p[i + 1]!, xj = p[j]!, yj = p[j + 1]!;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+function bindFocus(cv: HTMLCanvasElement): void {
+  let drag: { x: number; y: number } | null = null;
+  cv.onwheel = (e) => {
+    e.preventDefault();
+    const r = cv.getBoundingClientRect();
+    const mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2;
+    const f = Math.exp(-e.deltaY * 0.0015);
+    const wx = view.cx + mx / view.k, wy = view.cy + my / view.k;
+    view.k = Math.max(2, Math.min(20000, view.k * f));
+    view.cx = wx - mx / view.k;
+    view.cy = wy - my / view.k;
+    draw();
+  };
+  cv.onpointerdown = (e) => {
+    drag = { x: e.clientX, y: e.clientY };
+    cv.setPointerCapture(e.pointerId);
+  };
+  cv.onpointermove = (e) => {
+    const r = cv.getBoundingClientRect();
+    hover = { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (drag) {
+      view.cx -= (e.clientX - drag.x) / view.k;
+      view.cy -= (e.clientY - drag.y) / view.k;
+      drag = { x: e.clientX, y: e.clientY };
+    }
+    draw();
+  };
+  cv.onpointerup = () => (drag = null);
+  cv.onpointerleave = () => {
+    hover = null;
+    draw();
+  };
+}
+
+window.addEventListener("keydown", (e) => {
+  if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT") return;
+  if (e.key === "Escape" && focus >= 0) {
+    focus = -1;
+    cfg.seed = gridSeed;
+    writeConfig(cfg);
+    control();
+    void rebuild();
+  } else if (e.key === "r" || e.key === "R") set({ seed: Math.floor(Math.random() * 1e9) });
+  else if (e.key === "f" || e.key === "F") {
+    view.k = 0;
+    draw();
+  } else if (e.key === "b" || e.key === "B") {
+    if (!showBase) {
+      showBase = true;
+      draw();
+    }
+  }
+});
+window.addEventListener("keyup", (e) => {
+  if ((e.key === "b" || e.key === "B") && showBase) {
+    showBase = false;
+    draw();
+  }
+});
+window.addEventListener("resize", () => draw());
+// A link or the address bar changed the settings (writeConfig replaces state, so it never fires this).
+window.addEventListener("hashchange", () => {
+  Object.assign(cfg, readConfig());
+  focus = -1;
+  control();
+  void rebuild();
+});
+
+control();
+void rebuild();

@@ -6,7 +6,7 @@
 import { TOWN_SCALE, convexParts, planTown, pointInPoly, type LockedWard, type PlanInput, type TownPlan } from "./townPlan";
 import { designId, type SeatKind, type TownDesign, type WardDesign } from "../sim/world/townDesign";
 import type { GameState } from "../sim/game/types";
-import { neighborsOf, type WorldTiles } from "../sim/world/world";
+import { neighborsOf, type World, type WorldTiles } from "../sim/world/world";
 import type { SubGrid } from "../sim/world/subcells";
 
 /** What the world offers a design (the same inputs a generated town gets). */
@@ -24,10 +24,17 @@ export interface DesignGeo {
 
 /** What the world offers a town at a county seat: dry ground, crossable ground, ways to the neighbours. */
 export function worldDesignGeo(state: GameState, tiles: WorldTiles, grid: SubGrid, county: number, x: number, y: number, seat?: SeatKind, rural = false): DesignGeo {
-  const w = state.world;
-  // Roads head for the neighbouring counties' seats: geography, so the plan never shifts.
-  const roads = state.geo.counties[county]!.neighbors.map((nb) => {
-    const s = state.geo.counties[nb]!.seat;
+  return cellDesignGeo(state.world, tiles, grid, state.geo.counties[county]!.seat, x, y, seat, rural);
+}
+
+/**
+ * The same from the world alone (no game): a casilla is one land cell, its neighbours the land cells
+ * around it. The town lab uses this; the game reaches it through worldDesignGeo.
+ */
+export function cellDesignGeo(w: World, tiles: WorldTiles, grid: SubGrid, cell: number, x: number, y: number, seat?: SeatKind, rural = false): DesignGeo {
+  // Roads head for the neighbouring land cells' centres: geography, so the plan never shifts.
+  const nbs = Array.from(neighborsOf(w, cell)).filter((n) => !w.water[n]).sort((p, q) => p - q);
+  const roads = nbs.map((s) => {
     const tx = w.cx[s]!, ty = w.cy[s]!;
     return { a: Math.atan2(ty - y, tx - x), len: Math.hypot(tx - x, ty - y) };
   }).sort((p, q) => p.len - q.len);
