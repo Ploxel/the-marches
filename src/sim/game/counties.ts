@@ -42,6 +42,11 @@ export function countiesOf(state: GameState, realmId: number): County[] {
 }
 
 export function countyName(state: GameState, county: number): string {
+  // v0.6: in the Kingdoms map a seat is called by its town (the county title's name), not the world cell's.
+  if (state.scenario) {
+    const town = state.counties[county]?.holdings.find((h) => h.kind !== "castle" && h.name);
+    if (town) return town.name;
+  }
   return state.geo.counties[county]?.name ?? "?";
 }
 

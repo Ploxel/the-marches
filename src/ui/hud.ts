@@ -413,7 +413,9 @@ export function renderHover(state: GameState, county: number): void {
   const owner = state.countyOwner[county]!;
   const realm = owner ? state.realms[owner]! : null;
   $("hoverBanner").style.background = realm ? hex(realm.color) : "#6b5a3e";
-  $("hoverName").textContent = countyName(state, county);
+  // v0.6: in the Kingdoms map every cell is named by its county title, as the map labels are.
+  const title = state.scenario ? state.countyTitles[state.countyTitle[county] ?? -1] : undefined;
+  $("hoverName").textContent = title ? title.name.replace(/^County of /, "") : countyName(state, county);
   const terrain = TERRAIN_TEXT[countyTerrain(state, county)] ?? "";
   const km2 = Math.round(state.geo.counties[county]!.area * state.world.kmPerTile ** 2);
   if (!realm) {

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { createGame, spawnBlocker, spawnPlayer } from "../../src/sim/game/createGame";
 import { lordsOf, type ScenarioData } from "../../src/sim/game/scenario";
 import { blocPopulation } from "../../src/sim/game/territory";
-import { countyTax, countyTaxParts, partsTotal } from "../../src/sim/game/economy";
+import { countyTax, countyTaxParts, domainLimit, partsTotal } from "../../src/sim/game/economy";
+import { holdingsOfRealm } from "../../src/sim/game/actions";
 import { step } from "../../src/sim/game/step";
 import { loadGame, saveGame } from "../../src/sim/game/save";
 import { loadTestWorld } from "../worldFixture";
@@ -50,6 +51,15 @@ describe("Kingdoms of 534 scenario", () => {
     for (const k of crowns) expect(s.countyOwner[k.capital]).toBe(k.id);
     const solaria = crowns.find((r) => r.name === "Solaria")!;
     expect(s.kingdoms!.find((k) => k.holder === solaria.id)!.name).toBe("Imperium of Solaria");
+  });
+
+  it("starts every crown within its domain limit, the rest held by sworn counts", () => {
+    const s = scenario();
+    for (const k of s.realms.filter((r) => r?.alive && r.kind === "kingdom")) {
+      expect(holdingsOfRealm(s, k.id)).toBeLessThanOrEqual(domainLimit(s, k));
+      expect(s.countyOwner[k.capital]).toBe(k.id);
+    }
+    for (const t of s.countyTitles) expect(t.holder).toBe(s.countyOwner[t.seat]);
   });
 
   it("lets the player choose the crown above a duke's land (CK3 style)", () => {

@@ -29,6 +29,8 @@ export const LAND_FOOD_CAP = 1.3;
 export const GRANARY_MONTHS = 3;
 /** The realm's stores hold this many months of all its people's food. */
 export const REALM_STORE_MONTHS = 1.5;
+/** The game opens in Deepfrost, after the harvest: the stores start this full (v0.6, was half). */
+const START_STORES = 0.9;
 /** Share of the market price the sellers get, and the markup when buying. */
 export const FOOD_SALE_SHARE = 0.7;
 export const FOOD_BUY_MARKUP = 1.3;
@@ -139,11 +141,11 @@ export function foodTick(state: GameState): void {
     const acc: FoodAccount = { grown, eaten, stores: 0, traded: 0, missing: 0 };
     const hasGranary = standing(town);
     const cap = hasGranary ? granaryCap(town, eaten) : 0;
-    if (first && hasGranary && town.food === undefined) town.food = cap * 0.5;
+    if (first && hasGranary && town.food === undefined) town.food = cap * START_STORES;
     let store = town.food ?? 0;
     let net = grown - eaten;
     const realmTotal = accOf(owner);
-    if (first && realm.food === undefined) realm.food = realmStoreCap(state, owner) * 0.5;
+    if (first && realm.food === undefined) realm.food = realmStoreCap(state, owner) * START_STORES;
     if (net >= 0) {
       const into = Math.min(net, Math.max(0, cap - store));
       store += into;

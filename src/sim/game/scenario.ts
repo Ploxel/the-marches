@@ -7,7 +7,7 @@
 import { realmPopCap, seedRealmPopulation } from "./counties";
 import { setupCharacters } from "./characters";
 import { makeVassal } from "./diplomacy";
-import { grossIncome, realmUpkeep } from "./economy";
+import { domainLimit, grossIncome, realmUpkeep } from "./economy";
 import { syncHighTitles } from "./highTitles";
 import { SITE } from "./sites";
 import { setCountyOwner } from "./territory";
@@ -183,7 +183,37 @@ export function setupScenario(state: GameState, data: ScenarioData): void {
     }
     r.nextThinkTick = 10 + (r.id % 60);
   }
+  grantCrownCounties(state, crown);
   state.setup = { kingdoms: crown.length, minors: state.realms.filter((r) => r?.alive && r.kind === "minor").length };
+}
+
+/**
+ * v0.6 (user 2026-12-03): a crown keeps only the county titles it can manage (its domain limit),
+ * nearest its capital; each other one goes to a count sworn to it, as in CK3 — so no crown starts
+ * at half income, and the map shows the counts' lands in the crown's shades.
+ */
+function grantCrownCounties(state: GameState, crowns: Realm[]): void {
+  const geo = state.geo.counties;
+  for (const crown of crowns) {
+    const at = geo[crown.capital]!;
+    const own = state.countyTitles
+      .filter((t) => t.holder === crown.id)
+      .sort((a, b) => Math.hypot(geo[a.seat]!.x - at.x, geo[a.seat]!.y - at.y) - Math.hypot(geo[b.seat]!.x - at.x, geo[b.seat]!.y - at.y));
+    const keep = domainLimit(state, crown);
+    own.slice(keep).forEach((t, i) => {
+      const count = makeRealmLike(state, cap(coreName(t.name)), tint(crown.color, state.realms.length + i), "minor");
+      for (const c of t.counties) if (state.countyOwner[c] === crown.id) setCountyOwner(state, c, count.id);
+      count.capital = t.seat;
+      t.holder = count.id;
+      makeVassal(state, count, crown.id);
+      count.obligation = 1;
+      count.gold = 30 + Math.round(count.counties * 0.1);
+      setupCharacters(state, count.id, 1);
+      count.nextThinkTick = 10 + (count.id % 60);
+    });
+  }
+  syncHighTitles(state);
+  state.titleVersion = (state.titleVersion ?? 0) + 1;
 }
 
 /** A realm appended to the state (makeRealm lives in createGame.ts; injected to avoid an import cycle). */
