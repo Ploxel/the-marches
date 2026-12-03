@@ -1,0 +1,658 @@
+<title>Astrenne Borders</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+SC:wght@700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a cartographer's bench. Header with level tabs, a slim tool rail, the map, and an inspector on the right. */
+:root{
+  --bg:#E6E9EC; --panel:#F5F6F7; --ink:#1A212C; --muted:#5B6574; --line:#C9D0D7;
+  --accent:#B3401F; --accent-ink:#FFFFFF; --sea:#9DB4C6; --chip:#DCE1E6;
+  --f-display:"Alegreya SC",Georgia,serif;
+  --f-ui:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --f-data:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161C;--panel:#1A2029;--ink:#E4E8ED;--muted:#97A1AF;--line:#2D3642;--accent:#E07A52;--accent-ink:#12161C;--sea:#2B3B4A;--chip:#252D38;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12161C;--panel:#1A2029;--ink:#E4E8ED;--muted:#97A1AF;--line:#2D3642;--accent:#E07A52;--accent-ink:#12161C;--sea:#2B3B4A;--chip:#252D38;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 var(--f-ui);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;margin:0}
+.app{height:100%;display:grid;grid-template-columns:auto minmax(0,1fr) 320px;grid-template-rows:auto minmax(0,1fr);grid-template-areas:"head head head" "tools map panel";gap:10px}
+header{grid-area:head;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+h1{font:700 1.45rem/1 var(--f-display);margin:0;letter-spacing:.02em}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel)}
+.seg button{all:unset;cursor:pointer;padding:6px 11px;font-size:.85rem;border-right:1px solid var(--line);display:flex;gap:6px;align-items:baseline}
+.seg button:last-child{border-right:0}
+.seg button small{font:400 .72rem var(--f-data);color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
+.seg button[aria-pressed="true"] small{color:inherit;opacity:.75}
+.seg button:focus-visible,.btn:focus-visible,.tool:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.spacer{flex:1}
+.btn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:.85rem;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.btn.danger{color:var(--accent)}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.status{font:400 .78rem var(--f-data);color:var(--muted)}
+.tools{grid-area:tools;display:flex;flex-direction:column;gap:6px}
+.tool{all:unset;cursor:pointer;width:58px;padding:8px 0 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);display:grid;justify-items:center;gap:3px;font-size:.7rem;color:var(--muted)}
+.tool svg{width:20px;height:20px;stroke:var(--ink);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tool kbd{font:400 .62rem var(--f-data);opacity:.7}
+.tool[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;color:var(--ink)}
+.mapwrap{grid-area:map;position:relative;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--sea);min-height:0;touch-action:none}
+canvas#map{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hover{position:absolute;left:8px;bottom:8px;right:8px;pointer-events:none;font:400 .76rem var(--f-data);color:#1A212C;background:rgba(245,246,247,.88);border-radius:4px;padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:calc(100% - 16px);width:max-content}
+.hover:empty{display:none}
+.zoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:4px}
+.zoom .btn{padding:4px 9px;justify-content:center;background:rgba(245,246,247,.92);color:#1A212C;border-color:#C9D0D7}
+.loading{position:absolute;inset:0;display:grid;place-items:center;font:500 .9rem var(--f-data);color:var(--ink);background:var(--sea);text-align:center;padding:20px}
+.panel{grid-area:panel;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.panel h2{font:600 .7rem/1.2 var(--f-data);text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0}
+.sel-head{display:grid;grid-template-columns:22px 1fr;gap:8px;align-items:center}
+.swatch{width:22px;height:26px;border-radius:3px 3px 11px 11px;border:1px solid rgba(0,0,0,.25)}
+input[type=text],input[type=number],select{font:inherit;font-size:.95rem;width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:6px 8px;min-width:0}
+input[type=text]#rname{font-weight:600;font-size:1.05rem}
+input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+input[type=color]{width:44px;height:30px;border:1px solid var(--line);border-radius:5px;background:none;padding:2px}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:.85rem}
+.facts dt{font:500 .64rem/1.2 var(--f-data);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.facts dd{margin:0;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>label{flex:1;min-width:0}
+.field{display:grid;gap:4px;font-size:.82rem}
+.field .lab{display:flex;justify-content:space-between;color:var(--muted)}
+.field .lab b{font:500 .78rem var(--f-data);color:var(--ink)}
+.hint{font-size:.8rem;color:var(--muted);margin:0}
+.kids{display:flex;flex-wrap:wrap;gap:4px}
+.kids button{all:unset;cursor:pointer;font-size:.76rem;padding:3px 7px;border-radius:3px;background:var(--chip)}
+.kids button:hover{outline:1px solid var(--muted)}
+details{border-top:1px solid var(--line);padding-top:10px}
+details>summary{cursor:pointer;font:600 .7rem/1.2 var(--f-data);text-transform:uppercase;letter-spacing:.12em;color:var(--muted);list-style:none}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"+ "}
+details[open]>summary::before{content:"– "}
+details>div{display:grid;gap:12px;padding-top:10px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:.8rem}
+.keys kbd{font:500 .72rem var(--f-data);background:var(--chip);padding:1px 5px;border-radius:3px;justify-self:start}
+.note{font-size:.82rem;background:var(--chip);border-radius:5px;padding:8px 10px}
+@media (max-width:900px){
+  body{height:auto}
+  .app{height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 62vh auto;grid-template-areas:"head" "tools" "map" "panel"}
+  .tools{flex-direction:row;flex-wrap:wrap}
+  .tool{width:auto;padding:6px 10px;grid-auto-flow:column;gap:6px}
+  .panel{overflow:visible}
+}
+</style>
+
+<div class="app">
+<header>
+  <h1>Astrenne Borders</h1>
+  <div class="seg" role="group" aria-label="Level you edit" id="levels"></div>
+  <label class="row" style="gap:6px;font-size:.85rem"><input type="checkbox" id="allb"> All borders</label>
+  <span class="spacer"></span>
+  <button class="btn" id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+  <button class="btn" id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+  <span class="status" id="status">Loading…</span>
+  <button class="btn primary" id="save" disabled>Save for Claude</button>
+</header>
+
+<nav class="tools" aria-label="Tools" id="tools">
+  <button class="tool" data-t="select" aria-pressed="true" title="Select and move seeds (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg>Select<kbd>V</kbd></button>
+  <button class="tool" data-t="add" aria-pressed="false" title="Add a region seed; Shift adds a point to the selected region (A)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 8v8M8 12h8"/></svg>Seed<kbd>A</kbd></button>
+  <button class="tool" data-t="paint" aria-pressed="false" title="Paint cells into the selected region; right-click erases (B)"><svg viewBox="0 0 24 24"><path d="M14 4l6 6-9 9H5v-6z"/><path d="M12 6l6 6"/></svg>Paint<kbd>B</kbd></button>
+  <button class="tool" data-t="line" aria-pressed="false" title="Draw a line the border must follow (L)"><svg viewBox="0 0 24 24"><path d="M3 17c4-1 4-8 8-8s3 7 10 5"/></svg>Line<kbd>L</kbd></button>
+  <button class="tool" data-t="erase" aria-pressed="false" title="Erase seeds, lines and painted cells (E)"><svg viewBox="0 0 24 24"><path d="M8 20h12M5 15l9-9 5 5-8 8H8z"/></svg>Erase<kbd>E</kbd></button>
+</nav>
+
+<div class="mapwrap" id="mapwrap">
+  <canvas id="map" aria-label="Map of Astrenne with editable borders"></canvas>
+  <div class="zoom"><button class="btn" id="zin" aria-label="Zoom in">+</button><button class="btn" id="zout" aria-label="Zoom out">−</button><button class="btn" id="zfit" aria-label="Fit the whole map" title="Fit (F)">⤢</button></div>
+  <div class="hover" id="hover"></div>
+  <div class="loading" id="loading">Loading the map…</div>
+</div>
+
+<aside class="panel" id="panel">
+  <section id="selbox" style="display:grid;gap:12px"></section>
+
+  <details id="divbox" open><summary>Subdivide</summary><div id="divinner"></div></details>
+
+  <details><summary>Natural borders</summary><div id="params"></div></details>
+
+  <details><summary>File</summary><div>
+    <p class="hint">Save for Claude stores this map where Claude can read it. Your work is also kept in this browser between visits.</p>
+    <div class="row"><button class="btn" id="dl">Download JSON</button><label class="btn" for="imp">Import JSON</label><input type="file" id="imp" accept=".json,application/json" hidden></div>
+    <div class="row"><button class="btn danger" id="reset">Reset to Claude's draft</button></div>
+    <p class="hint" id="filemsg"></p>
+  </div></details>
+
+  <details><summary>Keys and mouse</summary><div class="keys">
+    <kbd>Wheel</kbd><span>Zoom at the cursor</span>
+    <kbd>Drag</kbd><span>Pan (Select tool, or middle button / Space in any tool)</span>
+    <kbd>1–4</kbd><span>Edit realms, duchies, counties, baronies</span>
+    <kbd>Shift+click</kbd><span>Seed tool: add another point to the selected region</span>
+    <kbd>Right drag</kbd><span>Paint tool: erase painted cells</span>
+    <kbd>[ ]</kbd><span>Brush size</span>
+    <kbd>Del</kbd><span>Delete the selected region</span>
+    <kbd>Ctrl+Z / Y</kbd><span>Undo / redo</span>
+    <kbd>Esc</kbd><span>Clear the selection</span>
+  </div></details>
+</aside>
+</div>
+
+<script src="regions.js"></script>
+<script>
+(function(){
+"use strict";
+const R=window.Regions, $=s=>document.querySelector(s);
+const LEVEL_NAMES=["Realms","Duchies","Counties","Baronies"], ONE=["Realm","Duchy","County","Barony"];
+const CULTURE_LABEL={hesperic:"Hesperic",frankish:"Vellmarese",lodish:"Lodish",norse:"Hvallish",suvantan:"Suvantan",serene:"Serene",ommish:"Ommish",kholmish:"Kholmish",valdoran:"Valdoran",gzavetian:"Gzavetian",kerdonic:"Kerdonic",cymric:"Cymric",varish:"Várhelyi",argyran:"Argyran",ostrish:"Ostrevel",orcish:"Orcish"};
+const BIOME_RGB=[[0,0,0],[222,205,160],[200,195,175],[205,200,140],[186,200,142],[150,180,110],[142,170,117],[112,150,97],[117,150,112],[136,155,126],[192,196,186],[236,240,244],[140,165,142]];
+let G,world,TC,TH,TR,W,H,state,res,editL=0,sel=null,tool="select",brush=10,allBorders=false;
+let view={s:1,ox:0,oy:0},dpr=1,needDraw=true,polDirty=true;
+const undo=[],redo=[];let dirty=false,savedAt=null,db=null,downloads=null,lastComputeMs=100;
+const canvas=$("#map"),ctx=canvas.getContext("2d"),wrap=$("#mapwrap");
+let baseCv,polCv,polCtx,polImg,polU32,colors=[],realmOf=[];
+
+// ---------- loading ----------
+async function fetchBytes(url,label){
+  const r=await fetch(url); if(!r.ok) throw new Error(label+" could not be loaded (HTTP "+r.status+")");
+  if(!r.body) return new Uint8Array(await r.arrayBuffer());
+  const reader=r.body.getReader(),chunks=[];let got=0;
+  for(;;){const {done,value}=await reader.read();if(done)break;chunks.push(value);got+=value.length;$("#loading").textContent="Loading "+label+"… "+(got/1e6).toFixed(1)+" MB";}
+  const out=new Uint8Array(got);let o=0;for(const c of chunks){out.set(c,o);o+=c.length}return out;
+}
+async function boot(){
+  try{
+    const wb=await fetchBytes("world.json","the world");
+    world=JSON.parse(new TextDecoder().decode(wb));
+    W=world.width;H=world.height;
+    const tb=await fetchBytes("tiles.png","the terrain");
+    const bmp=await createImageBitmap(new Blob([tb],{type:"image/png"}),{colorSpaceConversion:"none",premultiplyAlpha:"none"});
+    const tcv=document.createElement("canvas");tcv.width=W;tcv.height=H;const tctx=tcv.getContext("2d",{willReadFrequently:true});tctx.drawImage(bmp,0,0);
+    const px=tctx.getImageData(0,0,W,H).data;
+    TC=new Uint16Array(W*H);TH=new Uint8Array(W*H);TR=new Uint8Array(W*H);
+    for(let k=0;k<W*H;k++){const q=k*4,bb=px[q+2];TC[k]=px[q]|(px[q+1]<<8);if(bb>250){TR[k]=bb-250;TH[k]=120}else TH[k]=bb;if(TC[k]>=world.cells.x.length)throw new Error("The terrain image did not decode cleanly in this browser");}
+    $("#loading").textContent="Preparing cells…";await new Promise(r=>setTimeout(r,0));
+    G=R.prepare(world);
+    buildBase();
+    polCv=document.createElement("canvas");polCv.width=W;polCv.height=H;polCtx=polCv.getContext("2d");
+    polImg=polCtx.createImageData(W,H);polU32=new Uint32Array(polImg.data.buffer);
+    await loadState();
+    $("#loading").hidden=true;
+    fit();full();
+    initCapabilities();
+  }catch(e){$("#loading").textContent=e.message+". Reload the page to try again.";}
+}
+async function loadState(){
+  let draft=null;
+  try{const s=localStorage.getItem("astrenne-borders-draft");if(s)draft=JSON.parse(s)}catch(e){}
+  if(draft&&draft.pk){state=R.unpack(draft.pk);dirty=!!draft.dirty;savedAt=draft.savedAt||null;setStatus();return}
+  const sb=await fetchBytes("start.json","Claude's draft");
+  state=R.unpack(JSON.parse(new TextDecoder().decode(sb)));
+}
+async function initCapabilities(){
+  if(!window.claude||!window.claude.use){setStatus();return}
+  const [d,dl]=await Promise.all([claude.use("db"),claude.use("downloads")]);
+  db=d;downloads=dl;$("#save").disabled=!db;
+  if(!db){setStatus("Saving for Claude needs you signed in. Work is kept in this browser.");return}
+  try{
+    const m=await db.doc("editor/meta").get();
+    if(m.exists){
+      const t=m.data().savedAt||0;
+      if(!dirty&&(!savedAt||t>savedAt)){await loadFromDb();}
+      else if(t>(savedAt||0)) showFileMsg("A newer version is saved for Claude. Your unsaved changes in this browser are shown. Use Reset to Claude's draft or Import to switch.");
+    }
+  }catch(e){setStatus("Could not reach saved data. Work is kept in this browser.")}
+  setStatus();
+}
+async function loadFromDb(){
+  const meta=(await db.doc("editor/meta").get()).data();
+  const regs=[];for(let L=0;L<4;L++){const s=await db.doc("editor/regions"+L).get();regs.push(s.exists?s.data():{list:[]})}
+  const lk=await db.doc("editor/locks").get();
+  state=R.unpack({meta,regions:regs,locks:lk.exists?lk.data():{list:[]}});
+  savedAt=meta.savedAt||null;dirty=false;sel=null;full();persistLocal();
+}
+
+// ---------- base terrain ----------
+function buildBase(){
+  baseCv=document.createElement("canvas");baseCv.width=W;baseCv.height=H;
+  const bctx=baseCv.getContext("2d"),img=bctx.createImageData(W,H),d=img.data;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const k=y*W+x,h=TH[k],c=TC[k];let r,g,b;
+    if(h<50){const t=h/50;r=118+52*t;g=146+46*t;b=172+38*t;}
+    else{
+      const bc=BIOME_RGB[G.biome[c]]||BIOME_RGB[4];
+      const up=y>0&&x>0?TH[k-W-1]:h,dn=y<H-1&&x<W-1?TH[k+W+1]:h;
+      const sh=Math.max(-40,Math.min(40,(up-dn)*1.6)),alt=Math.max(0,h-150)*0.25;
+      r=bc[0]+sh+alt;g=bc[1]+sh+alt;b=bc[2]+sh+alt;
+      if(TR[k]){r=88;g=126;b=168;}
+    }
+    d[k*4]=r;d[k*4+1]=g;d[k*4+2]=b;d[k*4+3]=255;
+  }
+  bctx.putImageData(img,0,0);
+}
+
+// ---------- colours and names ----------
+function hexRgb(h){const n=parseInt((h||"#888888").slice(1),16);return [(n>>16)&255,(n>>8)&255,n&255]}
+function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function shade(rgb,id,L){
+  const h=hash(id),amt=[0,0.22,0.16,0.1][L],t=((h%1000)/1000-0.5)*2*amt,j=(((h>>>10)%1000)/1000-0.5)*amt*0.6;
+  const f=c=>Math.max(0,Math.min(255,Math.round(t>0?c+(255-c)*t:c*(1+t))));
+  return [f(rgb[0]+rgb[0]*j),f(rgb[1]),f(rgb[2]-rgb[2]*j)];
+}
+function recolor(){
+  colors=[];realmOf=[];
+  res.levels.forEach((lv,L)=>{
+    const n=lv.ids.length,col=new Uint8Array(n*3),rof=new Int32Array(n);
+    for(let i=0;i<n;i++){
+      let rgb;
+      if(L===0){rof[i]=i;rgb=hexRgb((state.regions[lv.ids[i]]||{}).c);}
+      else{const p=lv.parentIdx[i];rof[i]=p>=0?realmOf[L-1][p]:-1;
+        if(lv.virt[i]&&p>=0)rgb=[colors[L-1][p*3],colors[L-1][p*3+1],colors[L-1][p*3+2]];
+        else{const base=p>=0?[colors[L-1][p*3],colors[L-1][p*3+1],colors[L-1][p*3+2]]:[136,136,136];rgb=shade(base,lv.ids[i],L)}}
+      col[i*3]=rgb[0];col[i*3+1]=rgb[1];col[i*3+2]=rgb[2];
+    }
+    colors.push(col);realmOf.push(rof);
+  });
+}
+function cultureOf(L,i){const r0=realmOf[L][i];if(r0<0)return "hesperic";const reg=state.regions[res.levels[0].ids[r0]];return (reg&&reg.cu)||"hesperic"}
+function nameOf(L,i){
+  const lv=res.levels[L];if(i<0||!lv)return "";
+  if(lv.virt[i])return nameOf(L-1,lv.parentIdx[i]);
+  const reg=state.regions[lv.ids[i]];if(reg&&reg.n)return reg.n;
+  return R.genName(lv.ids[i],cultureOf(L,i));
+}
+function idxOf(L,id){const lv=res.levels[L];return lv&&lv.index[id]!=null?lv.index[id]:-1}
+
+// ---------- compute + political layer ----------
+function recompute(from){
+  const t=performance.now();
+  res=R.compute(G,state,from>0&&res?{prev:res,from:from}:{});
+  lastComputeMs=performance.now()-t;
+  recolor();polDirty=true;needDraw=true;
+}
+function renderPol(){
+  const own=res.levels.map(l=>l.owner),maxL=allBorders?3:Math.min(3,editL+1),fillO=own[editL],fc=colors[editL];
+  const si=sel?idxOf(editL,sel):-1,locks=state.locks[editL],U=polU32;
+  const realmB=0xff1c1c1c,duchyB=0xff3a3a3a,countyB=0xc8f0f0f0,baronyB=0x78f0f0f0,selB=0xff1f40b3;
+  const mark=new Uint8Array(W*H); // 1 realm,2 duchy,3 county,4 barony,9 selected edge
+  for(let y=0;y<H;y++){
+    const row=y*W;
+    for(let x=0;x<W;x++){
+      const k=row+x,c=TC[k];
+      if(own[0][c]<0){U[k]=0;continue}
+      const o=fillO[c];
+      const a=(si>=0&&o===si)?150:110;
+      U[k]=(a<<24)|(fc[o*3+2]<<16)|(fc[o*3+1]<<8)|fc[o*3];
+      if(locks.has(c)&&((x+y)%4===0))U[k]=0xa0000000|(Math.max(0,fc[o*3+2]-90)<<16)|(Math.max(0,fc[o*3+1]-90)<<8)|Math.max(0,fc[o*3]-90);
+      for(let dir=0;dir<2;dir++){
+        const k2=dir?k+W:k+1;if(dir?y===H-1:x===W-1)continue;
+        const c2=TC[k2];if(c2===c||own[0][c2]<0)continue;
+        if(si>=0&&((fillO[c]===si)!==(fillO[c2]===si))){mark[k]=9;mark[k2]=9;continue}
+        for(let L=0;L<=maxL;L++){
+          if(own[L][c]!==own[L][c2]){
+            const m=L+1;
+            if(L===0){if(mark[k]!==9)mark[k]=1;if(mark[k2]!==9)mark[k2]=1;}
+            else if(!mark[k]||mark[k]>m)mark[k]=m;
+            break;
+          }
+        }
+      }
+    }
+  }
+  for(let k=0;k<W*H;k++){const m=mark[k];if(m)U[k]=m===9?selB:m===1?realmB:m===2?duchyB:m===3?countyB:baronyB;}
+  polCtx.putImageData(polImg,0,0);polDirty=false;
+}
+
+// ---------- drawing ----------
+function resize(){
+  dpr=window.devicePixelRatio||1;const r=wrap.getBoundingClientRect();
+  canvas.width=Math.max(1,Math.round(r.width*dpr));canvas.height=Math.max(1,Math.round(r.height*dpr));needDraw=true;
+}
+function fit(){const r=wrap.getBoundingClientRect();view.s=Math.min(r.width/W,r.height/H);view.ox=(r.width-W*view.s)/2;view.oy=(r.height-H*view.s)/2;needDraw=true}
+function toMap(px,py){return [(px-view.ox)/view.s,(py-view.oy)/view.s]}
+function toScr(mx,my){return [view.ox+mx*view.s,view.oy+my*view.s]}
+function frame(){
+  if(G&&res&&(needDraw||polDirty)){if(polDirty)renderPol();draw();needDraw=false}
+  requestAnimationFrame(frame);
+}
+function draw(){
+  const cw=canvas.width/dpr,ch=canvas.height/dpr;
+  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=getComputedStyle(wrap).backgroundColor;ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.setTransform(dpr*view.s,0,0,dpr*view.s,dpr*view.ox,dpr*view.oy);
+  ctx.imageSmoothingEnabled=view.s<1.5;
+  ctx.drawImage(baseCv,0,0);ctx.drawImage(polCv,0,0);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const [vx0,vy0]=toMap(0,0),[vx1,vy1]=toMap(cw,ch);
+  // walls
+  for(const w of state.walls){
+    const cur=w.l===editL;ctx.beginPath();
+    for(let i=0;i<w.p.length;i+=2){const [sx,sy]=toScr(w.p[i],w.p[i+1]);i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy)}
+    ctx.setLineDash(cur?[7,4]:[3,4]);ctx.lineWidth=cur?2.5:1.2;ctx.strokeStyle=cur?"#b3401f":"rgba(30,30,30,.45)";ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  if(stroke){ctx.beginPath();for(let i=0;i<stroke.length;i+=2){const [sx,sy]=toScr(stroke[i],stroke[i+1]);i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy)}ctx.lineWidth=2.5;ctx.strokeStyle="#b3401f";ctx.stroke()}
+  // labels
+  drawLabels(editL,vx0,vy0,vx1,vy1);
+  // seeds
+  const lv=res.levels[editL],col=colors[editL];
+  const showAll=editL<2||view.s>1.6;
+  for(let i=0;i<lv.nReal;i++){
+    const id=lv.ids[i],reg=state.regions[id],isSel=id===sel;
+    if(!showAll&&!isSel)continue;
+    for(let p=0;p<reg.p.length;p+=2){
+      const mx=reg.p[p],my=reg.p[p+1];if(mx<vx0-10||mx>vx1+10||my<vy0-10||my>vy1+10)continue;
+      const [sx,sy]=toScr(mx,my),r=isSel?6:reg.a?3:4.5;
+      ctx.beginPath();
+      if(reg.a){ctx.arc(sx,sy,r,0,Math.PI*2)}else{ctx.moveTo(sx,sy-r-1);ctx.lineTo(sx+r+1,sy);ctx.lineTo(sx,sy+r+1);ctx.lineTo(sx-r-1,sy);ctx.closePath()}
+      ctx.fillStyle=`rgb(${col[i*3]},${col[i*3+1]},${col[i*3+2]})`;ctx.fill();
+      ctx.lineWidth=isSel?2.5:1.3;ctx.strokeStyle=isSel?"#b3401f":"#fff";ctx.stroke();
+    }
+  }
+  // brush
+  if((tool==="paint"||tool==="erase")&&cursor){ctx.beginPath();ctx.arc(cursor[0],cursor[1],brush*view.s,0,Math.PI*2);ctx.lineWidth=1.5;ctx.strokeStyle=tool==="paint"?"#b3401f":"#1a212c";ctx.setLineDash([4,3]);ctx.stroke();ctx.setLineDash([])}
+}
+function drawLabels(L,vx0,vy0,vx1,vy1){
+  const lv=res.levels[L],sizes=[15,12.5,11,10];
+  ctx.textAlign="center";ctx.textBaseline="middle";ctx.lineJoin="round";
+  const font=(L===0?"700 ":"600 ")+sizes[L]+"px "+(L===0?'"Alegreya SC",Georgia,serif':'"IBM Plex Sans",system-ui,sans-serif');
+  ctx.font=font;
+  for(let i=0;i<lv.ids.length;i++){
+    const c=lv.label[i];if(c<0)continue;
+    const bw=(lv.bbox[i*4+2]-lv.bbox[i*4])*view.s;if(bw<34&&lv.ids[i]!==sel)continue;
+    const mx=G.x[c],my=G.y[c];if(mx<vx0||mx>vx1||my<vy0||my>vy1)continue;
+    let name=nameOf(L,i);if(L===0)name=name.replace(/^(The |Kingdom of |Imperium of |Principalities of |Grand Duchy of |Oath of |Holds of |Deep Courts of |Basileia of |Jarls of |League of |Order of the )/,"");
+    const tw=ctx.measureText(name).width;if(tw>bw*1.6&&lv.ids[i]!==sel)continue;
+    const [sx,sy]=toScr(mx,my);
+    ctx.lineWidth=3;ctx.strokeStyle="rgba(250,250,248,.85)";ctx.strokeText(name,sx,sy);ctx.fillStyle="#141a22";ctx.fillText(name,sx,sy);
+  }
+}
+
+// ---------- state changes ----------
+function snapshot(){return JSON.stringify(R.pack(state))}
+function pushUndo(){undo.push(snapshot());if(undo.length>60)undo.shift();redo.length=0;updUndo()}
+function updUndo(){$("#undo").disabled=!undo.length;$("#redo").disabled=!redo.length}
+function changed(from){recompute(from);dirty=true;setStatus();persistSoon();renderPanel()}
+function full(){recompute(0);renderLevels();renderPanel();renderParams()}
+let persistT=0;function persistSoon(){clearTimeout(persistT);persistT=setTimeout(persistLocal,800)}
+function persistLocal(){try{localStorage.setItem("astrenne-borders-draft",JSON.stringify({pk:R.pack(state),dirty,savedAt}))}catch(e){}}
+function setStatus(msg){
+  const el=$("#status");
+  if(msg){el.textContent=msg;return}
+  if(dirty)el.textContent=savedAt?"Changes not saved for Claude":"Not saved for Claude yet";
+  else el.textContent=savedAt?"Saved for Claude at "+new Date(savedAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"Claude's draft";
+}
+function showFileMsg(t){$("#filemsg").textContent=t;$("#filemsg").closest("details").open=true}
+
+// ---------- hit tests ----------
+function cellAt(mx,my){const x=Math.floor(mx),y=Math.floor(my);if(x<0||y<0||x>=W||y>=H)return -1;return TC[y*W+x]}
+function seedAt(px,py){
+  const lv=res.levels[editL];let best=null,bd=144;
+  for(let i=0;i<lv.nReal;i++){const reg=state.regions[lv.ids[i]];
+    for(let p=0;p<reg.p.length;p+=2){const [sx,sy]=toScr(reg.p[p],reg.p[p+1]);const d=(sx-px)**2+(sy-py)**2;if(d<bd){bd=d;best={id:lv.ids[i],p}}}}
+  return best;
+}
+function wallAt(px,py){
+  let best=-1,bd=64;
+  state.walls.forEach((w,wi)=>{if(w.l!==editL)return;for(let i=0;i+3<w.p.length;i+=2){const [ax,ay]=toScr(w.p[i],w.p[i+1]),[bx,by]=toScr(w.p[i+2],w.p[i+3]);const d=segDist(px,py,ax,ay,bx,by);if(d<bd){bd=d;best=wi}}});
+  return best;
+}
+function segDist(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,l=dx*dx+dy*dy||1;let t=((px-ax)*dx+(py-ay)*dy)/l;t=Math.max(0,Math.min(1,t));return (ax+t*dx-px)**2+(ay+t*dy-py)**2}
+function regionAtCell(L,c){if(c<0)return -1;return res.levels[L].owner[c]}
+
+// ---------- pointer ----------
+let drag=null,stroke=null,cursor=null,spaceDown=false;const pts=new Map();let pinch=null;
+canvas.addEventListener("contextmenu",e=>e.preventDefault());
+canvas.addEventListener("pointerdown",e=>{
+  if(!res)return;canvas.setPointerCapture(e.pointerId);
+  const r=canvas.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;pts.set(e.pointerId,[px,py]);
+  if(pts.size===2){const [a,b]=[...pts.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),s:view.s,cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2,ox:view.ox,oy:view.oy};drag=null;stroke=null;return}
+  const [mx,my]=toMap(px,py);
+  if(e.button===1||spaceDown){drag={kind:"pan",px,py,ox:view.ox,oy:view.oy};return}
+  if(tool==="select"){
+    const s=e.button===0?seedAt(px,py):null;
+    if(s){pushUndo();sel=s.id;drag={kind:"seed",id:s.id,p:s.p,moved:false};renderPanel();polDirty=true;return}
+    drag={kind:"pan",px,py,ox:view.ox,oy:view.oy,click:true};return;
+  }
+  if(tool==="add"&&e.button===0){addSeed(mx,my,e.shiftKey);return}
+  if(tool==="paint"){
+    if(e.button!==2&&(!sel||idxOf(editL,sel)<0)){flashHint("Select a "+ONE[editL].toLowerCase()+" first, then paint cells into it.");return}
+    pushUndo();drag={kind:"paint",erase:e.button===2||e.altKey,touched:false};paintAt(mx,my,drag.erase);return;
+  }
+  if(tool==="line"&&e.button===0){stroke=[R.round1(mx),R.round1(my)];drag={kind:"line"};return}
+  if(tool==="erase"){
+    const s=seedAt(px,py);if(s){pushUndo();removePoint(s.id,s.p);return}
+    const w=wallAt(px,py);if(w>=0){pushUndo();state.walls.splice(w,1);changed(editL);return}
+    pushUndo();drag={kind:"paint",erase:true,touched:false};paintAt(mx,my,true);return;
+  }
+  if(e.button===2){drag={kind:"pan",px,py,ox:view.ox,oy:view.oy}}
+});
+canvas.addEventListener("pointermove",e=>{
+  if(!res)return;const r=canvas.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+  cursor=[px,py];if(tool==="paint"||tool==="erase")needDraw=true;
+  if(pts.has(e.pointerId))pts.set(e.pointerId,[px,py]);
+  if(pinch&&pts.size===2){const [a,b]=[...pts.values()];const d=Math.hypot(a[0]-b[0],a[1]-b[1]);const s=Math.max(0.3,Math.min(24,pinch.s*d/pinch.d));
+    const mx=(pinch.cx-pinch.ox)/pinch.s,my=(pinch.cy-pinch.oy)/pinch.s;view.s=s;view.ox=(a[0]+b[0])/2-mx*s;view.oy=(a[1]+b[1])/2-my*s;needDraw=true;return}
+  const [mx,my]=toMap(px,py);
+  hover(mx,my);
+  if(!drag)return;
+  if(drag.kind==="pan"){if(Math.abs(px-drag.px)+Math.abs(py-drag.py)>4)drag.click=false;view.ox=drag.ox+px-drag.px;view.oy=drag.oy+py-drag.py;needDraw=true}
+  else if(drag.kind==="seed"){const reg=state.regions[drag.id];reg.p[drag.p]=R.round1(Math.max(0,Math.min(W,mx)));reg.p[drag.p+1]=R.round1(Math.max(0,Math.min(H,my)));delete reg.a;drag.moved=true;throttled(editL)}
+  else if(drag.kind==="paint"){paintAt(mx,my,drag.erase)}
+  else if(drag.kind==="line"){const lx=stroke[stroke.length-2],ly=stroke[stroke.length-1];if(Math.hypot(mx-lx,my-ly)>3/view.s){stroke.push(R.round1(mx),R.round1(my));needDraw=true}}
+});
+function endPointer(e){
+  pts.delete(e.pointerId);if(pts.size<2)pinch=null;
+  if(!drag)return;const d=drag;drag=null;
+  if(d.kind==="pan"&&d.click){const r=canvas.getBoundingClientRect();const [mx,my]=toMap(e.clientX-r.left,e.clientY-r.top);const i=regionAtCell(editL,cellAt(mx,my));
+    const lv=res.levels[editL];sel=i>=0?(lv.virt[i]?null:lv.ids[i]):null;if(i>=0&&lv.virt[i])flashHint("This area has no "+LEVEL_NAMES[editL].toLowerCase()+" yet. Use Subdivide, or the Seed tool.");polDirty=true;renderPanel()}
+  else if(d.kind==="seed"){if(!d.moved){undo.pop();updUndo()}else changed(editL)}
+  else if(d.kind==="paint"){if(!d.touched){undo.pop();updUndo()}else changed(editL)}
+  else if(d.kind==="line"){if(stroke&&stroke.length>=4){pushUndo();state.walls.push({l:editL,p:stroke});stroke=null;changed(editL)}else{stroke=null;needDraw=true}}
+}
+canvas.addEventListener("pointerup",endPointer);canvas.addEventListener("pointercancel",endPointer);
+canvas.addEventListener("pointerleave",()=>{cursor=null;$("#hover").textContent="";needDraw=true});
+canvas.addEventListener("wheel",e=>{e.preventDefault();const r=canvas.getBoundingClientRect();zoomAt(e.clientX-r.left,e.clientY-r.top,Math.exp(-e.deltaY*0.0015))},{passive:false});
+function zoomAt(px,py,f){const s=Math.max(0.3,Math.min(24,view.s*f));const [mx,my]=toMap(px,py);view.s=s;view.ox=px-mx*s;view.oy=py-my*s;needDraw=true}
+let thrT=0,thrPend=false;
+function throttled(from){if(thrPend)return;thrPend=true;const wait=Math.max(16,lastComputeMs*1.2);clearTimeout(thrT);thrT=setTimeout(()=>{thrPend=false;recompute(from)},wait)}
+
+function hover(mx,my){
+  const c=cellAt(mx,my),el=$("#hover");if(c<0||!res){el.textContent="";return}
+  if(G.water[c]){el.textContent="Sea or lake";return}
+  const parts=[];for(let L=0;L<=Math.max(editL,1);L++){const i=res.levels[L].owner[c];if(i>=0){const n=nameOf(L,i);if(parts[parts.length-1]!==n)parts.push(n)}}
+  const b=(world.biomes[G.biome[c]]||{}).name||"";
+  el.textContent=parts.join(" › ")+"  ·  "+b+"  ·  height "+G.h[c]+(G.river[c]?"  ·  river":"")+(state.locks[editL].has(c)?"  ·  painted":"");
+}
+function flashHint(t){setStatus(t);clearTimeout(flashHint.t);flashHint.t=setTimeout(()=>setStatus(),3500)}
+
+function addSeed(mx,my,extra){
+  const c=cellAt(mx,my);if(c<0||G.water[c]){flashHint("Place seeds on land.");return}
+  pushUndo();
+  if(extra&&sel&&state.regions[sel]&&state.regions[sel].l===editL){state.regions[sel].p.push(R.round1(mx),R.round1(my));delete state.regions[sel].a;changed(editL);return}
+  const id=R.newId(state,editL),reg={i:id,l:editL,p:[R.round1(mx),R.round1(my)]};
+  if(editL===0){const ri=res.levels[0].owner[c];const near=ri>=0?state.regions[res.levels[0].ids[ri]]:null;reg.cu=(near&&near.cu)||"hesperic";
+    const h=hash(id);reg.c="#"+[0,1,2].map(k=>(60+((h>>>(k*8))%150)).toString(16).padStart(2,"0")).join("");reg.k="great"}
+  state.regions[id]=reg;sel=id;changed(editL);
+}
+function removePoint(id,p){
+  const reg=state.regions[id];if(!reg)return;
+  if(reg.p.length<=2){deleteRegion(id);return}
+  reg.p.splice(p,2);delete reg.a;changed(editL);
+}
+function deleteRegion(id){
+  // automatic children inside it go too; manual ones stay and find a new parent
+  const L=state.regions[id].l,victims=[id];
+  for(let l=L+1;l<4&&res.levels[l];l++){
+    const lv=res.levels[l],pl=res.levels[l-1];
+    for(let i=0;i<lv.nReal;i++){const p=lv.parentIdx[i];if(p>=0&&victims.includes(pl.ids[p])&&state.regions[lv.ids[i]].a)victims.push(lv.ids[i])}
+  }
+  for(const v of victims){delete state.regions[v];R.dropLocks(state,v)}
+  if(victims.includes(sel))sel=null;changed(L);
+}
+function paintAt(mx,my,erase){
+  const L=editL,cells=R.cellsInRadius(G,mx,my,brush),m=state.locks[L];
+  let pIdx=-1;if(!erase&&L>0){const i=idxOf(L,sel);pIdx=res.levels[L].parentIdx[i]}
+  let any=false;
+  for(const c of cells){if(G.water[c])continue;
+    if(erase){if(m.delete(c))any=true}
+    else{if(L>0&&res.levels[L-1].owner[c]!==pIdx)continue;if(m.get(c)!==sel){m.set(c,sel);any=true}}}
+  if(any){drag.touched=true;throttled(L)}
+}
+
+// ---------- keys ----------
+window.addEventListener("keydown",e=>{
+  if(e.target.matches("input,select,textarea"))return;
+  if(e.key===" "){spaceDown=true;e.preventDefault();return}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();e.shiftKey?doRedo():doUndo();return}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="y"){e.preventDefault();doRedo();return}
+  const k=e.key.toLowerCase();
+  if(k==="v")setTool("select");else if(k==="a")setTool("add");else if(k==="b")setTool("paint");else if(k==="l")setTool("line");else if(k==="e")setTool("erase");
+  else if("1234".includes(k)&&k.length===1)setLevel(+k-1);
+  else if(k==="f")fit();
+  else if(k==="["){brush=Math.max(2,brush/1.3);needDraw=true}else if(k==="]"){brush=Math.min(120,brush*1.3);needDraw=true}
+  else if((k==="delete"||k==="backspace")&&sel&&state.regions[sel]){pushUndo();deleteRegion(sel)}
+  else if(k==="escape"){sel=null;polDirty=true;renderPanel()}
+});
+window.addEventListener("keyup",e=>{if(e.key===" ")spaceDown=false});
+function doUndo(){if(!undo.length)return;redo.push(snapshot());state=R.unpack(JSON.parse(undo.pop()));if(sel&&!state.regions[sel])sel=null;updUndo();changed(0);renderParams()}
+function doRedo(){if(!redo.length)return;undo.push(snapshot());state=R.unpack(JSON.parse(redo.pop()));if(sel&&!state.regions[sel])sel=null;updUndo();changed(0);renderParams()}
+$("#undo").onclick=doUndo;$("#redo").onclick=doRedo;
+
+// ---------- chrome ----------
+function setTool(t){tool=t;document.querySelectorAll(".tool").forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===t?"true":"false"));canvas.style.cursor=t==="select"?"default":"crosshair";needDraw=true}
+document.querySelectorAll(".tool").forEach(b=>b.onclick=()=>setTool(b.dataset.t));
+function setLevel(L){if(L===editL)return;
+  // keep the selection meaningful: move to the ancestor or the first child under it
+  if(sel&&state.regions[sel]){const c=R.nearestCell(G,state.regions[sel].p[0],state.regions[sel].p[1],i=>!G.water[i]);const i=res.levels[L].owner[c];sel=i>=0&&!res.levels[L].virt[i]?res.levels[L].ids[i]:null}
+  editL=L;polDirty=true;renderLevels();renderPanel()}
+function renderLevels(){
+  const box=$("#levels");box.textContent="";
+  LEVEL_NAMES.forEach((n,L)=>{const b=document.createElement("button");b.type="button";b.setAttribute("aria-pressed",L===editL?"true":"false");
+    const s=document.createElement("small");s.textContent=String(res.levels[L].nReal);b.append(n+" ",s);b.title="Edit "+n.toLowerCase()+" ("+(L+1)+")";b.onclick=()=>setLevel(L);box.append(b)});
+}
+$("#allb").onchange=e=>{allBorders=e.target.checked;polDirty=true};
+$("#zin").onclick=()=>{const r=wrap.getBoundingClientRect();zoomAt(r.width/2,r.height/2,1.5)};
+$("#zout").onclick=()=>{const r=wrap.getBoundingClientRect();zoomAt(r.width/2,r.height/2,1/1.5)};
+$("#zfit").onclick=fit;
+
+function el(tag,props,...kids){const e=document.createElement(tag);if(props)for(const k in props){if(k==="class")e.className=props[k];else if(k.startsWith("on"))e[k]=props[k];else if(k in e)e[k]=props[k];else e.setAttribute(k,props[k])}for(const c of kids)if(c!=null)e.append(c);return e}
+function fmt(n){return Math.round(n).toLocaleString("en")}
+function renderPanel(){
+  const box=$("#selbox");box.textContent="";renderLevels();
+  const lv=res.levels[editL],i=sel?idxOf(editL,sel):-1;
+  if(i<0){
+    box.append(el("h2",null,"Editing "+LEVEL_NAMES[editL].toLowerCase()),
+      el("p",{class:"hint"},"Click a "+ONE[editL].toLowerCase()+" to select it. Drag its seed to move the border, paint cells into it, or draw a Line where its border must run. Borders follow rivers, ridges and changes of land on their own."),
+      el("p",{class:"hint"},"Diamonds are seeds you placed. Dots are seeds made by Subdivide; moving one turns it into yours."));
+    renderDivide(null);return;
+  }
+  const reg=state.regions[sel],col=colors[editL],rgb=`rgb(${col[i*3]},${col[i*3+1]},${col[i*3+2]})`;
+  const name=el("input",{type:"text",id:"rname",value:nameOf(editL,i),"aria-label":"Name"});
+  name.onchange=()=>{pushUndo();const v=name.value.trim();if(v)reg.n=v;else delete reg.n;delete reg.a;dirty=true;setStatus();persistSoon();needDraw=true;renderLevels()};
+  box.append(el("h2",null,ONE[editL]+(reg.a?" · made by Subdivide":"")),el("div",{class:"sel-head"},el("div",{class:"swatch",style:"background:"+rgb}),name));
+  const facts=el("dl",{class:"facts"});
+  const parentName=editL>0&&lv.parentIdx[i]>=0?nameOf(editL-1,lv.parentIdx[i]):"—";
+  const add=(k,v)=>facts.append(el("div",null,el("dt",null,k),el("dd",null,v)));
+  add("Part of",parentName);add("Cells",fmt(lv.count[i]));add("Area",fmt(lv.area[i]*G.kmPerTile*G.kmPerTile)+" km²");add("People",fmt(lv.pop[i]*(world.populationRate||1000)));
+  if(editL<3&&res.levels[editL+1]){const nl=res.levels[editL+1];let kc=0;for(let q=0;q<nl.nReal;q++)if(nl.parentIdx[q]===i)kc++;add(LEVEL_NAMES[editL+1],String(kc))}
+  add("Painted cells",fmt([...state.locks[editL].values()].filter(v=>v===sel).length));
+  box.append(facts);
+  if(editL===0){
+    const c=el("input",{type:"color",id:"rcolor",value:reg.c||"#888888","aria-label":"Realm colour"});
+    c.oninput=()=>{reg.c=c.value;recolor();polDirty=true};c.onchange=()=>{dirty=true;setStatus();persistSoon();renderPanel()};
+    const cu=el("select",{id:"rcult","aria-label":"Culture for generated names"});
+    for(const k in CULTURE_LABEL)cu.append(el("option",{value:k,selected:(reg.cu||"hesperic")===k},CULTURE_LABEL[k]));
+    cu.onchange=()=>{pushUndo();reg.cu=cu.value;changed(0)};
+    box.append(el("div",{class:"row"},el("label",{class:"field"},el("span",{class:"lab"},"Colour"),c),el("label",{class:"field",style:"flex:3"},el("span",{class:"lab"},"Names in"),cu)));
+  }
+  const w=el("input",{type:"range",id:"rweight",min:"0.3",max:"3",step:"0.05",value:String(reg.w||1)});
+  const wl=el("b",null,(reg.w||1).toFixed(2));
+  w.oninput=()=>{wl.textContent=(+w.value).toFixed(2)};
+  w.onchange=()=>{pushUndo();reg.w=+w.value;delete reg.a;changed(editL)};
+  box.append(el("label",{class:"field"},el("span",{class:"lab"},"Reach (bigger grows further)",wl),w));
+  box.append(el("p",{class:"hint"},reg.p.length/2+" seed point"+(reg.p.length>2?"s":"")+". Hold Shift with the Seed tool to add another."));
+  const clearP=el("button",{class:"btn",type:"button"},"Clear painted cells");
+  clearP.onclick=()=>{pushUndo();state.locks[editL].forEach((v,k,m)=>{if(v===sel)m.delete(k)});changed(editL)};
+  const del=el("button",{class:"btn danger",type:"button"},"Delete "+ONE[editL].toLowerCase());
+  del.onclick=()=>{if(del.dataset.armed){pushUndo();deleteRegion(sel)}else{del.dataset.armed="1";del.textContent="Click again to delete"}};
+  const up=editL>0&&lv.parentIdx[i]>=0?el("button",{class:"btn",type:"button"},"Select "+nameOf(editL-1,lv.parentIdx[i])):null;
+  if(up)up.onclick=()=>setLevel(editL-1);
+  box.append(el("div",{class:"row"},clearP,del,up));
+  renderDivide(i);
+}
+function renderDivide(i){
+  const box=$("#divinner");box.textContent="";
+  if(editL>=3){box.append(el("p",{class:"hint"},"Baronies are the smallest level."));return}
+  const nl=LEVEL_NAMES[editL+1].toLowerCase(),tg=state.levels[editL+1].target;
+  const inp=el("input",{type:"number",id:"target",min:"2",max:"2000",step:"1",value:String(tg)});
+  inp.onchange=()=>{state.levels[editL+1].target=Math.max(2,+inp.value||tg);dirty=true;persistSoon()};
+  box.append(el("label",{class:"field"},el("span",{class:"lab"},"Cells per "+ONE[editL+1].toLowerCase()+" (one cell ≈ "+Math.round(G.landCount&&lvArea())+" km²)"),inp));
+  const row=el("div",{class:"row"});
+  if(i!=null&&i>=0){
+    const nm=nameOf(editL,i);
+    const b=el("button",{class:"btn primary",type:"button"},"Divide "+nm+" into "+nl);
+    b.onclick=()=>busy(b,()=>{pushUndo();const n=R.autoDivide(G,state,editL+1,state.levels[editL+1].target,[sel]);changed(editL+1);flashHint(n?"Made "+n+" "+nl+" in "+nm+".":"Nothing to add: "+nm+" is already about that size.")});
+    row.append(b);
+  }
+  const all=el("button",{class:"btn",type:"button"},"Redo all "+nl);
+  all.onclick=()=>{if(!all.dataset.armed){all.dataset.armed="1";all.textContent="Replaces every automatic "+ONE[editL+1].toLowerCase()+". Click again";return}
+    busy(all,()=>{pushUndo();const n=R.autoDivide(G,state,editL+1,state.levels[editL+1].target,null);changed(editL+1);flashHint("Made "+n+" "+nl+".")})};
+  row.append(all);box.append(row);
+  box.append(el("p",{class:"hint"},"Subdivide keeps the "+nl+" you placed or moved, and replaces the automatic ones."));
+}
+let _area=0;function lvArea(){if(_area)return _area;let a=0;for(let c=0;c<G.n;c++)if(!G.water[c])a+=G.area[c];return _area=a/G.landCount*G.kmPerTile*G.kmPerTile}
+function busy(btn,fn){btn.disabled=true;const t=btn.textContent;btn.textContent="Working…";setTimeout(()=>{try{fn()}finally{btn.disabled=false;btn.textContent=t}},20)}
+
+const PARAMS=[["river","Rivers as borders",0,8,0.1],["ridge","Ridges as borders",0,3,0.05],["mountain","Mountains slow growth",0,4,0.05],["biome","Follow changes of land",0,3,0.05],["sea","Sea crossing cost",1,20,0.5],["noise","Natural wobble",0,1.5,0.05],["smooth","Smoothing passes",0,3,1]];
+function renderParams(){
+  const box=$("#params");box.textContent="";
+  for(const [k,label,mn,mx,st] of PARAMS){
+    const v=state.params[k],out=el("b",null,String(v));
+    const r=el("input",{type:"range",id:"p_"+k,min:String(mn),max:String(mx),step:String(st),value:String(v)});
+    r.oninput=()=>{out.textContent=r.value};r.onchange=()=>{pushUndo();state.params[k]=+r.value;changed(0)};
+    box.append(el("label",{class:"field"},el("span",{class:"lab"},label,out),r));
+  }
+  const rr=el("button",{class:"btn",type:"button"},"New wobble pattern");
+  rr.onclick=()=>{pushUndo();state.params.noiseSeed=(state.params.noiseSeed|0)+1;changed(0)};
+  box.append(el("div",{class:"row"},rr,el("span",{class:"status"},"pattern "+state.params.noiseSeed)));
+}
+
+// ---------- save, export, import ----------
+$("#save").onclick=async()=>{
+  if(!db)return;const b=$("#save");b.disabled=true;setStatus("Saving…");
+  try{
+    const pk=R.pack(state),t=Date.now();pk.meta.savedAt=t;
+    const docs=[["editor/meta",pk.meta],...pk.regions.map((r,L)=>["editor/regions"+L,r]),["editor/locks",pk.locks]];
+    for(const [p,d] of docs){if(JSON.stringify(d).length>250000)throw {code:"too_big",message:p};}
+    for(const [p,d] of docs)await db.doc(p).set(d);
+    savedAt=t;dirty=false;persistLocal();setStatus();
+  }catch(e){setStatus(e&&e.code==="too_big"?"Too much to save in one piece. Remove some painted cells or baronies.":e&&e.code==="not_granted"?"Saving was not allowed.":"Could not save. Check your connection and try again.")}
+  b.disabled=false;
+};
+function exportObj(){
+  const pk=R.pack(state);
+  const levels=res.levels.map((lv,L)=>({level:ONE[L],regions:lv.ids.map((id,i)=>({id,name:nameOf(L,i),parent:L>0&&lv.parentIdx[i]>=0?res.levels[L-1].ids[lv.parentIdx[i]]:null,auto:!!(state.regions[id]||{}).a,virtual:!!lv.virt[i],cells:lv.count[i],color:"#"+[0,1,2].map(k=>colors[L][i*3+k].toString(16).padStart(2,"0")).join("")})),owner:Array.from(lv.owner)}));
+  return {format:"astrenne-borders-1",note:"owner[cell] is an index into regions at that level, -1 for water. Cells match public/world/avantrere/world.json.",state:pk,levels};
+}
+$("#dl").onclick=async()=>{
+  const data=JSON.stringify(exportObj());
+  if(!downloads){showFileMsg("Downloads are not available in this view. Use Save for Claude instead.");return}
+  try{await downloads.save({filename:"astrenne-borders.json",data});showFileMsg("")}catch(e){showFileMsg("The download did not start ("+(e&&e.code||"refused")+").")}
+};
+$("#imp").onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{const o=JSON.parse(await f.text());const pk=o.state||o;if(!pk.meta||!pk.regions)throw 0;pushUndo();state=R.unpack(pk);sel=null;changed(0);renderParams();showFileMsg("Imported "+f.name+".")}
+  catch(err){showFileMsg("That file is not a borders export from this page.")}
+  e.target.value="";
+};
+$("#reset").onclick=async function(){
+  const b=this;if(!b.dataset.armed){b.dataset.armed="1";b.textContent="Replaces your map. Click again";return}
+  b.dataset.armed="";b.textContent="Reset to Claude's draft";
+  try{const sb=await fetchBytes("start.json","Claude's draft");pushUndo();state=R.unpack(JSON.parse(new TextDecoder().decode(sb)));sel=null;changed(0);renderParams();showFileMsg("Back to Claude's draft. Undo brings your map back.")}catch(e){showFileMsg(e.message)}
+};
+
+new ResizeObserver(()=>{const first=canvas.width<=1;resize();if(first&&G)fit()}).observe(wrap);
+resize();requestAnimationFrame(frame);boot();
+})();
+</script>
