@@ -79,3 +79,42 @@ Looked at a generated "City (~10,000)" at 1 km, 250 m and 100 m views, and its l
 7. Surroundings: fields with hedges, trees and gardens (looks; after 1–4).
 
 No republish of the game or the lab artifact until 1–4 are done and reviewed.
+
+## Status (2026-12-03, first pass of items 1–4, lab only)
+Done in `src/render/townFine.ts` (rewritten) and the lab's real view:
+- **Skeleton only from the map:** the map's standing wards become districts, its main roads the avenues. Each
+  district is cut recursively into blocks with streets 2.5–10 m wide (by piece size). Map lots no longer matter.
+- **Infill by zone, no plots or backyards:**
+  - core/inner: terraced perimeter blocks round a shared courtyard (with trees);
+  - slum: small terraced blocks; edge: detached cottages with sheds and trees; farm wards: farmsteads;
+  - military: barrack ranges.
+  - Acute block corners are chamfered (no spike houses).
+- **Templates:**
+  - castle: bailey, curtain wall, towers, gatehouse facing the town, keep with turrets, hall;
+  - cathedral: nave, transept, apse, two west towers, in a close. The plan's cathedral ward, or in towns of
+    8,000+ the largest central ward;
+  - parish churches in churchyards (the profile's chapels); a market hall on the square;
+  - town wall with towers every ~45 m and gatehouses at the roads;
+  - inns and workshops get a back wing.
+  - Stone buildings are drawn grey.
+- **Wall:** the map's wall ring only says which wards are walled; at 1:1 it follows those wards' outer boundary and
+  keeps off main roads.
+- **Scale:**
+  - k is solved from people per m² measured on a sample of blocks, with no clamp. Capacity is within ±15% from
+    1,500 to 3,000,000 people.
+  - The square is capped at 700·pop^0.25 m², and the rest of its ward is built up.
+  - Wards the map leaves empty because a river crosses them are built on their dry banks.
+- **Performance:**
+  - Towns over 2,500 blocks make buildings per block on demand (`buildingsOf`). The lab draws blocks as masses
+    below 0.3 px/m and culls by view.
+  - In node: 30k ≈ 100–150 ms, 80k ≈ 160–190 ms (built whole), 300k ≈ 130 ms, 3M ≈ 0.5–0.9 s.
+  - Lab, 4 panels: 80k or 300k ≈ 1.5 s.
+
+Still wrong or missing:
+- The town's outline is still the map plan's Voronoi star. The edge is an abrupt slum ring, with no thinning into
+  suburbs and fields, and only a little ribbon along the roads.
+- No fields or hedges around towns (item 7).
+- The strategy map's 700-lot cap is unchanged (item 4, last bullet).
+- No stamps on the strategy map (item 5) and no editor (item 6).
+- Bridges come only where a main road crosses; inner streets stop at the river.
+- 50k in < 150 ms is met in node; the lab's first build of 4 panels is still ~1.5 s at 80k+.

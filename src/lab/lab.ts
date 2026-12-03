@@ -17,7 +17,7 @@ import type { World, WorldTiles } from "../sim/world/world";
 import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "../sim/world/townDesign";
 import { settlementTier, tierName, townProfile, worldTownSite } from "../sim/game/towns";
 import { runLab, type LabRun, type LabSettings } from "./run";
-import { fineTown, type FineTown, type HouseKind } from "../render/townFine";
+import { buildingsOf, fineTown, STONE, type BuildingKind, type FineBuilding, type FineTown, type Zone } from "../render/townFine";
 import { subcellMetres, type PlanStats } from "./stats";
 import { SYNTHETIC, syntheticSite, type Site, type SyntheticKind } from "./terrain";
 
@@ -41,7 +41,7 @@ interface Config extends LabSettings {
 
 const DEFAULT: Config = {
   site: "river", seed: 1, grid: 4, pop: 3000, variant: "radial", rural: false, density: 0.5, extraCells: 0, reach: 0,
-  roads: 4, riverWidth: 2, view: "plan", zoom: 0, layers: ["wards", "lots", "roads", "wall", "water", "cells", "tiles", "marks"],
+  seat: undefined, roads: 4, riverWidth: 2, view: "plan", zoom: 0, layers: ["wards", "lots", "roads", "wall", "water", "cells", "tiles", "marks"],
 };
 
 function readConfig(): Config {
@@ -383,9 +383,7 @@ function fineOf(run: LabRun, seed: number) {
 
 function fitReal(t: FineTown, w: number, h: number): number {
   if (cfg.zoom > 0) return cfg.zoom / ((kmPerTile * 1000) / t.k); // the same px per tile, at real scale
-  let r = 60;
-  for (const h2 of t.houses) for (let i = 0; i < h2.poly.length; i += 2) r = Math.max(r, Math.hypot(h2.poly[i]!, h2.poly[i + 1]!));
-  return Math.min(w, h) / (r * 2 * 1.15);
+  return Math.min(w, h) / (Math.max(60, t.radius) * 2 * 1.12);
 }
 
 function fitK(run: LabRun, w: number, h: number): number {
@@ -453,12 +451,10 @@ function draw(): void {
     if (cfg.view === "real") {
       const f = fineOf(r.run, r.seed);
       const t = f.town;
-      const areas = t.houses.map((x) => Math.abs(polyArea(x.poly))).sort((a, b) => a - b);
-      let rad = 0;
-      for (const x of t.houses) for (let q = 0; q < x.poly.length; q += 2) rad = Math.max(rad, Math.hypot(x.poly[q]!, x.poly[q + 1]!));
+      const built = t.complete ? `${countBuildings(t).toLocaleString()} buildings` : `buildings made on view (${t.blocks.length.toLocaleString()} blocks)`;
       cap.innerHTML =
         `<b>seed ${r.seed}</b> real scale · ${f.ms.toFixed(1)} ms · 1 map tile → ${t.k.toFixed(0)} m (map is ${((kmPerTile * 1000) / t.k).toFixed(0)}× larger)<br>` +
-        `${t.houses.length} houses for ${t.capacity.toLocaleString()} people (sized for ${t.population.toLocaleString()}) · ${t.plots.length} plots in ${t.blocks.length} blocks · house ~${areas[areas.length >> 1]?.toFixed(0) ?? 0} m² · ~${Math.round(rad * 2)} m across` +
+        `${built} for ${t.capacity.toLocaleString()} people${t.complete ? "" : " (est.)"} (sized for ${t.population.toLocaleString()}) · ${t.blocks.length.toLocaleString()} blocks in ${t.districts.length} districts · ~${t.radius * 2 >= 2000 ? `${(t.radius / 500).toFixed(1)} km` : `${Math.round(t.radius * 2)} m`} across` +
         `<br>${tradeLine(t)}`;
     }
   });
@@ -595,66 +591,91 @@ function paint(g: CanvasRenderingContext2D, run: LabRun, w: number, h: number, v
   if (focus >= 0 && hover) readout(g, run, w, h, v);
 }
 
-/** Trade buildings of a real-scale town, by kind (the most numerous trades named). */
+/** Trade buildings of a real-scale town, by kind (from the trades placed in its blocks: no need to build them). */
 function tradeLine(t: FineTown): string {
   const byKind = new Map<string, number>(), byName = new Map<string, number>();
-  for (const h of t.houses) if (h.trade) {
-    byKind.set(h.kind, (byKind.get(h.kind) ?? 0) + 1);
-    byName.set(h.trade, (byName.get(h.trade) ?? 0) + 1);
+  let churches = 0;
+  for (const b of t.blocks) {
+    if (b.church) churches++;
+    for (const tr of b.trades) {
+      byKind.set(tr.kind, (byKind.get(tr.kind) ?? 0) + 1);
+      byName.set(tr.name, (byName.get(tr.name) ?? 0) + 1);
+    }
   }
-  if (!byKind.size) return "no trades (rural or no profile)";
+  if (!byKind.size && !churches) return "no trades (rural or no profile)";
   const total = [...byKind.values()].reduce((a, b) => a + b, 0);
   const kinds = [...byKind].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(", ");
   const top = [...byName].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k} ${n}`).join(", ");
-  return `${total} trade buildings: ${kinds} · ${top}…`;
+  return `${total} trades (${kinds}) · ${churches} churchyard(s) · ${top}…`;
 }
 
-const HOUSE_COLOR: Record<HouseKind, string> = {
-  house: "#9c4a33", shop: "#c0703a", workshop: "#8a5a2e", manor: "#5c6f9c", hovel: "#7f6450",
-  barracks: "#8b3a35", farmhouse: "#8a7a45", keep: "#5a5f78", church: "#8f82b8",
-  tavern: "#d9a23a", hall: "#3f7fa8", chapel: "#b7a9dc", guard: "#5d6166", dock: "#4d8f8a", school: "#6aa36a",
+function countBuildings(t: FineTown): number {
+  let n = t.landmarks.length;
+  for (let i = 0; i < t.blocks.length; i++) n += buildingsOf(t, i).length;
+  return n;
+}
+
+/** Roof colours (timber towns: red-brown tiles and thatch); stone buildings are grey. */
+const ROOF: Record<BuildingKind, string> = {
+  house: "#a5634a", cottage: "#b0895a", hovel: "#9a8062", farmhouse: "#b0895a", barn: "#9b7b4f", shed: "#8f7656",
+  shop: "#b5684a", workshop: "#8f5d3f", tavern: "#c0813f", warehouse: "#7f6a52", barracks: "#8b4f42",
+  hall: "#8e949b", school: "#959ba2", chapel: "#9aa0a8", church: "#8a9099", markethall: "#a4876a", guard: "#80868d",
+  keep: "#767c84", castlehall: "#858b93", curtain: "#6f757c", tower: "#7b8189", gatehouse: "#727880",
+};
+const GROUND: Record<Zone, string> = {
+  core: "#cfc9a4", inner: "#c9c79c", dense: "#c2b796", outer: "#bcc58e", farm: "#c6c27f", military: "#cdc3a6", close: "#c9c79c", castle: "#d4ccb6",
 };
 
 /** The town at real scale: metres from the centre, `v.k` px per metre. */
 function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: number, h: number, v: { cx: number; cy: number; k: number }): void {
   const L = new Set(cfg.layers);
   const k = v.k, px = 1 / k;
-  g.fillStyle = "#cfc8a8";
+  g.fillStyle = "#b9c48e"; // grass
   g.fillRect(0, 0, w, h);
   g.save();
   g.translate(w / 2 - v.cx * k, h / 2 - v.cy * k);
   g.scale(k, k);
   const x0 = v.cx - w / 2 / k, x1 = v.cx + w / 2 / k, y0 = v.cy - h / 2 / k, y1 = v.cy + h / 2 / k;
-  // Ground first (ward tints, blocks), then the water over it: plots and houses never stand on water.
-  if (L.has("wards")) {
-    for (const wd of t.wards) {
-      poly(g, wd.poly);
-      g.fillStyle = WARD_COLOR[wd.kind] + "30";
-      g.fill();
-    }
-    if (t.plaza) {
-      poly(g, t.plaza);
-      g.fillStyle = "#e8d39a";
+  const seen = (x: number, y: number, r: number) => x + r >= x0 && x - r <= x1 && y + r >= y0 && y - r <= y1;
+  // Streets: the districts' ground, the blocks drawn over it leave the streets between them.
+  for (const d of t.districts) {
+    poly(g, d.poly);
+    g.fillStyle = "#ddd2b6";
+    g.fill();
+    if (L.has("wards")) {
+      g.fillStyle = WARD_COLOR[d.kind] + "22";
       g.fill();
     }
   }
-  if (L.has("lots")) {
-    g.fillStyle = "#e2d9bd";
-    for (const b of t.blocks) {
-      poly(g, b);
-      g.fill();
-    }
+  if (t.plaza) {
+    poly(g, t.plaza);
+    g.fillStyle = "#e6dbc0";
+    g.fill();
+  }
+  for (const p of t.grounds) {
+    poly(g, p);
+    g.fillStyle = "#d9d0b9";
+    g.fill();
+  }
+  const vis: number[] = [];
+  for (let i = 0; i < t.blocks.length; i++) {
+    const b = t.blocks[i]!;
+    if (!seen(b.x, b.y, b.r)) continue;
+    vis.push(i);
+    poly(g, b.poly);
+    g.fillStyle = b.church ? "#b9c48e" : GROUND[b.zone];
+    g.fill();
   }
   if (L.has("water")) {
-    // The map's water mapped back (it is subcell-coarse on the map: steps of 125 m / scale).
+    // The map's water mapped back (subcell-coarse on the map: steps of 125 m / scale).
     const step = Math.max(1, 3 / k);
-    g.fillStyle = "#6f9fcf";
+    g.fillStyle = "#7ea7c9";
     const isLand = ctx!.site.geo.isLand;
     for (let y = Math.floor(y0 / step) * step; y < y1; y += step) for (let x = Math.floor(x0 / step) * step; x < x1; x += step) {
       if (!isLand(t.cx + (x + step / 2) / t.k, t.cy + (y + step / 2) / t.k)) g.fillRect(x, y, step + px, step + px);
     }
   }
-  if (L.has("tiles")) grid(g, x0, x1, y0, y1, k >= 2 ? 10 : 100, "rgba(0,0,0,0.07)", px);
+  if (L.has("tiles")) grid(g, x0, x1, y0, y1, k >= 2 ? 10 : k >= 0.2 ? 100 : 1000, "rgba(0,0,0,0.06)", px);
   if (L.has("roads")) {
     const line = (pts: number[]) => {
       g.beginPath();
@@ -662,46 +683,56 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
       for (let q = 2; q < pts.length; q += 2) g.lineTo(pts[q]!, pts[q + 1]!);
     };
     g.lineJoin = "round";
-    for (const r of t.roads) {
+    for (const pass of [0, 1]) for (const r of t.roads) {
       line(r.pts);
       g.lineCap = r.bridge ? "butt" : "round";
-      if (r.bridge) {
-        // Timber deck with dark parapets.
-        g.strokeStyle = "#3b2a18";
-        g.lineWidth = r.width + 1.2;
-        g.stroke();
-        g.strokeStyle = "#8a6a3a";
-      } else g.strokeStyle = r.main ? "#b8935a" : "#a88b60";
-      g.lineWidth = r.width;
+      if (pass === 0) {
+        g.strokeStyle = r.bridge ? "#3b2a18" : "#b3a27c";
+        g.lineWidth = r.width + Math.max(1.2, 1.5 * px);
+      } else {
+        g.strokeStyle = r.bridge ? "#8a6a3a" : "#e3d8bb";
+        g.lineWidth = r.width;
+      }
       g.stroke();
     }
   }
+  // Buildings: up close each one; far out, a block reads as one roofed mass (the town is too big to draw house by house).
+  const far = k < 0.3;
   if (L.has("lots")) {
-    g.strokeStyle = "rgba(90,70,40,0.35)";
-    g.lineWidth = Math.max(0.15, px * 0.8);
-    for (const p of t.plots) {
-      poly(g, p.poly);
-      g.stroke();
+    if (far) {
+      for (const i of vis) {
+        const b = t.blocks[i]!;
+        if (b.zone === "farm" || b.church) continue;
+        poly(g, b.poly);
+        g.fillStyle = b.zone === "outer" ? "#a8a274" : "#a5765a";
+        g.fill();
+      }
+    } else {
+      for (const i of vis) buildingsDraw(g, buildingsOf(t, i), i, px);
     }
-    for (const hs of t.houses) {
-      poly(g, hs.poly);
-      g.fillStyle = HOUSE_COLOR[hs.kind];
-      g.fill();
-      g.strokeStyle = "rgba(30,20,10,0.6)";
+    buildingsDraw(g, t.landmarks.filter((b) => b.parts.some((p) => seen(p[0]!, p[1]!, 60))), -1, px);
+    if (k >= 0.6) {
+      g.fillStyle = "#7f9a5a";
+      g.strokeStyle = "rgba(40,60,30,0.6)";
       g.lineWidth = Math.max(0.2, px);
-      g.stroke();
+      const tree = (x: number, y: number, s: number) => {
+        g.beginPath();
+        g.arc(x, y, 2.2 + (s % 1) * 1.6, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      };
+      for (const i of vis) {
+        const tr = t.blocks[i]!.trees ?? [];
+        for (let q = 0; q < tr.length; q += 2) tree(tr[q]!, tr[q + 1]!, tr[q]! * 0.37);
+      }
+      for (let q = 0; q < t.trees.length; q += 2) if (seen(t.trees[q]!, t.trees[q + 1]!, 5)) tree(t.trees[q]!, t.trees[q + 1]!, t.trees[q]! * 0.37);
     }
   }
   if (L.has("wall") && t.wall) {
-    // Only the stretches on dry ground: the wall stops at the river or the shore.
-    g.strokeStyle = "#4a5560";
-    g.lineWidth = t.wall.thickness;
-    g.lineCap = "butt";
-    for (const run of t.wall.runs) {
-      g.beginPath();
-      g.moveTo(run[0]!, run[1]!);
-      for (let q = 2; q < run.length; q += 2) g.lineTo(run[q]!, run[q + 1]!);
-      g.stroke();
+    g.fillStyle = "#6f757c";
+    for (const p of t.wall.pieces) {
+      poly(g, p);
+      g.fill();
     }
   }
   g.restore();
@@ -709,12 +740,20 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
   if (focus >= 0 && hover) {
     const mx = v.cx + (hover.x - w / 2) / k, my = v.cy + (hover.y - h / 2) / k;
     const lines = [`${Math.round(mx)} m E, ${Math.round(my)} m S of the centre · map tile ${(t.cx + mx / t.k).toFixed(3)}, ${(t.cy + my / t.k).toFixed(3)}`];
-    const hs = t.houses.find((x) => inside(x.poly, mx, my));
+    const on = (b: FineBuilding) => b.parts.some((p) => inside(p, mx, my));
+    let hs = t.landmarks.find(on);
+    const bi = t.blocks.findIndex((b) => Math.hypot(b.x - mx, b.y - my) <= b.r && inside(b.poly, mx, my));
+    if (!hs && bi >= 0 && !far) hs = buildingsOf(t, bi).find(on);
     const br = t.roads.find((x) => x.bridge && nearLine(x.pts, mx, my, x.width / 2));
     if (br) lines.push(`bridge · ${br.width} m wide · ${Math.round(lineLength(br.pts))} m long`);
-    if (hs) lines.push(`${hs.trade ? `${hs.trade} (${hs.kind})` : hs.kind} · ${Math.abs(polyArea(hs.poly)).toFixed(0)} m² · ${hs.storeys} storey(s) · ${hs.people} people`);
-    const pl = t.plots.findIndex((x) => inside(x.poly, mx, my));
-    if (pl >= 0) lines.push(`plot ${pl} (${t.plots[pl]!.ward}) · ${Math.abs(polyArea(t.plots[pl]!.poly)).toFixed(0)} m² · block ${t.plots[pl]!.block}`);
+    if (hs) {
+      const area = hs.parts.reduce((s, p) => s + Math.abs(polyArea(p)), 0);
+      lines.push(`${hs.trade ? `${hs.trade} (${hs.kind})` : hs.kind}${STONE.has(hs.kind) ? " · stone" : ""} · ${area.toFixed(0)} m² · ${hs.storeys} storey(s) · ${hs.people} people`);
+    }
+    if (bi >= 0) {
+      const b = t.blocks[bi]!;
+      lines.push(`block ${bi} · ${b.ward} / ${b.zone}${b.church ? " · churchyard" : ""} · ${Math.round(b.area).toLocaleString()} m²${b.trades.length ? ` · ${b.trades.length} trade(s)` : ""}`);
+    }
     if (!ctx!.site.geo.isLand(t.cx + mx / t.k, t.cy + my / t.k)) lines.push("water");
     g.font = "12px sans-serif";
     const wBox = Math.max(...lines.map((l) => g.measureText(l).width)) + 16;
@@ -724,6 +763,40 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
     lines.forEach((l, i) => g.fillText(l, w - wBox, 24 + i * 16));
   }
   void run;
+}
+
+/** Each building as the union of its parts: outline all parts, then fill them (the inner seams vanish). */
+function buildingsDraw(g: CanvasRenderingContext2D, bs: FineBuilding[], seed: number, px: number): void {
+  bs.forEach((b, j) => {
+    const stone = STONE.has(b.kind);
+    g.strokeStyle = stone ? "#3e434a" : "#4a3426";
+    g.lineWidth = Math.max(0.35, (stone ? 1.6 : 1.1) * px);
+    g.lineJoin = "miter";
+    for (const p of b.parts) {
+      poly(g, p);
+      g.stroke();
+    }
+    // A little variation from house to house.
+    const v = (((seed * 31 + j * 17) % 7) - 3) * 4;
+    g.fillStyle = shade(ROOF[b.kind], stone ? 0 : v);
+    for (const p of b.parts) {
+      poly(g, p);
+      g.fill();
+    }
+  });
+}
+
+const SHADES = new Map<string, string>();
+function shade(hex: string, d: number): string {
+  const key = hex + d;
+  let s = SHADES.get(key);
+  if (!s) {
+    const n = parseInt(hex.slice(1), 16);
+    const c = (x: number) => Math.max(0, Math.min(255, x + d)).toString(16).padStart(2, "0");
+    s = `#${c(n >> 16)}${c((n >> 8) & 255)}${c(n & 255)}`;
+    SHADES.set(key, s);
+  }
+  return s;
 }
 
 function grid(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number, step: number, color: string, px: number): void {

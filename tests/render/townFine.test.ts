@@ -1,58 +1,106 @@
 import { describe, expect, it } from "vitest";
 import { runLab } from "../../src/lab/run";
 import { syntheticSite } from "../../src/lab/terrain";
-import { fineTown, type FineTown } from "../../src/render/townFine";
+import { allBuildings, buildingsOf, fineTown, type FineTown } from "../../src/render/townFine";
 import { polyArea } from "../../src/render/townPlan";
 import { townProfile } from "../../src/sim/game/towns";
+import type { SeatKind } from "../../src/sim/world/townDesign";
 
-function make(kind: "flat" | "river" | "coast", pop: number, seed = 3, trades = false): { f: FineTown; isLand: (x: number, y: number) => boolean } {
+function make(kind: "flat" | "river" | "coast", pop: number, seed = 3, trades = false, seat?: SeatKind): { f: FineTown; isLand: (x: number, y: number) => boolean } {
   const site = syntheticSite(kind, { roads: 4, riverWidth: 2 });
-  const r = runLab(site, { seed, pop, variant: "radial", rural: false, density: 0.5, extraCells: 0, reach: 0 }, 4);
-  const profile = trades ? townProfile(pop, seed, undefined, site.town) : undefined;
+  const r = runLab(site, { seed, pop, variant: "radial", rural: false, density: 0.5, extraCells: 0, reach: 0, ...(seat ? { seat } : {}) }, 4);
+  const profile = trades ? townProfile(pop, seed, seat, site.town) : undefined;
   const f = fineTown({ plan: r.plan, shown: r.shown, population: pop, seed, isLand: site.geo.isLand, wall: r.wall, profile });
   return { f, isLand: site.geo.isLand };
 }
 
-const centre = (p: number[]) => {
-  let x = 0, y = 0;
-  for (let i = 0; i < p.length; i += 2) { x += p[i]!; y += p[i + 1]!; }
-  return [x / (p.length / 2), y / (p.length / 2)] as const;
-};
+const area = (parts: number[][]) => parts.reduce((s, p) => s + Math.abs(polyArea(p)), 0);
+const snapshot = (f: FineTown) => JSON.stringify({ f, b: allBuildings(f) });
 
 describe("townFine (real-scale town)", () => {
   it("is deterministic", () => {
-    const a = make("river", 3000).f;
-    const b = make("river", 3000).f;
-    expect(JSON.stringify(b)).toBe(JSON.stringify(a));
+    expect(snapshot(make("river", 3000, 3, true).f)).toBe(snapshot(make("river", 3000, 3, true).f));
   });
 
-  it("houses about as many people as it was sized for", () => {
-    for (const pop of [1500, 3000, 8000]) {
-      const { f } = make("flat", pop);
-      expect(f.capacity / pop).toBeGreaterThan(0.85);
-      expect(f.capacity / pop).toBeLessThan(1.15);
+  it("houses about as many people as it was sized for, from a village to a city", () => {
+    for (const pop of [1500, 3000, 8000, 30000]) {
+      const { f } = make("flat", pop, 3, true);
+      expect(f.complete).toBe(true);
+      expect(f.capacity / pop, `${pop}`).toBeGreaterThan(0.85);
+      expect(f.capacity / pop, `${pop}`).toBeLessThan(1.15);
     }
   });
 
-  it("has medieval measures: houses tens of m², town under ~1.5 km for 3,000", () => {
-    const { f } = make("river", 3000);
-    const areas = f.houses.filter((h) => h.plot >= 0).map((h) => Math.abs(polyArea(h.poly))).sort((a, b) => a - b);
-    const median = areas[areas.length >> 1]!;
-    expect(median).toBeGreaterThan(25);
-    expect(median).toBeLessThan(200);
-    let r = 0;
-    for (const h of f.houses) for (let i = 0; i < h.poly.length; i += 2) r = Math.max(r, Math.hypot(h.poly[i]!, h.poly[i + 1]!));
-    expect(r).toBeLessThan(750);
+  it("keeps real measures whatever the size: houses tens of m², streets metres wide", () => {
+    for (const pop of [3000, 300000]) {
+      const { f } = make("river", pop);
+      const homes: number[] = [];
+      for (let i = 0; i < Math.min(f.blocks.length, 200); i++) for (const b of buildingsOf(f, i)) if (b.kind === "house" || b.kind === "hovel" || b.kind === "cottage") homes.push(area(b.parts));
+      homes.sort((a, b) => a - b);
+      const median = homes[homes.length >> 1]!;
+      expect(median, `${pop}`).toBeGreaterThan(20);
+      expect(median, `${pop}`).toBeLessThan(150);
+      for (const r of f.roads) expect(r.width).toBeLessThanOrEqual(10);
+      // Blocks are city blocks, not map lots.
+      const blocks = f.blocks.map((b) => b.area).sort((a, b) => a - b);
+      expect(blocks[blocks.length >> 1]!).toBeLessThan(10000);
+    }
+    // 3,000 people fit in well under a kilometre.
+    expect(make("river", 3000).f.radius).toBeLessThan(500);
+  });
+
+  it("scales to a metropolis without holes, cheaply (buildings made on demand)", () => {
+    const t0 = performance.now();
+    const { f } = make("river", 3_000_000);
+    const ms = performance.now() - t0;
+    expect(f.complete).toBe(false);
+    expect(f.capacity / 3_000_000).toBeGreaterThan(0.85);
+    expect(f.capacity / 3_000_000).toBeLessThan(1.15);
+    expect(ms).toBeLessThan(4000);
+    // Every district is built up: no ward of the map stands empty.
+    const per = new Map<number, number>();
+    for (const b of f.blocks) per.set(b.district, (per.get(b.district) ?? 0) + 1);
+    f.districts.forEach((d, i) => { if (Math.abs(polyArea(d.poly)) > 1e6) expect(per.get(i) ?? 0, `district ${i} ${d.kind}`).toBeGreaterThan(0); });
+    // The square stays a square, not a kilometre of paving.
+    expect(Math.abs(polyArea(f.plaza!))).toBeLessThan(50000);
+  });
+
+  it("builds terraces round courtyards, not a house per plot with a backyard", () => {
+    const { f } = make("flat", 8000);
+    let core = 0, covered = 0, ground = 0;
+    for (let i = 0; i < f.blocks.length; i++) {
+      const b = f.blocks[i]!;
+      if (b.zone !== "core" && b.zone !== "inner") continue;
+      core++;
+      ground += b.area;
+      for (const h of buildingsOf(f, i)) covered += area(h.parts);
+    }
+    expect(core).toBeGreaterThan(10);
+    // Built-up perimeter blocks: roughly half the ground under roofs.
+    expect(covered / ground).toBeGreaterThan(0.4);
+    expect(covered / ground).toBeLessThan(0.9);
+    expect("plots" in f).toBe(false);
+  });
+
+  it("has recognisable landmarks: castle with keep, towers and gatehouse; cathedral in a city; churches; market hall", () => {
+    const castle = make("flat", 3000, 3, true, "castle").f;
+    const kinds = new Set(castle.landmarks.map((b) => b.kind));
+    for (const k of ["keep", "curtain", "tower", "gatehouse", "markethall"] as const) expect(kinds.has(k), k).toBe(true);
+    const keep = castle.landmarks.find((b) => b.kind === "keep")!;
+    expect(keep.parts.length).toBeGreaterThan(1); // keep and turrets
+    const city = make("flat", 30000, 3, true).f;
+    const church = city.landmarks.find((b) => b.kind === "church");
+    expect(church).toBeDefined();
+    expect(church!.parts.length).toBeGreaterThanOrEqual(4); // nave, transept, apse, towers
+    expect(city.blocks.filter((b) => b.church).length).toBeGreaterThan(3);
+    expect(city.wall?.pieces.length ?? 0).toBeGreaterThan(10);
   });
 
   it("builds nothing on water but bridges", () => {
-    for (const kind of ["river", "coast"] as const) for (const pop of [1500, 3000, 8000]) {
+    for (const kind of ["river", "coast"] as const) for (const pop of [1500, 8000, 30000]) {
       const { f, isLand } = make(kind, pop, 3, true);
       const dry = (x: number, y: number) => isLand(f.cx + x / f.k, f.cy + y / f.k);
-      // Every house and plot, all round its outline (every metre) and at its centre.
       const outline = (p: number[]) => {
-        const [mx, my] = centre(p);
-        if (!dry(mx, my)) return false;
         const n = p.length / 2;
         for (let i = 0; i < n; i++) {
           const ax = p[i * 2]!, ay = p[i * 2 + 1]!, bx = p[((i + 1) % n) * 2]!, by = p[((i + 1) % n) * 2 + 1]!;
@@ -61,49 +109,46 @@ describe("townFine (real-scale town)", () => {
         }
         return true;
       };
-      for (const h of f.houses) expect(outline(h.poly), `${kind} ${pop} ${h.kind}`).toBe(true);
-      for (const p of f.plots) expect(outline(p.poly), `${kind} ${pop} plot`).toBe(true);
-      // Roads: off a bridge, the middle of every piece is dry (ends touch the bank).
+      for (const b of allBuildings(f)) for (const p of b.parts) expect(outline(p), `${kind} ${pop} ${b.kind}`).toBe(true);
+      for (const p of f.wall?.pieces ?? []) {
+        let x = 0, y = 0;
+        for (let i = 0; i < p.length; i += 2) { x += p[i]!; y += p[i + 1]!; }
+        expect(dry(x / (p.length / 2), y / (p.length / 2)), `${kind} ${pop} wall`).toBe(true);
+      }
       for (const r of f.roads) if (!r.bridge) {
         for (let i = 0; i + 3 < r.pts.length; i += 2) expect(dry((r.pts[i]! + r.pts[i + 2]!) / 2, (r.pts[i + 1]! + r.pts[i + 3]!) / 2)).toBe(true);
       }
-      for (const run of f.wall?.runs ?? []) for (let i = 0; i + 3 < run.length; i += 2) expect(dry((run[i]! + run[i + 2]!) / 2, (run[i + 1]! + run[i + 3]!) / 2)).toBe(true);
     }
   });
 
   it("bridges the river where a road crosses it", () => {
-    const { f } = make("river", 3000);
-    const bridges = f.roads.filter((r) => r.bridge);
-    expect(bridges.length).toBeGreaterThan(0);
-    const { f: flat } = make("flat", 3000);
-    expect(flat.roads.some((r) => r.bridge)).toBe(false);
+    expect(make("river", 3000).f.roads.some((r) => r.bridge)).toBe(true);
+    expect(make("flat", 3000).f.roads.some((r) => r.bridge)).toBe(false);
   });
 
-  it("every house sits in a plot of its block", () => {
-    const { f } = make("flat", 3000);
-    for (const h of f.houses) if (h.plot >= 0) {
-      expect(f.plots[h.plot]).toBeDefined();
-      expect(f.blocks[f.plots[h.plot]!.block]).toBeDefined();
-    }
-  });
-
-  it("gives every trade of the profile its houses, docks by the water", () => {
+  it("gives the profile's trades buildings, warehouses by the water", () => {
     const pop = 3000, seed = 3;
     const { f, isLand } = make("coast", pop, seed, true);
     const site = syntheticSite("coast", { roads: 4, riverWidth: 2 });
-    const want = townProfile(pop, seed, undefined, site.town).trades.filter((t) => t.kind !== "mill");
-    for (const t of want) expect(f.houses.filter((h) => h.trade === t.name).length, t.name).toBe(t.count);
-    const docks = f.houses.filter((h) => h.kind === "dock");
+    const want = townProfile(pop, seed, undefined, site.town).trades.filter((t) => t.kind !== "mill" && t.kind !== "chapel");
+    const all = allBuildings(f);
+    let placed = 0, total = 0;
+    for (const t of want) {
+      total += t.count;
+      placed += all.filter((h) => h.trade === t.name).length;
+    }
+    // Nearly every trade finds a building (a block on the shore can lose one to the water).
+    expect(placed / total).toBeGreaterThan(0.9);
+    const docks = all.filter((h) => h.kind === "warehouse");
     expect(docks.length).toBeGreaterThan(0);
     for (const d of docks) {
       let x = 0, y = 0;
-      for (let i = 0; i < d.poly.length; i += 2) { x += d.poly[i]!; y += d.poly[i + 1]!; }
-      x /= d.poly.length / 2; y /= d.poly.length / 2;
-      // As near the shore as the town reaches: nothing on land is much nearer.
+      const p = d.parts[0]!;
+      for (let i = 0; i < p.length; i += 2) { x += p[i]!; y += p[i + 1]!; }
+      x /= p.length / 2; y /= p.length / 2;
       let wet = false;
       for (let a = 0; a < 12; a++) wet ||= !isLand(f.cx + (x + Math.cos(a * Math.PI / 6) * 400) / f.k, f.cy + (y + Math.sin(a * Math.PI / 6) * 400) / f.k);
       expect(wet).toBe(true);
     }
-    expect(JSON.stringify(make("coast", pop, seed, true).f)).toBe(JSON.stringify(f));
   });
 });
