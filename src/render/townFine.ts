@@ -8,9 +8,13 @@
 // Coordinates: metres from the plan's centre (x east, y south). `k` = metres per map tile,
 // so a point of the map plan maps to ((x − cx)·k, (y − cy)·k), and real water is the map's
 // water at the point mapped back. Pure geometry: no Pixi, no DOM; deterministic per seed.
+import type { Guild, TownProfile, TradeKind } from "../sim/game/towns";
 import { ccw, centroid, insetConvex, polyArea, rng, splitConvex, type TownPlan, type WardKind } from "./townPlan";
 
-export type HouseKind = "house" | "shop" | "workshop" | "manor" | "hovel" | "barracks" | "farmhouse" | "keep" | "church";
+export type HouseKind =
+  | "house" | "shop" | "workshop" | "manor" | "hovel" | "barracks" | "farmhouse" | "keep" | "church"
+  // Trade buildings (from the town's profile):
+  | "tavern" | "hall" | "chapel" | "guard" | "dock" | "school";
 
 export interface FineHouse {
   /** Footprint, metres (convex, positive area). */
@@ -21,6 +25,8 @@ export interface FineHouse {
   storeys: number;
   /** People it houses (households × size). */
   people: number;
+  /** The trade worked here (a name from the town's profile: "Shoemakers", "Taverns"…). */
+  trade?: string;
 }
 
 export interface FinePlot {
@@ -63,6 +69,11 @@ export interface FineInput {
   isLand: (x: number, y: number) => boolean;
   /** Wall line on the map (tiles), if the town is walled. */
   wall?: number[] | null;
+  /**
+   * The town's trades (sim/game/towns.ts). Given: every shoemaker, tavern, smithy… of the profile gets a
+   * house that suits it, the rest are homes. Left out: ward rules pick shops and workshops at random.
+   */
+  profile?: TownProfile;
 }
 
 // Real measures (metres), medieval northern Europe as a reference.
@@ -102,19 +113,27 @@ const lerp = (r: () => number, [a, b]: [number, number]) => a + (b - a) * r();
 /** The town at real scale. Sized so its houses hold about `population` people. */
 export function fineTown(input: FineInput): FineTown {
   // Calibrate: capacity grows with the square of the scale (plots keep their real size).
+  // Trades (which change how many live in a house) are placed on the last pass only: they cost the most.
+  // Calibrating without them, a trade house is counted as holding ~45% fewer people than a home.
+  const scale = (cap: number, k: number) => Math.max(40, Math.min(2000, k * Math.sqrt(input.population / cap)));
+  const trades = input.profile ? input.profile.trades.reduce((s, t) => s + (t.kind === "mill" ? 0 : t.count), 0) : 0;
+  const est = (t: FineTown) => (t.houses.length ? t.capacity - Math.min(trades, t.houses.length) * (t.capacity / t.houses.length) * 0.45 : 0);
   let k = 250;
-  let town = build(input, k);
-  for (let pass = 0; pass < 3 && town.capacity > 0; pass++) {
-    const next = Math.max(40, Math.min(2000, k * Math.sqrt(input.population / town.capacity)));
+  let town = build(input, k, false);
+  for (let pass = 0; pass < 3 && est(town) > 0; pass++) {
+    const next = scale(est(town), k);
     if (Math.abs(next - k) / k < 0.04) break;
     k = next;
-    town = build(input, k);
+    town = build(input, k, false);
   }
+  if (!input.profile) return town;
+  town = build(input, k);
+  if (town.capacity > 0 && Math.abs(town.capacity / input.population - 1) > 0.1) town = build(input, scale(town.capacity, k));
   return town;
 }
 
 /** The town at a given scale (metres per map tile). */
-export function build(input: FineInput, k: number): FineTown {
+export function build(input: FineInput, k: number, trades = true): FineTown {
   const { plan, isLand } = input;
   const cx = plan.x, cy = plan.y;
   const M = (p: number[]) => {
@@ -127,6 +146,7 @@ export function build(input: FineInput, k: number): FineTown {
   const town: FineTown = {
     k, cx, cy, wards: [], blocks: [], plots: [], houses: [], roads: [], plaza: null, wall: null, capacity: 0, population: input.population,
   };
+  const meta: HouseMeta[] = [];
   const standing = new Set(shown.map((b) => b.patch));
   for (const p of standing) town.wards.push({ poly: M(plan.patches[p]!.poly), kind: plan.patches[p]!.ward });
   const pz = plan.patches[plan.plaza];
@@ -162,15 +182,16 @@ export function build(input: FineInput, k: number): FineTown {
         if (!house) continue;
         const hc = centroid(house);
         if (!dry(hc.x, hc.y)) continue;
-        const kind = rule.kind(r);
+        const kind = input.profile ? homeOf(rule, r) : rule.kind(r);
         const top = Math.round(rule.storeys[1] - Math.min(1, dc / 700) * (rule.storeys[1] - rule.storeys[0]));
         const storeys = Math.max(rule.storeys[0], Math.min(rule.storeys[1], top - (r() < 0.3 ? 1 : 0)));
-        const floor = Math.abs(polyArea(house)) * storeys;
-        const people = kind === "workshop" || kind === "shop" ? Math.max(2, Math.round((floor * 0.6) / FLOOR_PER_PERSON)) : Math.max(2, Math.round(floor / FLOOR_PER_PERSON));
-        town.houses.push({ poly: house, kind, plot: plotIndex, storeys, people });
+        town.houses.push({ poly: house, kind, plot: plotIndex, storeys, people: 0 });
+        meta.push({ house: town.houses.length - 1, ward, guild: plan.patches[b.patch]!.guild, d: dc, h: r() });
       }
     }
   });
+  if (input.profile && trades) assignTrades(town, meta, input.profile, plan, k, dry);
+  for (const hs of town.houses) if (hs.plot >= 0) hs.people = peopleOf(hs);
   town.capacity = town.houses.reduce((s, h) => s + h.people, 0);
 
   // Roads: the map's, at real width, out to a little beyond the town.
@@ -295,4 +316,186 @@ function normal(p: number[], i: number): { x: number; y: number } {
   const dx = p[((i + 1) % n) * 2]! - p[i * 2]!, dy = p[((i + 1) % n) * 2 + 1]! - p[i * 2 + 1]!;
   const len = Math.hypot(dx, dy) || 1;
   return { x: -dy / len, y: dx / len };
+}
+
+// ---------- trades ----------
+
+interface HouseMeta {
+  house: number;
+  ward: WardKind;
+  guild?: string;
+  /** Metres from the centre. */
+  d: number;
+  /** Stable 0..1 jitter. */
+  h: number;
+}
+
+/** A home in a ward (when trades come from the profile, not from the ward's dice). */
+function homeOf(rule: WardRule, r: () => number): HouseKind {
+  const k = rule.kind(r);
+  return k === "shop" || k === "workshop" ? "house" : k;
+}
+
+const TRADE_HOUSE: Record<Exclude<TradeKind, "mill">, HouseKind> = {
+  shop: "shop", smithy: "workshop", tannery: "workshop", pottery: "workshop", brewery: "workshop",
+  tavern: "tavern", chapel: "chapel", guard: "guard", dock: "dock", hall: "hall", school: "school",
+};
+/** The pickiest trades choose first (as on the map, render/markers.ts). */
+const PICK_ORDER: TradeKind[] = ["dock", "school", "hall", "chapel", "guard", "tannery", "pottery", "brewery", "smithy", "tavern", "shop"];
+const CRAFT = new Set<Guild>(["metal", "leather", "textile", "building", "brewing", "pottery"]);
+const PUBLIC = new Set<HouseKind>(["hall", "school", "chapel", "guard", "dock"]);
+
+function peopleOf(hs: FineHouse): number {
+  if (PUBLIC.has(hs.kind)) return 2;
+  const floor = Math.abs(polyArea(hs.poly)) * hs.storeys;
+  const work = hs.kind === "shop" || hs.kind === "workshop" || hs.kind === "tavern" ? 0.6 : 1;
+  return Math.max(2, Math.round((floor * work) / FLOOR_PER_PERSON));
+}
+
+/** Every trade of the profile takes the house that suits it best; what is left stays a home. */
+function assignTrades(town: FineTown, meta: HouseMeta[], profile: TownProfile, plan: TownPlan, k: number, dry: (x: number, y: number) => boolean): void {
+  if (!meta.length) return;
+  let far = 1;
+  for (const m of meta) far = Math.max(far, m.d);
+  // Main roads in metres, for "fronts a main road".
+  const mains: number[][] = plan.roads.filter((rd) => !rd.minor).map((rd) => {
+    const all = [...rd.pts, rd.out.x, rd.out.y];
+    const out: number[] = [];
+    for (let i = 0; i < all.length; i += 2) out.push((all[i]! - town.cx) * k, (all[i + 1]! - town.cy) * k);
+    return out;
+  });
+  // Only the road segments inside the town count (roads run on for kilometres).
+  const segs: number[] = [];
+  for (const l of mains) for (let i = 0; i + 3 < l.length; i += 2) {
+    const ax = l[i]!, ay = l[i + 1]!, bx = l[i + 2]!, by = l[i + 3]!;
+    if (Math.min(Math.hypot(ax, ay), Math.hypot(bx, by)) - Math.hypot(bx - ax, by - ay) > far + 60) continue;
+    segs.push(ax, ay, bx, by);
+  }
+  const wetAt = profile.trades.some((t) => t.kind === "dock") ? waterField(far + 40, dry) : null;
+  const feat = meta.map((m) => {
+    const hs = town.houses[m.house]!;
+    const c = centroid(hs.poly);
+    const road = distToSegments(segs, c.x, c.y);
+    const wet = wetAt ? wetAt(c.x, c.y) : Infinity;
+    return { ...m, dn: m.d / far, onMain: road < MAIN_WIDTH / 2 + 14, water: wet <= 20, wet, area: Math.abs(polyArea(hs.poly)) };
+  });
+  const taken = new Uint8Array(meta.length);
+  // Trades of one kind and guild score alike: one ranking per group, handed out in profile order.
+  const groups = new Map<string, { kind: TradeKind; guild: Guild; first: number; list: { name: string; count: number }[] }>();
+  profile.trades.forEach((t, i) => {
+    if (t.kind === "mill") return;
+    const key = `${t.kind}/${t.guild}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { kind: t.kind, guild: t.guild, first: i, list: [] }));
+    g.list.push({ name: t.name, count: t.count });
+  });
+  const order = [...groups.values()].sort((a, b) => PICK_ORDER.indexOf(a.kind) - PICK_ORDER.indexOf(b.kind) || a.first - b.first);
+  const score = new Float64Array(feat.length);
+  for (const g of order) {
+    let want = g.list.reduce((s, t) => s + t.count, 0);
+    const idx: number[] = [];
+    for (let j = 0; j < feat.length; j++) {
+      if (taken[j]) continue;
+      const sc = tradeScore(g.kind, g.guild, feat[j]!);
+      if (sc <= -1e8) continue;
+      score[j] = sc;
+      idx.push(j);
+    }
+    want = Math.min(want, idx.length);
+    if (want * 8 < idx.length) {
+      // Few to place: pick the best `want` by selection (same order a full sort would give).
+      for (let a = 0; a < want; a++) {
+        let best = a;
+        for (let b = a + 1; b < idx.length; b++) {
+          const d = score[idx[b]!]! - score[idx[best]!]!;
+          if (d > 0 || (d === 0 && idx[b]! < idx[best]!)) best = b;
+        }
+        [idx[a], idx[best]] = [idx[best]!, idx[a]!];
+      }
+    } else idx.sort((a, b) => score[b]! - score[a]! || a - b);
+    let at = 0;
+    for (const t of g.list) for (let n = 0; n < t.count && at < want; n++, at++) {
+      const j = idx[at]!;
+      taken[j] = 1;
+      const hs = town.houses[feat[j]!.house]!;
+      hs.kind = TRADE_HOUSE[g.kind as Exclude<TradeKind, "mill">];
+      hs.trade = t.name;
+    }
+  }
+}
+
+function tradeScore(kind: TradeKind, guild: Guild, f: HouseMeta & { dn: number; onMain: boolean; water: boolean; wet: number; area: number }): number {
+  if (f.ward === "farm" || f.ward === "castle") return -1e9;
+  if (f.ward === "military" && kind !== "guard") return -1e9;
+  const quarter = CRAFT.has(guild) && f.guild === guild ? 5 : 0;
+  const big = Math.sqrt(f.area) / 10;
+  const posh = f.ward === "patriciate" ? 1 : 0;
+  const h = f.h;
+  switch (kind) {
+    // On the shore if any house is; else as near the water as the town gets (fishermen still fish).
+    case "dock": return f.wet < Infinity ? 10 - f.wet / 15 - f.dn + h : -1e9;
+    case "school": return posh * 3 + big * 2 - Math.abs(f.dn - 0.5) * 3 + h * 0.5;
+    case "hall": return (f.ward === "merchant" || f.ward === "market" ? 4 : 0) + big * 2 - f.dn * 6 + h * 0.3;
+    case "chapel": return (f.ward === "common" ? 2 : 0) + big * 1.5 - Math.abs(f.dn - 0.45) * 4 + h * 0.5;
+    case "guard": return (f.ward === "military" ? 5 : 0) + (f.onMain ? 2 : -3) + f.dn * 3 + h * 0.2;
+    case "tannery": return (f.water ? 4 : 0) + quarter * 0.6 + f.dn * 5 - posh * 4 + h * 0.3;
+    case "pottery":
+    case "brewery": return quarter + (f.water ? 1 : 0) + f.dn - posh * 3 + h * 0.6;
+    case "smithy": return quarter + (f.onMain ? 1.5 : 0) - Math.abs(f.dn - 0.5) * 2 - posh * 3 + h * 0.6;
+    case "tavern": return (f.onMain ? 3 : 0.3) + (f.ward === "merchant" || f.ward === "market" ? 1 : 0) - Math.abs(f.dn - 0.3) * 2.5 - (f.ward === "slum" ? 0 : posh) + h * 0.8;
+    case "shop":
+      return CRAFT.has(guild)
+        ? quarter + (f.onMain ? 1 : 0) - f.dn * 0.5 - posh * 2 + h * 0.4
+        : (f.ward === "merchant" || f.ward === "market" ? 3 : 0) + (f.onMain ? 2 : 0) - f.dn * (guild === "luxury" ? 3.5 : 1.5) - (f.ward === "slum" ? 2 : 0) + h * 0.4;
+    case "mill": return -1e9;
+  }
+}
+
+const FIELD = 12; // metres per cell of the distance-to-water field
+const FIELD_REACH = 320; // farther than this from water counts as dry inland
+
+/** Distance to water (metres, 8-way steps on a 12 m grid) over a square of half-side `half`; Infinity past FIELD_REACH. */
+function waterField(half: number, dry: (x: number, y: number) => boolean): (x: number, y: number) => number {
+  const ext = half + FIELD_REACH;
+  const n = Math.ceil((ext * 2) / FIELD) + 1;
+  const dist = new Float64Array(n * n).fill(Infinity);
+  const queue: number[] = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    if (!dry(-ext + i * FIELD, -ext + j * FIELD)) {
+      dist[j * n + i] = 0;
+      queue.push(j * n + i);
+    }
+  }
+  // Breadth-first: good to a step (~12 m), which is all a dock needs.
+  for (let q = 0; q < queue.length; q++) {
+    const c = queue[q]!, i = c % n, j = (c / n) | 0, d = dist[c]!;
+    if (d >= FIELD_REACH) continue;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const a = i + di, b = j + dj;
+      if (a < 0 || b < 0 || a >= n || b >= n) continue;
+      const e = d + (di && dj ? FIELD * 1.414 : FIELD);
+      if (e < dist[b * n + a]!) {
+        dist[b * n + a] = e;
+        queue.push(b * n + a);
+      }
+    }
+  }
+  return (x, y) => {
+    const i = Math.round((x + ext) / FIELD), j = Math.round((y + ext) / FIELD);
+    if (i < 0 || j < 0 || i >= n || j >= n) return Infinity;
+    const d = dist[j * n + i]!;
+    return d <= FIELD_REACH ? d : Infinity;
+  };
+}
+
+/** Distance to the nearest of flat segments ax, ay, bx, by, … */
+function distToSegments(l: number[], x: number, y: number): number {
+  let best = Infinity;
+  for (let i = 0; i + 3 < l.length; i += 4) {
+    const ax = l[i]!, ay = l[i + 1]!, bx = l[i + 2]!, by = l[i + 3]!;
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(ax + dx * t - x, ay + dy * t - y));
+  }
+  return best;
 }

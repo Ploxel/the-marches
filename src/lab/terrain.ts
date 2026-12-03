@@ -4,6 +4,7 @@
 import type { DesignGeo } from "../render/townDesign";
 import { TOWN_SCALE } from "../render/townPlan";
 import { SUB } from "../sim/world/subcells";
+import type { TownSite } from "../sim/game/towns";
 
 export const SYNTHETIC = ["flat", "river", "coast", "estuary", "lake", "hills-pass"] as const;
 export type SyntheticKind = (typeof SYNTHETIC)[number];
@@ -17,6 +18,8 @@ export interface Site {
   isWaterSub: (sx: number, sy: number) => boolean;
   /** Seat world cell (real sites only). */
   cell?: number;
+  /** River, coast, climate: which trades the town can have. */
+  town?: TownSite;
 }
 
 export interface SyntheticOptions {
@@ -68,5 +71,6 @@ export function syntheticSite(kind: SyntheticKind, o: SyntheticOptions): Site {
       scale: TOWN_SCALE,
     },
     isWaterSub: (sx, sy) => water((sx + 0.5) / SUB, (sy + 0.5) / SUB),
+    town: { river: kind === "river" || kind === "estuary", coast: kind === "coast" || kind === "estuary" || kind === "lake", climate: "temperate" },
   };
 }

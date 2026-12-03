@@ -43,12 +43,18 @@ Derived from the plan (same wards, gates, wall, water), re-proportioned, not jus
   clamped 40–2000 m/tile). Streets at real width (main 8 m, lane 4 m), wall 2.5 m thick.
 - Numbers: 3,000 people → ~500 houses of ~60 m², ~0.6–0.7 km across, k ≈ 250 m/tile (the map plan is ~16×
   larger than the real town); 15,000 → ~1.4 km; 1–8 ms per town.
-- Readout under the mouse: house kind, storeys, people, plot and house m², metres. Scale bar down to 1 m.
+- Trades from the town's profile (`sim/game/towns.ts`, the same counts the game uses): every shoemaker, tavern,
+  smithy, dock… gets its own house, chosen as on the map (`render/markers.ts`): crafts in their guild's quarter,
+  shops and taverns on the main roads toward the market, halls central, tanneries out on the water, docks on the
+  shore (or as near it as the town reaches). 3,000 people → ~140 trade buildings in ~470 houses. The rest are
+  homes (manors, hovels, barracks by ward). Rural towns get no trades.
+- Readout under the mouse: trade, house kind, storeys, people, plot and house m², metres. Scale bar down to 1 m.
 - Tests (`tests/render/townFine.test.ts`): deterministic, capacity within ±15% of population, house sizes,
   no house on water.
 
 Known limits (honest): street widths between wards come from the scaled map insets, so they vary with `k`;
-houses are row strips only (no courtyards, no irregular infill); nothing is editable at this level yet; the game
+houses are row strips only (no courtyards, no irregular infill); a trade takes a normal plot (a hall or a
+chapel is not bigger than its neighbours yet); nothing is editable at this level yet; the game
 does not use it yet (lab only).
 
 ## Next (road rework, other chat)

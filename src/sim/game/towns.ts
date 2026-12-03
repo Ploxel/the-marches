@@ -9,6 +9,7 @@
 // Trades belong to guilds, which the renderer gathers into quarters. All
 // values are our own approximations, rounded and grouped for the game.
 import type { County, GameState, HoldingKind } from "./types";
+import type { World } from "../world/world";
 import { DAYS_PER_WEEK, isWeekTick } from "./calendar";
 import { leviesAway } from "./levies";
 
@@ -112,7 +113,11 @@ const COLD = new Set([2, 9, 10, 11]); // cold desert, taiga, tundra, glacier
 
 /** River, coast and climate at a cell and the cells around it. */
 export function townSite(state: GameState, cell: number): TownSite {
-  const w = state.world;
+  return worldTownSite(state.world, cell);
+}
+
+/** The same from the world alone (the town lab has no game). */
+export function worldTownSite(w: World, cell: number): TownSite {
   let river = w.river[cell]! > 0;
   let coast = !!w.coast[cell];
   for (let k = w.nbOffset[cell]!; k < w.nbOffset[cell + 1]!; k++) {

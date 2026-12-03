@@ -15,7 +15,7 @@ import { EMPTY_CELL, ROAD_CELL } from "../render/townGrid";
 import { SubGrid, SUB } from "../sim/world/subcells";
 import type { World, WorldTiles } from "../sim/world/world";
 import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "../sim/world/townDesign";
-import { settlementTier, tierName } from "../sim/game/towns";
+import { settlementTier, tierName, townProfile, worldTownSite } from "../sim/game/towns";
 import { runLab, type LabRun, type LabSettings } from "./run";
 import { fineTown, type FineTown, type HouseKind } from "../render/townFine";
 import { subcellMetres, type PlanStats } from "./stats";
@@ -98,7 +98,7 @@ async function siteOf(c: Config): Promise<{ site: Site; design?: TownDesign; wor
     if (kind === "baked" && !design) throw new Error(`No baked design at cell ${cell}.`);
     const x = design ? design.centre[0] : world.cx[cell]!, y = design ? design.centre[1] : world.cy[cell]!;
     const geo = cellDesignGeo(world, tiles, grid, cell, x, y, design?.holding ?? c.seat, design ? !!design.rural : c.rural);
-    return { site: { label: `${kind} ${cell}`, x, y, geo, isWaterSub: (sx, sy) => grid.isWaterSub(sx, sy), cell }, design, world, tiles };
+    return { site: { label: `${kind} ${cell}`, x, y, geo, isWaterSub: (sx, sy) => grid.isWaterSub(sx, sy), cell, town: worldTownSite(world, cell) }, design, world, tiles };
   }
   return { site: syntheticSite((SYNTHETIC as readonly string[]).includes(kind!) ? (kind as SyntheticKind) : "flat", { roads: c.roads, riverWidth: c.riverWidth }) };
 }
@@ -342,7 +342,9 @@ function fineOf(run: LabRun, seed: number) {
   let f = fines.get(run);
   if (!f) {
     const t0 = performance.now();
-    const town = fineTown({ plan: run.plan, shown: run.shown, population: cfg.pop, seed, isLand: ctx!.site.geo.isLand, wall: run.wall });
+    const d = ctx!.design;
+    const profile = townProfile(cfg.pop, seed, d ? d.holding : cfg.seat, ctx!.site.town);
+    const town = fineTown({ plan: run.plan, shown: run.shown, population: cfg.pop, seed, isLand: ctx!.site.geo.isLand, wall: run.wall, profile: (d ? d.rural : cfg.rural) ? undefined : profile });
     f = { town, ms: performance.now() - t0 };
     fines.set(run, f);
   }
@@ -426,7 +428,8 @@ function draw(): void {
       for (const x of t.houses) for (let q = 0; q < x.poly.length; q += 2) rad = Math.max(rad, Math.hypot(x.poly[q]!, x.poly[q + 1]!));
       cap.innerHTML =
         `<b>seed ${r.seed}</b> real scale · ${f.ms.toFixed(1)} ms · 1 map tile → ${t.k.toFixed(0)} m (map is ${((kmPerTile * 1000) / t.k).toFixed(0)}× larger)<br>` +
-        `${t.houses.length} houses for ${t.capacity.toLocaleString()} people (sized for ${t.population.toLocaleString()}) · ${t.plots.length} plots in ${t.blocks.length} blocks · house ~${areas[areas.length >> 1]?.toFixed(0) ?? 0} m² · ~${Math.round(rad * 2)} m across`;
+        `${t.houses.length} houses for ${t.capacity.toLocaleString()} people (sized for ${t.population.toLocaleString()}) · ${t.plots.length} plots in ${t.blocks.length} blocks · house ~${areas[areas.length >> 1]?.toFixed(0) ?? 0} m² · ~${Math.round(rad * 2)} m across` +
+        `<br>${tradeLine(t)}`;
     }
   });
   const sum = document.getElementById("summary");
@@ -562,9 +565,24 @@ function paint(g: CanvasRenderingContext2D, run: LabRun, w: number, h: number, v
   if (focus >= 0 && hover) readout(g, run, w, h, v);
 }
 
+/** Trade buildings of a real-scale town, by kind (the most numerous trades named). */
+function tradeLine(t: FineTown): string {
+  const byKind = new Map<string, number>(), byName = new Map<string, number>();
+  for (const h of t.houses) if (h.trade) {
+    byKind.set(h.kind, (byKind.get(h.kind) ?? 0) + 1);
+    byName.set(h.trade, (byName.get(h.trade) ?? 0) + 1);
+  }
+  if (!byKind.size) return "no trades (rural or no profile)";
+  const total = [...byKind.values()].reduce((a, b) => a + b, 0);
+  const kinds = [...byKind].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(", ");
+  const top = [...byName].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k} ${n}`).join(", ");
+  return `${total} trade buildings: ${kinds} · ${top}…`;
+}
+
 const HOUSE_COLOR: Record<HouseKind, string> = {
   house: "#9c4a33", shop: "#c0703a", workshop: "#8a5a2e", manor: "#5c6f9c", hovel: "#7f6450",
   barracks: "#8b3a35", farmhouse: "#8a7a45", keep: "#5a5f78", church: "#8f82b8",
+  tavern: "#d9a23a", hall: "#3f7fa8", chapel: "#b7a9dc", guard: "#5d6166", dock: "#4d8f8a", school: "#6aa36a",
 };
 
 /** The town at real scale: metres from the centre, `v.k` px per metre. */
@@ -645,7 +663,7 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
     const mx = v.cx + (hover.x - w / 2) / k, my = v.cy + (hover.y - h / 2) / k;
     const lines = [`${Math.round(mx)} m E, ${Math.round(my)} m S of the centre · map tile ${(t.cx + mx / t.k).toFixed(3)}, ${(t.cy + my / t.k).toFixed(3)}`];
     const hs = t.houses.find((x) => inside(x.poly, mx, my));
-    if (hs) lines.push(`${hs.kind} · ${Math.abs(polyArea(hs.poly)).toFixed(0)} m² · ${hs.storeys} storey(s) · ${hs.people} people`);
+    if (hs) lines.push(`${hs.trade ? `${hs.trade} (${hs.kind})` : hs.kind} · ${Math.abs(polyArea(hs.poly)).toFixed(0)} m² · ${hs.storeys} storey(s) · ${hs.people} people`);
     const pl = t.plots.findIndex((x) => inside(x.poly, mx, my));
     if (pl >= 0) lines.push(`plot ${pl} (${t.plots[pl]!.ward}) · ${Math.abs(polyArea(t.plots[pl]!.poly)).toFixed(0)} m² · block ${t.plots[pl]!.block}`);
     if (!ctx!.site.geo.isLand(t.cx + mx / t.k, t.cy + my / t.k)) lines.push("water");
