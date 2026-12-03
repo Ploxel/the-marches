@@ -89,6 +89,7 @@ details>div{display:grid;gap:12px;padding-top:10px}
   <h1>Astrenne Borders</h1>
   <div class="seg" role="group" aria-label="Level you edit" id="levels"></div>
   <label class="row" style="gap:6px;font-size:.85rem"><input type="checkbox" id="allb"> All borders</label>
+  <label class="row" style="gap:6px;font-size:.85rem" title="What one stroke of Paint or Erase takes. Keys [ and ] step through it.">Brush <select id="brushsel" style="width:auto;font-size:.85rem;padding:4px 6px"></select></label>
   <span class="spacer"></span>
   <button class="btn" id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
   <button class="btn" id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
@@ -130,8 +131,8 @@ details>div{display:grid;gap:12px;padding-top:10px}
     <kbd>Drag</kbd><span>Pan (Select tool, or middle button / Space in any tool)</span>
     <kbd>1–4</kbd><span>Edit realms, duchies, counties, baronies</span>
     <kbd>Shift+click</kbd><span>Seed tool: add another point to the selected region</span>
-    <kbd>Right drag</kbd><span>Paint tool: erase painted cells</span>
-    <kbd>[ ]</kbd><span>Brush size</span>
+    <kbd>Right drag</kbd><span>Paint tool: erase painted cells (this level and below)</span>
+    <kbd>[ ]</kbd><span>Brush: one cell, rings, whole county or duchy</span>
     <kbd>Del</kbd><span>Delete the selected region</span>
     <kbd>Ctrl+Z / Y</kbd><span>Undo / redo</span>
     <kbd>Esc</kbd><span>Clear the selection</span>
@@ -147,7 +148,8 @@ const R=window.Regions, $=s=>document.querySelector(s);
 const LEVEL_NAMES=["Realms","Duchies","Counties","Baronies"], ONE=["Realm","Duchy","County","Barony"];
 const CULTURE_LABEL={hesperic:"Hesperic",frankish:"Vellmarese",lodish:"Lodish",norse:"Hvallish",suvantan:"Suvantan",serene:"Serene",ommish:"Ommish",kholmish:"Kholmish",valdoran:"Valdoran",gzavetian:"Gzavetian",kerdonic:"Kerdonic",cymric:"Cymric",varish:"Várhelyi",argyran:"Argyran",ostrish:"Ostrevel",orcish:"Orcish"};
 const BIOME_RGB=[[0,0,0],[222,205,160],[200,195,175],[205,200,140],[186,200,142],[150,180,110],[142,170,117],[112,150,97],[117,150,112],[136,155,126],[192,196,186],[236,240,244],[140,165,142]];
-let G,world,TC,TH,TR,W,H,state,res,editL=0,sel=null,tool="select",brush=10,allBorders=false;
+let G,world,TC,TH,TR,W,H,state,res,editL=0,sel=null,tool="select",brushI=0,allBorders=false;
+const BRUSHES=[{label:"1 cell",rings:0},{label:"Cell + ring",rings:1},{label:"3 rings",rings:3},{label:"Whole county",unit:2},{label:"Whole duchy",unit:1}];
 let view={s:1,ox:0,oy:0},dpr=1,needDraw=true,polDirty=true;
 const undo=[],redo=[];let dirty=false,savedAt=null,db=null,downloads=null,lastComputeMs=100;
 const canvas=$("#map"),ctx=canvas.getContext("2d"),wrap=$("#mapwrap");
@@ -350,7 +352,7 @@ function draw(){
     }
   }
   // brush
-  if((tool==="paint"||tool==="erase")&&cursor){ctx.beginPath();ctx.arc(cursor[0],cursor[1],brush*view.s,0,Math.PI*2);ctx.lineWidth=1.5;ctx.strokeStyle=tool==="paint"?"#b3401f":"#1a212c";ctx.setLineDash([4,3]);ctx.stroke();ctx.setLineDash([])}
+  if((tool==="paint"||tool==="erase")&&cursor&&!BRUSHES[brushI].unit){ctx.beginPath();ctx.arc(cursor[0],cursor[1],Math.max(4,(BRUSHES[brushI].rings*4+2.5)*view.s),0,Math.PI*2);ctx.lineWidth=1.5;ctx.strokeStyle=tool==="paint"?"#b3401f":"#1a212c";ctx.setLineDash([4,3]);ctx.stroke();ctx.setLineDash([])}
 }
 function drawLabels(L,vx0,vy0,vx1,vy1){
   const lv=res.levels[L],sizes=[15,12.5,11,10];
@@ -373,7 +375,7 @@ function snapshot(){return JSON.stringify(R.pack(state))}
 function pushUndo(){undo.push(snapshot());if(undo.length>60)undo.shift();redo.length=0;updUndo()}
 function updUndo(){$("#undo").disabled=!undo.length;$("#redo").disabled=!redo.length}
 function changed(from){recompute(from);dirty=true;setStatus();persistSoon();renderPanel()}
-function full(){recompute(0);renderLevels();renderPanel();renderParams()}
+function full(){recompute(0);renderLevels();renderPanel();renderParams();renderBrush()}
 let persistT=0;function persistSoon(){clearTimeout(persistT);persistT=setTimeout(persistLocal,800)}
 function persistLocal(){try{localStorage.setItem("astrenne-borders-draft",JSON.stringify({pk:R.pack(state),dirty,savedAt}))}catch(e){}}
 function setStatus(msg){
@@ -417,13 +419,13 @@ canvas.addEventListener("pointerdown",e=>{
   if(tool==="add"&&e.button===0){addSeed(mx,my,e.shiftKey);return}
   if(tool==="paint"){
     if(e.button!==2&&(!sel||idxOf(editL,sel)<0)){flashHint("Select a "+ONE[editL].toLowerCase()+" first, then paint cells into it.");return}
-    pushUndo();drag={kind:"paint",erase:e.button===2||e.altKey,touched:false};paintAt(mx,my,drag.erase);return;
+    pushUndo();lastUnitCell=-1;drag={kind:"paint",erase:e.button===2||e.altKey,touched:false};paintAt(mx,my,drag.erase);return;
   }
   if(tool==="line"&&e.button===0){stroke=[R.round1(mx),R.round1(my)];drag={kind:"line"};return}
   if(tool==="erase"){
     const s=seedAt(px,py);if(s){pushUndo();removePoint(s.id,s.p);return}
     const w=wallAt(px,py);if(w>=0){pushUndo();state.walls.splice(w,1);changed(editL);return}
-    pushUndo();drag={kind:"paint",erase:true,touched:false};paintAt(mx,my,true);return;
+    pushUndo();lastUnitCell=-1;drag={kind:"paint",erase:true,touched:false};paintAt(mx,my,true);return;
   }
   if(e.button===2){drag={kind:"pan",px,py,ox:view.ox,oy:view.oy}}
 });
@@ -438,7 +440,7 @@ canvas.addEventListener("pointermove",e=>{
   if(!drag)return;
   if(drag.kind==="pan"){if(Math.abs(px-drag.px)+Math.abs(py-drag.py)>4)drag.click=false;view.ox=drag.ox+px-drag.px;view.oy=drag.oy+py-drag.py;needDraw=true}
   else if(drag.kind==="seed"){const reg=state.regions[drag.id];reg.p[drag.p]=R.round1(Math.max(0,Math.min(W,mx)));reg.p[drag.p+1]=R.round1(Math.max(0,Math.min(H,my)));delete reg.a;drag.moved=true;throttled(editL)}
-  else if(drag.kind==="paint"){paintAt(mx,my,drag.erase)}
+  else if(drag.kind==="paint"){const [lx,ly]=drag.last||[mx,my],steps=Math.max(1,Math.ceil(Math.hypot(mx-lx,my-ly)/2));for(let s=1;s<=steps;s++)paintAt(lx+(mx-lx)*s/steps,ly+(my-ly)*s/steps,drag.erase);drag.last=[mx,my]}
   else if(drag.kind==="line"){const lx=stroke[stroke.length-2],ly=stroke[stroke.length-1];if(Math.hypot(mx-lx,my-ly)>3/view.s){stroke.push(R.round1(mx),R.round1(my));needDraw=true}}
 });
 function endPointer(e){
@@ -454,8 +456,8 @@ canvas.addEventListener("pointerup",endPointer);canvas.addEventListener("pointer
 canvas.addEventListener("pointerleave",()=>{cursor=null;$("#hover").textContent="";needDraw=true});
 canvas.addEventListener("wheel",e=>{e.preventDefault();const r=canvas.getBoundingClientRect();zoomAt(e.clientX-r.left,e.clientY-r.top,Math.exp(-e.deltaY*0.0015))},{passive:false});
 function zoomAt(px,py,f){const s=Math.max(0.3,Math.min(24,view.s*f));const [mx,my]=toMap(px,py);view.s=s;view.ox=px-mx*s;view.oy=py-my*s;needDraw=true}
-let thrT=0,thrPend=false;
-function throttled(from){if(thrPend)return;thrPend=true;const wait=Math.max(16,lastComputeMs*1.2);clearTimeout(thrT);thrT=setTimeout(()=>{thrPend=false;recompute(from)},wait)}
+let thrT=0,thrPend=false,thrFrom=9;
+function throttled(from){thrFrom=Math.min(thrFrom,from);if(thrPend)return;thrPend=true;const wait=Math.max(16,lastComputeMs*1.2);clearTimeout(thrT);thrT=setTimeout(()=>{thrPend=false;const f=thrFrom;thrFrom=9;recompute(f)},wait)}
 
 function hover(mx,my){
   const c=cellAt(mx,my),el=$("#hover");if(c<0||!res){el.textContent="";return}
@@ -490,14 +492,37 @@ function deleteRegion(id){
   for(const v of victims){delete state.regions[v];R.dropLocks(state,v)}
   if(victims.includes(sel))sel=null;changed(L);
 }
+// cells one brush stroke takes: exact cells and rings of neighbours, or whole counties / duchies
+function brushCells(mx,my){
+  const c0=cellAt(mx,my);if(c0<0||G.water[c0])return [];
+  const b=BRUSHES[brushI];
+  if(b.unit){const lv=res.levels[b.unit],o=lv.owner[c0],out=[];if(o<0)return [];for(let c=0;c<G.n;c++)if(lv.owner[c]===o)out.push(c);return out}
+  let ring=[c0];const seen=new Set(ring);
+  for(let k=0;k<b.rings;k++){const nx=[];for(const a of ring)for(let t=G.nbOff[a];t<G.nbOff[a+1];t++){const n=G.nb[t];if(!G.water[n]&&!seen.has(n)){seen.add(n);nx.push(n)}}ring=nx}
+  return [...seen];
+}
+// the selected region and its ancestors, so a cell painted into another duchy or realm follows it up the chain
+function chainOf(L,id){const out=[];let i=idxOf(L,id);for(let l=L;l>=0&&i>=0;l--){out[l]={id:res.levels[l].ids[i],i,virt:res.levels[l].virt[i]};i=res.levels[l].parentIdx[i]}return out}
+let lastUnitCell=-1;
 function paintAt(mx,my,erase){
-  const L=editL,cells=R.cellsInRadius(G,mx,my,brush),m=state.locks[L];
-  let pIdx=-1;if(!erase&&L>0){const i=idxOf(L,sel);pIdx=res.levels[L].parentIdx[i]}
-  let any=false;
-  for(const c of cells){if(G.water[c])continue;
-    if(erase){if(m.delete(c))any=true}
-    else{if(L>0&&res.levels[L-1].owner[c]!==pIdx)continue;if(m.get(c)!==sel){m.set(c,sel);any=true}}}
-  if(any){drag.touched=true;throttled(L)}
+  const L=editL,cells=brushCells(mx,my);if(!cells.length)return;
+  if(BRUSHES[brushI].unit){if(cells[0]===lastUnitCell)return;lastUnitCell=cells[0]}
+  let any=false,from=L;
+  if(erase){
+    for(const c of cells)for(let l=L;l<4;l++)if(state.locks[l].delete(c))any=true;
+  }else{
+    const chain=chainOf(L,sel);if(!chain[L])return;
+    for(const c of cells){
+      if(state.locks[L].get(c)!==sel){state.locks[L].set(c,sel);any=true}
+      for(let l=L-1;l>=0;l--){
+        const a=chain[l];if(!a)break;
+        if(res.levels[l].owner[c]===a.i&&!(state.locks[l].has(c)&&state.locks[l].get(c)!==a.id))break;
+        if(a.virt)continue;
+        if(state.locks[l].get(c)!==a.id){state.locks[l].set(c,a.id);any=true;from=Math.min(from,l)}
+      }
+    }
+  }
+  if(any){drag.touched=true;throttled(from)}
 }
 
 // ---------- keys ----------
@@ -510,7 +535,7 @@ window.addEventListener("keydown",e=>{
   if(k==="v")setTool("select");else if(k==="a")setTool("add");else if(k==="b")setTool("paint");else if(k==="l")setTool("line");else if(k==="e")setTool("erase");
   else if("1234".includes(k)&&k.length===1)setLevel(+k-1);
   else if(k==="f")fit();
-  else if(k==="["){brush=Math.max(2,brush/1.3);needDraw=true}else if(k==="]"){brush=Math.min(120,brush*1.3);needDraw=true}
+  else if(k==="["){setBrush(brushI-1)}else if(k==="]"){setBrush(brushI+1)}
   else if((k==="delete"||k==="backspace")&&sel&&state.regions[sel]){pushUndo();deleteRegion(sel)}
   else if(k==="escape"){sel=null;polDirty=true;renderPanel()}
 });
@@ -525,13 +550,18 @@ document.querySelectorAll(".tool").forEach(b=>b.onclick=()=>setTool(b.dataset.t)
 function setLevel(L){if(L===editL)return;
   // keep the selection meaningful: move to the ancestor or the first child under it
   if(sel&&state.regions[sel]){const c=R.nearestCell(G,state.regions[sel].p[0],state.regions[sel].p[1],i=>!G.water[i]);const i=res.levels[L].owner[c];sel=i>=0&&!res.levels[L].virt[i]?res.levels[L].ids[i]:null}
-  editL=L;polDirty=true;renderLevels();renderPanel()}
+  editL=L;polDirty=true;renderLevels();renderPanel();renderBrush()}
 function renderLevels(){
   const box=$("#levels");box.textContent="";
   LEVEL_NAMES.forEach((n,L)=>{const b=document.createElement("button");b.type="button";b.setAttribute("aria-pressed",L===editL?"true":"false");
     const s=document.createElement("small");s.textContent=String(res.levels[L].nReal);b.append(n+" ",s);b.title="Edit "+n.toLowerCase()+" ("+(L+1)+")";b.onclick=()=>setLevel(L);box.append(b)});
 }
 $("#allb").onchange=e=>{allBorders=e.target.checked;polDirty=true};
+function brushOk(i){const b=BRUSHES[i];return !b.unit||b.unit>editL}
+function renderBrush(){const s=$("#brushsel");s.textContent="";if(!brushOk(brushI))brushI=0;
+  BRUSHES.forEach((b,i)=>{if(brushOk(i))s.append(el("option",{value:String(i),selected:i===brushI},b.label))})}
+function setBrush(i){const ok=BRUSHES.map((b,j)=>j).filter(brushOk);const cur=ok.indexOf(brushI);const want=i>brushI?ok[Math.min(ok.length-1,cur+1)]:i<brushI?ok[Math.max(0,cur-1)]:i;brushI=want;renderBrush();needDraw=true}
+$("#brushsel").onchange=e=>{brushI=+e.target.value;needDraw=true};
 $("#zin").onclick=()=>{const r=wrap.getBoundingClientRect();zoomAt(r.width/2,r.height/2,1.5)};
 $("#zout").onclick=()=>{const r=wrap.getBoundingClientRect();zoomAt(r.width/2,r.height/2,1/1.5)};
 $("#zfit").onclick=fit;

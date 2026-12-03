@@ -245,7 +245,8 @@ var Regions = (function () {
         locked[cell] = ri;
       });
       for (var cell = 0; cell < n; cell++) {
-        if (locked[cell] >= 0) { dist[cell] = 0; owner[cell] = locked[cell]; src[cell] = 1; heap.push(0, cell, locked[cell]); }
+        // painted cells are fixed to their region but do not grow: only seeds grow
+        if (locked[cell] >= 0) { dist[cell] = 0; owner[cell] = locked[cell]; src[cell] = 1; }
       }
       for (r = 0; r < nR; r++) for (var t = 0; t < seedCells[r].length; t++) {
         c = seedCells[r][t];
