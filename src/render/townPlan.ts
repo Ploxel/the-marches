@@ -142,7 +142,7 @@ export interface PlanInput {
   roadLines?: { pts: number[]; main: boolean }[];
 }
 
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let s = (seed * 2654435761) >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -174,7 +174,7 @@ export function centroid(p: number[]): { x: number; y: number } {
 }
 
 /** Make a polygon's signed area positive (consistent winding). */
-function ccw(p: number[]): number[] {
+export function ccw(p: number[]): number[] {
   if (polyArea(p) >= 0) return p;
   const out: number[] = [];
   for (let i = p.length - 2; i >= 0; i -= 2) out.push(p[i]!, p[i + 1]!);

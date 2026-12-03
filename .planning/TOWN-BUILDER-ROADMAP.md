@@ -25,6 +25,9 @@ wards/streets/walls kept from the plan but at real size, blocks subdivided into 
 2. **Fine level in the lab**: real-scale scale constant; plots and buildings in metres from the existing wards and
    streets; building types from the trade/building rules (`sim/game/towns.ts` profile); lab numbers in m/m².
    Measure cost: a big town at real scale is thousands of buildings — generated per town on demand, drawn culled.
+   **Status (2026-12-03): first cut done** — lab view `real` (`src/render/townFine.ts`, see `TOWN-LAB.md`).
+   Derived (same wards/gates/wall), unit = metres from the town centre, scale solved from population.
+   Still open: building types from the trade profile, irregular infill, street widths independent of `k`.
 3. **City-builder editor** on the fine level (grows out of the dev town editor and the lab): zone brush, road
    brush, building palette, lock, undo/redo (same command model), validation.
 4. **Into the game**: same design data and code; the macro map keeps today's symbolic plan, the fine level
@@ -41,9 +44,7 @@ wards/streets/walls kept from the plan but at real size, blocks subdivided into 
   (open question 2 in `TOWN-DESIGN-MMO.md`).
 
 ## Open questions
-- Unit of the fine level: metres from the town centre (simple, local) vs. world subcells at a finer SUB.
-- How the symbolic macro plan and the real-scale town relate: derived from it (same wards, scaled) or
-  independent (macro plan only a token)? Derived keeps one source of truth; the scale gap (~50×) means streets
-  and walls must be re-proportioned, not just scaled.
+- ~~Unit of the fine level~~: metres from the town centre (decided, step 2).
+- ~~Derived or independent~~: derived (user, 2026-12-03); measured gap ~16× once re-proportioned by population.
 - Where plot ownership lives (sim state, saved) and how it survives conquest (the seat decides, as with sprawl?).
 - Building catalogue: which footprints/kinds, drawn how at top-down scale (shapes + roof colours vs. sprites).

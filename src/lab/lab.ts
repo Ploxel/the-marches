@@ -17,6 +17,7 @@ import type { World, WorldTiles } from "../sim/world/world";
 import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "../sim/world/townDesign";
 import { settlementTier, tierName } from "../sim/game/towns";
 import { runLab, type LabRun, type LabSettings } from "./run";
+import { fineTown, type FineTown, type HouseKind } from "../render/townFine";
 import { subcellMetres, type PlanStats } from "./stats";
 import { SYNTHETIC, syntheticSite, type Site, type SyntheticKind } from "./terrain";
 
@@ -33,7 +34,7 @@ interface Config extends LabSettings {
   grid: number;
   roads: number;
   riverWidth: number;
-  view: "plan" | "raster";
+  view: "plan" | "raster" | "real";
   zoom: number; // px per tile; 0 = fit
   layers: Layer[];
 }
@@ -217,7 +218,7 @@ function control(): void {
   }
   side.append(Object.assign(document.createElement("h2"), { textContent: "View" }));
   sel("grid", ["1", "4", "9", "16"], "Seeds side by side");
-  sel("view", ["plan", "raster"], "Polygons, or the subcell grid the game lays them on");
+  sel("view", ["plan", "raster", "real"], "Map plan (polygons), the subcell grid the game lays it on, or the town at real scale (metres)");
   num("zoom", 0, 2000, 10, "Pixels per tile (0 = fit). 1 tile = 4 km");
   const layers = document.createElement("div");
   layers.className = "layers";
@@ -250,6 +251,7 @@ function control(): void {
 
 function set(p: Partial<Config>): void {
   Object.assign(cfg, p);
+  if (p.view !== undefined) view = { cx: 0, cy: 0, k: 0 };
   writeConfig(cfg);
   control();
   void rebuild();
@@ -334,6 +336,26 @@ function layout(): void {
   });
 }
 
+/** The real-scale town of a run (built on first need, kept with the run). */
+const fines = new WeakMap<LabRun, { town: FineTown; ms: number }>();
+function fineOf(run: LabRun, seed: number) {
+  let f = fines.get(run);
+  if (!f) {
+    const t0 = performance.now();
+    const town = fineTown({ plan: run.plan, shown: run.shown, population: cfg.pop, seed, isLand: ctx!.site.geo.isLand, wall: run.wall });
+    f = { town, ms: performance.now() - t0 };
+    fines.set(run, f);
+  }
+  return f;
+}
+
+function fitReal(t: FineTown, w: number, h: number): number {
+  if (cfg.zoom > 0) return cfg.zoom / ((kmPerTile * 1000) / t.k); // the same px per tile, at real scale
+  let r = 60;
+  for (const h2 of t.houses) for (let i = 0; i < h2.poly.length; i += 2) r = Math.max(r, Math.hypot(h2.poly[i]!, h2.poly[i + 1]!));
+  return Math.min(w, h) / (r * 2 * 1.15);
+}
+
 function fitK(run: LabRun, w: number, h: number): number {
   if (cfg.zoom > 0) return cfg.zoom;
   const bs = run.plan.buildings.slice(0, Math.max(run.shown, 20));
@@ -372,9 +394,15 @@ function draw(): void {
       im.onload = () => g.drawImage(im, 0, 0, w, h);
       im.src = b.img;
     } else {
-      if (focus >= 0 && !view.k) view = { cx: r.run.plan.x, cy: r.run.plan.y, k: fitK(r.run, w, h) };
-      const v = focus >= 0 ? view : { cx: r.run.plan.x, cy: r.run.plan.y, k: fitK(r.run, w, h) };
-      paint(g, r.run, w, h, v);
+      if (cfg.view === "real") {
+        const f = fineOf(r.run, r.seed).town;
+        if (focus >= 0 && !view.k) view = { cx: 0, cy: 0, k: fitReal(f, w, h) };
+        paintReal(g, r.run, f, w, h, focus >= 0 ? view : { cx: 0, cy: 0, k: fitReal(f, w, h) });
+      } else {
+        if (focus >= 0 && !view.k) view = { cx: r.run.plan.x, cy: r.run.plan.y, k: fitK(r.run, w, h) };
+        const v = focus >= 0 ? view : { cx: r.run.plan.x, cy: r.run.plan.y, k: fitK(r.run, w, h) };
+        paint(g, r.run, w, h, v);
+      }
     }
     const s = r.run.stats;
     let diff = "";
@@ -390,6 +418,16 @@ function draw(): void {
       `<b>seed ${r.seed}</b> <code>${r.run.hash}</code> · plan ${r.run.planMs.toFixed(1)} ms + raster ${r.run.rasterMs.toFixed(1)} ms<br>` +
       `${s.shown}/${s.lots} lots shown · lot ~${s.lotSideM} m (${s.lotAreaM2.toLocaleString()} m²) · span ${s.spanKm} km · built ${s.builtKm2} km² · roads ${s.roadKm} km` +
       `${s.unplaced ? ` · <span class="changed">${s.unplaced} lots unplaced</span>` : ""}${r.run.cells.length > 1 ? ` · ${r.run.cells.length} cells` : ""}${diff ? `<br>${diff}` : ""}`;
+    if (cfg.view === "real") {
+      const f = fineOf(r.run, r.seed);
+      const t = f.town;
+      const areas = t.houses.map((x) => Math.abs(polyArea(x.poly))).sort((a, b) => a - b);
+      let rad = 0;
+      for (const x of t.houses) for (let q = 0; q < x.poly.length; q += 2) rad = Math.max(rad, Math.hypot(x.poly[q]!, x.poly[q + 1]!));
+      cap.innerHTML =
+        `<b>seed ${r.seed}</b> real scale · ${f.ms.toFixed(1)} ms · 1 map tile → ${t.k.toFixed(0)} m (map is ${((kmPerTile * 1000) / t.k).toFixed(0)}× larger)<br>` +
+        `${t.houses.length} houses for ${t.capacity.toLocaleString()} people (sized for ${t.population.toLocaleString()}) · ${t.plots.length} plots in ${t.blocks.length} blocks · house ~${areas[areas.length >> 1]?.toFixed(0) ?? 0} m² · ~${Math.round(rad * 2)} m across`;
+    }
   });
   const sum = document.getElementById("summary");
   if (sum && runs.length) {
@@ -524,6 +562,103 @@ function paint(g: CanvasRenderingContext2D, run: LabRun, w: number, h: number, v
   if (focus >= 0 && hover) readout(g, run, w, h, v);
 }
 
+const HOUSE_COLOR: Record<HouseKind, string> = {
+  house: "#9c4a33", shop: "#c0703a", workshop: "#8a5a2e", manor: "#5c6f9c", hovel: "#7f6450",
+  barracks: "#8b3a35", farmhouse: "#8a7a45", keep: "#5a5f78", church: "#8f82b8",
+};
+
+/** The town at real scale: metres from the centre, `v.k` px per metre. */
+function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: number, h: number, v: { cx: number; cy: number; k: number }): void {
+  const L = new Set(cfg.layers);
+  const k = v.k, px = 1 / k;
+  g.fillStyle = "#cfc8a8";
+  g.fillRect(0, 0, w, h);
+  g.save();
+  g.translate(w / 2 - v.cx * k, h / 2 - v.cy * k);
+  g.scale(k, k);
+  const x0 = v.cx - w / 2 / k, x1 = v.cx + w / 2 / k, y0 = v.cy - h / 2 / k, y1 = v.cy + h / 2 / k;
+  if (L.has("water")) {
+    // The map's water mapped back (it is subcell-coarse on the map: steps of 125 m / scale).
+    const step = Math.max(1, 3 / k);
+    g.fillStyle = "#6f9fcf";
+    const isLand = ctx!.site.geo.isLand;
+    for (let y = Math.floor(y0 / step) * step; y < y1; y += step) for (let x = Math.floor(x0 / step) * step; x < x1; x += step) {
+      if (!isLand(t.cx + (x + step / 2) / t.k, t.cy + (y + step / 2) / t.k)) g.fillRect(x, y, step + px, step + px);
+    }
+  }
+  if (L.has("tiles")) grid(g, x0, x1, y0, y1, k >= 2 ? 10 : 100, "rgba(0,0,0,0.07)", px);
+  if (L.has("wards")) {
+    for (const wd of t.wards) {
+      poly(g, wd.poly);
+      g.fillStyle = WARD_COLOR[wd.kind] + "30";
+      g.fill();
+    }
+    if (t.plaza) {
+      poly(g, t.plaza);
+      g.fillStyle = "#e8d39a";
+      g.fill();
+    }
+  }
+  if (L.has("roads")) {
+    for (const r of t.roads) {
+      g.beginPath();
+      g.moveTo(r.pts[0]!, r.pts[1]!);
+      for (let q = 2; q < r.pts.length; q += 2) g.lineTo(r.pts[q]!, r.pts[q + 1]!);
+      g.strokeStyle = r.main ? "#b8935a" : "#a88b60";
+      g.lineWidth = r.width;
+      g.lineJoin = "round";
+      g.lineCap = "round";
+      g.stroke();
+    }
+  }
+  if (L.has("lots")) {
+    // Blocks (street gaps between them), plots, houses.
+    g.fillStyle = "#e2d9bd";
+    for (const b of t.blocks) {
+      poly(g, b);
+      g.fill();
+    }
+    g.strokeStyle = "rgba(90,70,40,0.35)";
+    g.lineWidth = Math.max(0.15, px * 0.8);
+    for (const p of t.plots) {
+      poly(g, p.poly);
+      g.stroke();
+    }
+    for (const hs of t.houses) {
+      poly(g, hs.poly);
+      g.fillStyle = HOUSE_COLOR[hs.kind];
+      g.fill();
+      g.strokeStyle = "rgba(30,20,10,0.6)";
+      g.lineWidth = Math.max(0.2, px);
+      g.stroke();
+    }
+  }
+  if (L.has("wall") && t.wall) {
+    poly(g, t.wall.pts);
+    g.strokeStyle = "#4a5560";
+    g.lineWidth = t.wall.thickness;
+    g.stroke();
+  }
+  g.restore();
+  scaleBar(g, k, h, true);
+  if (focus >= 0 && hover) {
+    const mx = v.cx + (hover.x - w / 2) / k, my = v.cy + (hover.y - h / 2) / k;
+    const lines = [`${Math.round(mx)} m E, ${Math.round(my)} m S of the centre · map tile ${(t.cx + mx / t.k).toFixed(3)}, ${(t.cy + my / t.k).toFixed(3)}`];
+    const hs = t.houses.find((x) => inside(x.poly, mx, my));
+    if (hs) lines.push(`${hs.kind} · ${Math.abs(polyArea(hs.poly)).toFixed(0)} m² · ${hs.storeys} storey(s) · ${hs.people} people`);
+    const pl = t.plots.findIndex((x) => inside(x.poly, mx, my));
+    if (pl >= 0) lines.push(`plot ${pl} (${t.plots[pl]!.ward}) · ${Math.abs(polyArea(t.plots[pl]!.poly)).toFixed(0)} m² · block ${t.plots[pl]!.block}`);
+    if (!ctx!.site.geo.isLand(t.cx + mx / t.k, t.cy + my / t.k)) lines.push("water");
+    g.font = "12px sans-serif";
+    const wBox = Math.max(...lines.map((l) => g.measureText(l).width)) + 16;
+    g.fillStyle = "rgba(20,16,12,0.85)";
+    g.fillRect(w - wBox - 8, 8, wBox, lines.length * 16 + 10);
+    g.fillStyle = "#efe5cf";
+    lines.forEach((l, i) => g.fillText(l, w - wBox, 24 + i * 16));
+  }
+  void run;
+}
+
 function grid(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number, step: number, color: string, px: number): void {
   g.beginPath();
   for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) g.moveTo(x, y0), g.lineTo(x, y1);
@@ -540,10 +675,10 @@ function poly(g: CanvasRenderingContext2D, p: number[]): void {
   g.closePath();
 }
 
-/** A bar of a round number of metres, about 100 px long. */
-function scaleBar(g: CanvasRenderingContext2D, k: number, h: number): void {
-  const mPerPx = (kmPerTile * 1000) / k;
-  const nice = [10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000].find((m) => m / mPerPx >= 70) ?? 20000;
+/** A bar of a round number of metres, about 100 px long. `k` px per tile (or per metre with `metres`). */
+function scaleBar(g: CanvasRenderingContext2D, k: number, h: number, metres = false): void {
+  const mPerPx = metres ? 1 / k : (kmPerTile * 1000) / k;
+  const nice = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000].find((m) => m / mPerPx >= 70) ?? 20000;
   const len = nice / mPerPx;
   g.fillStyle = "rgba(255,255,255,0.8)";
   g.fillRect(8, h - 26, len + 60, 20);
@@ -600,7 +735,7 @@ function bindFocus(cv: HTMLCanvasElement): void {
     const mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2;
     const f = Math.exp(-e.deltaY * 0.0015);
     const wx = view.cx + mx / view.k, wy = view.cy + my / view.k;
-    view.k = Math.max(2, Math.min(20000, view.k * f));
+    view.k = Math.max(0.01, Math.min(20000, view.k * f));
     view.cx = wx - mx / view.k;
     view.cy = wy - my / view.k;
     draw();

@@ -1,4 +1,4 @@
-# Town lab (v0.7, 2026-12-03)
+# Town lab (v0.8, 2026-12-03)
 
 The town generator on its own, to change it and see the result at once — and the bench the road rework and the
 RPG's real-scale towns will be built on.
@@ -33,6 +33,23 @@ Avantrère: 1 tile = 4 km, 1 subcell = 125 m (`SUB` = 32). Town plans are drawn 
   size) and subdivide blocks into real plots and buildings (~1 m grid), generated on demand per town. The design
   format already stores only wards, roads, walls and landmarks, so it carries over; what changes is the scale
   constant and a new lot/building level. The lab is where that level gets built and measured.
+
+## Real scale (view `real`, `src/render/townFine.ts`) — roadmap step 2, first cut
+Derived from the plan (same wards, gates, wall, water), re-proportioned, not just scaled:
+- Each standing map lot becomes one block (inset by a 1.2 m lane); blocks are cut into strip plots perpendicular
+  to their street front, frontage/depth/storeys by ward kind; one house at the front of each plot, the back is
+  yard. Deep blocks split back to back. Landmark lots become a keep or church.
+- Scale `k` (metres per map tile) is solved so the houses hold about the population (capacity ∝ k²; ≤3 passes,
+  clamped 40–2000 m/tile). Streets at real width (main 8 m, lane 4 m), wall 2.5 m thick.
+- Numbers: 3,000 people → ~500 houses of ~60 m², ~0.6–0.7 km across, k ≈ 250 m/tile (the map plan is ~16×
+  larger than the real town); 15,000 → ~1.4 km; 1–8 ms per town.
+- Readout under the mouse: house kind, storeys, people, plot and house m², metres. Scale bar down to 1 m.
+- Tests (`tests/render/townFine.test.ts`): deterministic, capacity within ±15% of population, house sizes,
+  no house on water.
+
+Known limits (honest): street widths between wards come from the scaled map insets, so they vary with `k`;
+houses are row strips only (no courtyards, no irregular infill); nothing is editable at this level yet; the game
+does not use it yet (lab only).
 
 ## Next (road rework, other chat)
 - Use the lab's `roads` layer and `roadKm` / `onRoad` numbers; `--compare` to catch unintended changes elsewhere.
