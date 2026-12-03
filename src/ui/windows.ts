@@ -227,7 +227,9 @@ export function renderWindow(state: GameState, id: string): string {
       h += section("Vassals, the sourest first");
       for (const { v, op } of vs.slice(0, 40)) {
         const col = op >= 20 ? "var(--green)" : op < 0 ? "var(--red)" : "";
-        h += `<button class="spBtn wide listBtn" data-act="realm" data-arg="${v.id}"><span class="swatch" style="background:${hex(v.color)}"></span>${v.name}<small><b style="color:${col}">${op >= 0 ? "+" : ""}${op}</b>${factionOf(state, v.id) ? ` · <span style="color:var(--red)">${factionOf(state, v.id)!.kind === "independence" ? "wants independence" : "wants lighter duties"}</span>` : ""} · ${v.counties} cells · ${OBLIGATION_TEXT[v.obligation]} · levies ×${loyaltyLevyShare(op).toFixed(2)}</small></button>`;
+        const fac = factionOf(state, v.id);
+        h += `<button class="spBtn vasRow" data-act="realm" data-arg="${v.id}"><span class="swatch" style="background:${hex(v.color)}"></span><span class="vasName">${v.name}</span><span class="vasOp" style="color:${col}">${op >= 0 ? "+" : ""}${op}</span>`
+          + `<small>${fac ? `<span style="color:var(--red)">${fac.kind === "independence" ? "wants independence" : "wants lighter duties"}</span> · ` : ""}${v.counties} cells · ${OBLIGATION_TEXT[v.obligation]} duties · levies ×${loyaltyLevyShare(op).toFixed(2)}</small></button>`;
       }
       if (vs.length > 40) h += `<div class="spSub">… and ${vs.length - 40} more.</div>`;
       return h;

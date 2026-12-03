@@ -489,6 +489,11 @@
       .spBtn:hover:not(:disabled) { border-color: var(--gold); }
       .spBtn:disabled { opacity: 0.4; cursor: default; }
       .spBtn.wide { width: 100%; margin-top: 6px; }
+      .spBtn.vasRow { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; column-gap: 6px; align-items: center; text-align: left; width: 100%; margin-top: 3px; padding: 4px 8px; }
+      .spBtn.vasRow .swatch { margin: 0; }
+      .spBtn.vasRow .vasName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .spBtn.vasRow .vasOp { font-weight: 700; font-variant-numeric: tabular-nums; }
+      .spBtn.vasRow small { grid-column: 2 / -1; color: var(--muted); }
       .spGrid.three { grid-template-columns: repeat(3, 1fr); }
       .spBtn.on { border-color: var(--gold); background: rgba(226,176,74,0.18); }
       .spBtn.danger { background: rgba(208,87,63,0.18); border-color: rgba(208,87,63,0.6); }
