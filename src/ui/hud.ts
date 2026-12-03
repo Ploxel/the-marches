@@ -13,7 +13,7 @@ import { formatCount } from "../render/labels";
 import { SUPPLY_DAYS, SUPPLY_LINE_STEPS, SUPPLY_TEXT, supplyDays, supplyMax } from "../sim/game/supply";
 import { advantage, assaultBlocker, dailySiege, fortLevel, siegeDaysNeeded, assaultCost, countyTerrain, garrison, menIn, supplyLimit } from "../sim/game/armies";
 import { regimentsOf } from "../sim/game/armyUnits";
-import { charactersOf } from "../sim/game/characters";
+import { commandersOf } from "../sim/game/characters";
 import { countiesOf, countyName, countyPopCap } from "../sim/game/counties";
 import { partsTip } from "./tooltip";
 import { SHIPS, SHIP_TYPES, boardBlocker, carried, carriedMen, fleetCapacity, fleetSpeed } from "../sim/game/navy";
@@ -274,7 +274,7 @@ export function renderHud(state: GameState, selectedArmy = 0, selectedFleet = 0)
       (army.levies >= 1 ? `<span class="tag">Levies ${formatCount(army.levies)}</span>` : "") +
       [...counts].map(([k, v]) => `<span class="tag">${k} ${Math.round(v)}</span>`).join("");
     const cmdSel = $<HTMLSelectElement>("armyCmd");
-    const options = charactersOf(state, army.owner).filter((c) => !c.army || c.army === army.id);
+    const options = commandersOf(state, army.owner).filter((c) => !c.army || c.army === army.id);
     const sig = `${army.id}:${army.commander}:${options.map((c) => c.id).join(",")}`;
     if (cmdSel.dataset.sig !== sig) {
       cmdSel.dataset.sig = sig;

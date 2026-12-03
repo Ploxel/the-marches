@@ -21,7 +21,8 @@ describe("settlements are founded, not spawned", () => {
       dist.set(nb, dist.get(q[i]!)! + 1);
       if (dist.get(nb)! <= 3) q.push(nb);
     }
-    const target = q.find((c) => dist.get(c) === 3 && !state.countyOwner[c] && state.links[c]!.some((l) => !l.sea && dist.get(l.to) === 2))!;
+    // (and room for a town: no other town too close)
+    const target = q.find((c) => dist.get(c) === 3 && !state.countyOwner[c] && bestHoldingCell(state, c) >= 0 && state.links[c]!.some((l) => !l.sea && dist.get(l.to) === 2))!;
     const step2 = state.links[target]!.find((l) => !l.sea && dist.get(l.to) === 2)!.to;
     if (!state.countyOwner[step2]) setCountyOwner(state, step2, p.id);
     startClaim(state, p, target);

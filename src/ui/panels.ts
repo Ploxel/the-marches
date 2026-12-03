@@ -7,7 +7,7 @@ import { FUTURE_DISTRICTS, HOLDING_LEVEL_NAMES, HOLDING_UPGRADE, MAX_LEVEL, dist
 import { EMPTY_ICON, LOCK_ICON, holdingScene } from "./holdingArt";
 import { MAX_REGIMENT_LEVEL, regimentFull, upgradeRegimentBlocker, upgradeRegimentCost } from "../sim/game/actions";
 import { HOLDING_DAYS, MAX_HOLDINGS_PER_COUNTY, TOWN_SPACING, buildBlocker, holdingBlocker, upgradeBlocker, buyBlocker, holdingCost, knightCap, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
-import { charactersOf } from "../sim/game/characters";
+import { charactersOf, commandersOf } from "../sim/game/characters";
 import { LAND_USE_TEXT, countiesOf, countyName, countyPopCap, countyPopCapParts, countyPopGrowth, holdingStats, landUse, levyCap } from "../sim/game/counties";
 import { SITE_TAGS, isSite, siteTags } from "../sim/game/sites";
 import { Terrain } from "../sim/world/terrain";
@@ -816,7 +816,7 @@ function renderRaise(state: GameState, rally: number): string {
   const p = state.realms[state.playerId]!;
   const levies = availableLevies(state, p.id);
   const regs = regimentsOfRealm(state, p.id).filter((r) => !r.army);
-  const chars = charactersOf(state, p.id).filter((c) => !c.army).sort((a, b) => b.martial - a.martial);
+  const chars = commandersOf(state, p.id).filter((c) => !c.army).sort((a, b) => b.martial - a.martial);
   const nCounties = countiesOf(state, p.id).length;
   let html = header("Raise army", `Rally at ${countyName(state, rally)} · ${armiesOf(state, p.id).length}/${maxArmies(p)} armies`);
   html += `<div class="spSection">Levies — <span id="raiseLevyText"></span></div>`;

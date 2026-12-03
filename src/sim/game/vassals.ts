@@ -67,6 +67,7 @@ export function grantCounty(state: GameState, realm: Realm, county: number, knig
   lord.capital = county;
   k.realm = id;
   k.role = "ruler";
+  lord.reignStart = state.tick;
   makeVassal(state, lord, realm.id);
   lord.obligation = 1;
   // The grantee is grateful.
@@ -143,6 +144,8 @@ export function absorbVassal(state: GameState, liege: Realm, vassal: Realm): boo
   for (const v of vassalsOf(state, vassal.id)) state.realms[v]!.liege = liege.id;
   for (const c of countiesOfRealm(state, vassal.id)) setCountyOwner(state, c, liege.id);
   for (const ch of charactersOf(state, vassal.id)) {
+    // v0.6: the old lord and his knights join the court; his children go with their own house.
+    if (ch.role === "family") ch.alive = false;
     ch.realm = liege.id;
     ch.role = "knight";
   }

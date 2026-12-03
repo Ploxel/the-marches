@@ -6,7 +6,7 @@ import { countyTitlesOf } from "../sim/game/titles";
 import type { GameState } from "../sim/game/types";
 import { armiesOf, availableLevies, maxArmies } from "../sim/game/armies";
 import { regimentFull, manpowerOf, maxManpower, regimentCap, regimentCapParts, regimentsOfRealm } from "../sim/game/actions";
-import { charactersOf, rulerOf } from "../sim/game/characters";
+import { ADULT, ageOf, charactersOf, childrenOf, heirOf, rulerOf } from "../sim/game/characters";
 import { countiesOf, countyName, levyCap } from "../sim/game/counties";
 import { countyTax, domainLimit, incomeParts, upkeepParts, TAX_SHARE } from "../sim/game/economy";
 import { MAX_INFLATION, MINT_GAIN, MINT_INFLATION, inflationCost, mintInflation } from "../sim/game/mines";
@@ -95,25 +95,29 @@ export function renderWindow(state: GameState, id: string): string {
       const emp = empiresOf(state, p.id), kin = kingdomsOf(state, p.id), duc = titlesOf(state, p.id), ct = countyTitlesOf(state, p.id);
       const tline = (tier: string, list: { name: string }[]) => list.map((t) => `<div class="spRow"><span>${icon(TIER_ICONS[tier.toLowerCase()]!, "tierIcon")}${t.name}</span><b class="spSub">${tier}</b></div>`).join("");
       h += fold("realmTitles", "Titles", tline("Empire", emp) + tline("Kingdom", kin) + tline("Duchy", duc) + (ct.length ? `<div class="spSub">${ct.length} county titles: ${ct.slice(0, 8).map((t) => t.name.replace("County of ", "")).join(", ")}${ct.length > 8 ? "…" : ""}</div>` : ""), true, `${emp.length + kin.length + duc.length + ct.length}`);
-      h += fold("realmSoon", "Laws, succession and dynasty", soonBox("Crown authority, succession (partition, primogeniture, elective), realm laws; house, heirs, marriages and legacies."), false);
+      h += fold("realmSucc", "Succession and dynasty", successionHtml(state, p.id), false, ruler?.house ? `House ${ruler.house}` : "");
       h += `<div class="actions"><button class="spBtn" data-act="rename" data-arg="realm:${p.id}">✎ Rename realm</button><button class="spBtn" data-act="openWin" data-arg="vassals">Vassals</button></div>`;
       return h;
     }
     case "character": {
       const ruler = rulerOf(state, p.id);
-      let h = head(ruler?.name ?? "Your ruler", `Ruler of ${p.name}`, p.color);
+      const age = ruler ? ageOf(state, ruler) : 0;
+      let h = head(ruler?.name ?? "Your ruler", `Ruler of ${p.name}${ruler ? ` · ${age} years · House ${ruler.house ?? "?"}` : ""}`, p.color);
       h += `<div class="portraitBig framed" aria-hidden="true">${PORTRAIT_SVG}${icon("characters/portrait_frame", "pFrame")}</div>`;
       const traitIcon = (t: string) => icon(`characters/${t.toLowerCase().replace(/ /g, "_")}`, "tierIcon");
       if (ruler) {
         h += row(`${icon("characters/martial", "tierIcon")}Martial`, String(ruler.martial), "Leads armies: each point is a point of battle advantage.");
         h += row(`${icon("characters/stewardship", "tierIcon")}Stewardship`, String(ruler.stewardship), "Raises the domain limit (one settlement per 3 points).");
         h += row(`${traitIcon(ruler.trait)}Trait`, ruler.trait, TRAITS[ruler.trait]);
+        if (age < ADULT) h += row("Regency", `until ${ADULT}`, "A child rules through a regent: stewardship counts as 6, and vassals doubt a child.");
       }
+      h += section("Family");
+      h += successionHtml(state, p.id);
       const knights = charactersOf(state, p.id).filter((c) => c.role === "knight" && c.alive);
       h += section(`Knights and commanders (${knights.length})`);
       h += knights.slice(0, 12).map((k) => row(`${icon("characters/knight", "tierIcon")}${k.name}`, `${traitIcon(k.trait)}martial ${k.martial}`, `<div class="tipTitle">${k.trait}</div>${TRAITS[k.trait]}`)).join("") || `<div class="spSub">None yet.</div>`;
-      h += section("Portrait, age, health, lifestyle");
-      h += soonBox("A portrait you choose, age and health, lifestyle and education, stress. In multiplayer, the character sheet others see when they click you.");
+      h += section("Portrait, health, lifestyle");
+      h += soonBox("A portrait you choose, health, lifestyle and education, stress, marriages. In multiplayer, the character sheet others see when they click you.");
       return h;
     }
     case "economy": {
@@ -214,6 +218,20 @@ export function renderWindow(state: GameState, id: string): string {
     default:
       return head(def?.label ?? "Window", def?.soon ? "In development" : "") + soonBox(def?.blurb ?? "Not available yet.");
   }
+}
+
+/** v0.6: the house, the heir and the ruler's children (primogeniture). */
+function successionHtml(state: GameState, realm: number): string {
+  const ruler = rulerOf(state, realm);
+  if (!ruler) return `<div class="spSub">No ruler.</div>`;
+  const heir = heirOf(state, realm);
+  const kids = childrenOf(state, ruler.id);
+  let h = row("Law", "Primogeniture", "The eldest child inherits everything. Without children, a brother or sister; without them, the ablest knight.");
+  h += row("Heir", heir ? `${heir.name} (${ageOf(state, heir)})` : "none", heir ? "A child heir would rule through a regent until 16." : "Without an heir the throne passes to a sibling or a knight — and the vassals doubt the newcomer.");
+  if (kids.length > 1) h += `<div class="spSub">Children: ${kids.map((k) => `${k.name.split(" ")[0]} (${ageOf(state, k)})`).join(", ")}</div>`;
+  const reign = Math.max(0, Math.floor((state.tick - (state.realms[realm]?.reignStart ?? 0)) / 365));
+  h += row("Reign", `${reign} year${reign === 1 ? "" : "s"}`, "A new reign is fragile: vassals judge a new ruler for about five years.");
+  return h;
 }
 
 /** A plain silhouette until portraits exist. */

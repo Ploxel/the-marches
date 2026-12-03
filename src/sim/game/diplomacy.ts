@@ -3,6 +3,7 @@
 // peace. Warscore comes from battles, occupation and the war goal. Truces
 // and non-aggression pacts forbid wars; allies join them. Opinion between
 // realms is a sum of named factors so the UI can explain it.
+import { ADULT, ageOf, rulerOf } from "./characters";
 import { blocArea, blocOf, countiesOfRealm, eliminate, sameRealm, setCountyOwner, topLiege } from "./territory";
 import { foreignInReach } from "./ownership";
 import { duchyOf } from "./duchies";
@@ -132,6 +133,9 @@ export function opinionFactors(state: GameState, of: number, toward: number): Ad
   return out;
 }
 
+const NEW_REIGN_YEARS = 5;
+const NEW_REIGN_MALUS = 20;
+
 /** D-67: how a vassal feels about its liege's contract and rule. */
 export function vassalFactors(state: GameState, vassal: Realm, liege: Realm): AdvantageFactor[] {
   const out: AdvantageFactor[] = [];
@@ -139,6 +143,11 @@ export function vassalFactors(state: GameState, vassal: Realm, liege: Realm): Ad
   if (realmStrength(state, liege.id) > 3 * realmStrength(state, vassal.id)) out.push({ label: "Respects your might", value: 10 });
   const years = Math.floor((state.tick - vassal.vassalSince) / 365);
   if (years > 0) out.push({ label: "Years of service", value: Math.min(10, years) });
+  // v0.6 lives: a new reign must earn its vassals' trust; a child on the throne is doubted.
+  const reign = (state.tick - (liege.reignStart ?? -1e9)) / 365;
+  if (reign < NEW_REIGN_YEARS) out.push({ label: "New ruler", value: -Math.round(NEW_REIGN_MALUS * (1 - reign / NEW_REIGN_YEARS)) });
+  const ruler = rulerOf(state, liege.id);
+  if (ruler && ageOf(state, ruler) < ADULT) out.push({ label: "A child on the throne", value: -10 });
   if (vassal.tyranny > 1) out.push({ label: "Tyranny", value: -Math.round(vassal.tyranny) });
   else if (vassal.tyranny < -1) out.push({ label: "Grateful for the grant", value: -Math.round(vassal.tyranny) });
   return out;

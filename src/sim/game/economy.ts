@@ -23,7 +23,7 @@ import { atWar as atWarWith } from "./diplomacy";
 /** D-65: tax and levy shares a vassal owes per obligation level (Low, Normal, High). */
 export const TAX_SHARE = [0.1, 0.2, 0.3] as const;
 export const LEVY_SHARE = [0.15, 0.3, 0.45] as const;
-import { rulerOf } from "./characters";
+import { rulerStewardship } from "./characters";
 import { UNITS } from "./units";
 import { applyLosses } from "./armyUnits";
 import { DAYS_PER_MONTH, DAYS_PER_WEEK, dateOf, isWeekTick } from "./calendar";
@@ -59,7 +59,7 @@ export function maxPopulation(realm: Realm, state: GameState): number {
 
 /** D-41: settlements a ruler can manage before income suffers. */
 export function domainLimit(state: GameState, realm: Realm): number {
-  return 4 + Math.floor((rulerOf(state, realm.id)?.stewardship ?? 8) / 3) + titlesOf(state, realm.id).length;
+  return 4 + Math.floor(rulerStewardship(state, realm.id) / 3) + titlesOf(state, realm.id).length;
 }
 
 /** One line of a formula breakdown (v0.3 tooltips): an added amount or a multiplier. */

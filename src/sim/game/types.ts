@@ -41,6 +41,8 @@ export interface Realm {
   vassalSince: number;
   /** D-67: tyranny felt toward the liege (opinion malus, decays). */
   tyranny: number;
+  /** v0.6: day the current ruler took the throne (new reigns are fragile). */
+  reignStart?: number;
   /** v0.4: trained men available to recruit and reinforce men-at-arms (EU5's manpower). Missing in old saves. */
   manpower?: number;
   /** v0.5 food: the realm's stores (units: a person fed for a month), last month's account, food trade and its share of market profits by influence (gold/month). */
@@ -161,12 +163,17 @@ export interface Character {
   id: number;
   name: string;
   realm: number;
-  role: "ruler" | "knight";
+  /** v0.6: "family" are the ruler's children (heirs), not commanders. */
+  role: "ruler" | "knight" | "family";
   martial: number;
   stewardship: number;
   trait: Trait;
   alive: boolean;
   army: number;
+  /** v0.6 lives: day of birth (tick, negative before the game), house, parent's id. Missing in old saves. */
+  born?: number;
+  house?: string;
+  parent?: number;
 }
 
 /** A Paradox-style army stack moving over the county graph. */
