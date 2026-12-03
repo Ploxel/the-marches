@@ -110,6 +110,7 @@ describe("vassals", () => {
     expect(topLiege(state, m.id)).toBe(p.id);
     expect(canEnter(state, p.id, theirCounty)).toBe(true);
     expect(vassalTribute(state, p)).toBeGreaterThan(0);
+    m.liegeOpinion = 0; // v0.6: levies follow opinion; at 0, all that is owed
     expect(availableLevies(state, p.id)).toBeCloseTo(300, 0); // normal obligation: 30 %
     expect(blocArea(state, p.id)).toBeGreaterThan(p.area);
     // A vassal can't be attacked on its own: its liege is the target.

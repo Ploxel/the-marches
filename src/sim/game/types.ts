@@ -43,6 +43,12 @@ export interface Realm {
   tyranny: number;
   /** v0.6: day the current ruler took the throne (new reigns are fragile). */
   reignStart?: number;
+  /** v0.6: a vassal's opinion of its liege, taken monthly (tribute and levies follow it). */
+  liegeOpinion?: number;
+  /** v0.6: goodwill bought with gifts (opinion points, fading). */
+  favor?: number;
+  /** v0.6: day of the last feast held (its goodwill fades over three years). */
+  feastTick?: number;
   /** v0.4: trained men available to recruit and reinforce men-at-arms (EU5's manpower). Missing in old saves. */
   manpower?: number;
   /** v0.5 food: the realm's stores (units: a person fed for a month), last month's account, food trade and its share of market profits by influence (gold/month). */
@@ -358,7 +364,9 @@ export type Command =
   | { kind: "revokeCounty"; county: number }
   | { kind: "offerVassalage"; target: number }
   | { kind: "setObligation"; vassal: number; level: 0 | 1 | 2 }
-  | { kind: "absorbVassal"; vassal: number };
+  | { kind: "absorbVassal"; vassal: number }
+  | { kind: "giftVassal"; vassal: number }
+  | { kind: "holdFeast" };
 
 export type GameEventKind = "conquest" | "attacked" | "eliminated" | "settled" | "info";
 

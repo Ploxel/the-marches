@@ -43,7 +43,7 @@ import { foodParts } from "./foodUi";
 import { EMPIRE_COST, KINGDOM_COST, RANK_TITLE, claimHighBlocker, empireOf, highBlocker, highCandidates, highPartsHeld, highTitleList, kingdomOf, realmRank, type HighTier } from "../sim/game/highTitles";
 import { FIELD_COST, FIELD_DAYS, fieldBlocker, fieldTown, fieldsAllowed, fieldsOf } from "../sim/game/fields";
 import { LEVY_SHARE, TAX_SHARE, vassalTribute } from "../sim/game/economy";
-import { OBLIGATION_TEXT, absorbBlocker, grantBlocker, offerVassalageBlocker, revokeBlocker, vassalageScore, VASSAL_ACCEPT, ABSORB_GOLD_PER_COUNTY } from "../sim/game/vassals";
+import { GIFT_FAVOR, OBLIGATION_TEXT, WITHHOLD_BELOW, absorbBlocker, giftBlocker, giftCost, liegeOpinion, loyaltyLevyShare, loyaltyTributeShare, grantBlocker, offerVassalageBlocker, revokeBlocker, vassalageScore, VASSAL_ACCEPT, ABSORB_GOLD_PER_COUNTY } from "../sim/game/vassals";
 import { blocArea, topLiege, vassalsOf } from "../sim/game/territory";
 import type { BuildingId, CasusBelli, Command, GameState, HoldingKind, PactKind, PeaceKind, ShipType, War } from "../sim/game/types";
 import {
@@ -309,6 +309,12 @@ function onAction(act: string, arg: string): void {
       break;
     case "oblig":
       if (mode?.kind === "realm") issue({ kind: "setObligation", vassal: mode.realm, level: Number(arg) as 0 | 1 | 2 });
+      break;
+    case "gift":
+      issue({ kind: "giftVassal", vassal: Number(arg) });
+      break;
+    case "feast":
+      issue({ kind: "holdFeast" });
       break;
     case "absorb":
       if (mode?.kind === "realm") issue({ kind: "absorbVassal", vassal: mode.realm });
@@ -1024,18 +1030,22 @@ function renderRealm(state: GameState, id: number): string {
 function vassalContract(state: GameState, id: number): string {
   const v = state.realms[id]!;
   const p = state.realms[state.playerId]!;
+  const op = liegeOpinion(state, v);
+  const tShare = loyaltyTributeShare(op), lShare = loyaltyLevyShare(op);
   let tribute = 0;
-  for (const c of state.counties) if (state.countyOwner[c.id] === id) tribute += countyTax(state, c) * TAX_SHARE[v.obligation];
+  for (const c of state.counties) if (state.countyOwner[c.id] === id) tribute += countyTax(state, c) * TAX_SHARE[v.obligation] * tShare;
   const years = Math.floor((state.tick - v.vassalSince) / 365);
   let html = `<div class="spSection">Vassal contract</div>`;
-  html += `<div class="spRow"><span>Tribute</span><b>${tribute.toFixed(1)} gold/mo</b><span class="spSub">${Math.round(TAX_SHARE[v.obligation] * 100)}% of tax</span></div>`;
-  html += `<div class="spRow"><span>Levies owed</span><b>${Math.round(LEVY_SHARE[v.obligation] * 100)}%</b><span class="spSub">raised with yours</span></div>`;
+  html += `<div class="spRow"${tipAttr(`<div class="tipTitle">Tribute</div>${Math.round(TAX_SHARE[v.obligation] * 100)} % of their taxes.${tShare < 1 ? `<div class="tipNote">Withheld: below ${WITHHOLD_BELOW} opinion they pay only half.</div>` : ""}`)}><span>Tribute</span><b${tShare < 1 ? ' style="color:var(--red)"' : ""}>${tribute.toFixed(1)} gold/mo</b><span class="spSub">${Math.round(TAX_SHARE[v.obligation] * tShare * 100)}% of tax</span></div>`;
+  html += `<div class="spRow"${tipAttr(`<div class="tipTitle">Levies sent</div>${Math.round(LEVY_SHARE[v.obligation] * 100)} % owed by contract, × ${lShare.toFixed(2)} for their opinion of you (last month: ${sign(Math.round(op))}). Loyal vassals send more, bitter ones less.`)}><span>Levies sent</span><b>${Math.round(LEVY_SHARE[v.obligation] * lShare * 100)}%</b><span class="spSub">raised with yours</span></div>`;
   html += `<div class="spRow"><span>Service</span><b>${years} years</b></div>`;
   html += `<div class="spSub">Obligations — heavier pays more but breeds resentment (raising them costs opinion).</div><div class="spGrid three">`;
   for (const lvl of [0, 1, 2] as const) {
     html += `<button class="spBtn ${v.obligation === lvl ? "on" : ""}" data-act="oblig" data-arg="${lvl}">${OBLIGATION_TEXT[lvl]}<small>${Math.round(TAX_SHARE[lvl] * 100)}% · ${Math.round(LEVY_SHARE[lvl] * 100)}%</small></button>`;
   }
   html += `</div>`;
+  const gWhy = giftBlocker(state, p, v);
+  html += `<button class="spBtn wide" data-act="gift" data-arg="${v.id}" ${gWhy ? "disabled" : ""}${tipAttr(`<div class="tipTitle">Send a gift</div>+${GIFT_FAVOR} opinion, remembered for about two and a half years.${gWhy ? `<div class="tipNote">${gWhy}</div>` : ""}`)}>${icon("economy/gold")}Send a gift<small>${gWhy ?? `${giftCost(state, v)} gold · +${GIFT_FAVOR} opinion`}</small></button>`;
   const why = absorbBlocker(state, p, v);
   html += `<button class="spBtn wide" data-act="absorb" ${why ? "disabled" : ""} title="${why ?? ""}">Absorb into your domain<small>${why ?? `${v.counties * ABSORB_GOLD_PER_COUNTY} gold`}</small></button>`;
   html += `<div class="spSub">Vassals below −25 opinion may rise for independence.</div>`;

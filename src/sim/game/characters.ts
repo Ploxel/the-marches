@@ -13,6 +13,8 @@ const EPITHET = [
   "Redbeard", "the Lame", "Oathkeeper", "the Fair", "Stormborn",
 ];
 export const MAX_KNIGHTS = 3;
+/** v0.6: a minor lord keeps one knight (450 vassals × 3 knights would crowd the roll). */
+const MINOR_KNIGHTS = 1;
 const KNIGHT_RECRUIT_DAYS = 365;
 
 function rollSkill(state: GameState, base: number): number {
@@ -211,7 +213,7 @@ export function charactersTick(state: GameState): void {
     }
     if ((state.tick + realm.id * 37) % KNIGHT_RECRUIT_DAYS === 0) {
       const knights = charactersOf(state, realm.id).filter((c) => c.role === "knight").length;
-      if (knights < MAX_KNIGHTS) createCharacter(state, realm.id, "knight");
+      if (knights < (realm.kind === "minor" ? MINOR_KNIGHTS : MAX_KNIGHTS)) createCharacter(state, realm.id, "knight");
     }
   }
   if (state.tick % 30 === 5) lifeTick(state);

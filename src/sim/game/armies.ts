@@ -17,7 +17,7 @@ import { applyLosses, groupsOf, recountArmy, regimentsOf } from "./armyUnits";
 import { countiesOfRealm, countyDistance, sameRealm, vassalsOf } from "./territory";
 import { LEVY_SHARE } from "./economy";
 import { UNITS } from "./units";
-import { atWar, canEnter, hostileHeld, setMarchHome } from "./diplomacy";
+import { atWar, canEnter, hostileHeld, liegeOpinion, loyaltyLevyShare, setMarchHome } from "./diplomacy";
 import { setRouter } from "./battles";
 import type { Army, County, GameState, Realm } from "./types";
 import { EMBARK_DAYS, SAIL_KM_PER_DAY, linkBetween, wadeFactor, type Link } from "./routes";
@@ -114,7 +114,8 @@ export function levySources(state: GameState, realmId: number): { county: County
   const out = countiesOf(state, realmId).map((county) => ({ county, share: 1 }));
   for (const v of vassalsOf(state, realmId)) {
     if (atWar(state, v, realmId)) continue;
-    const share = LEVY_SHARE[state.realms[v]!.obligation];
+    const vr = state.realms[v]!;
+    const share = LEVY_SHARE[vr.obligation] * loyaltyLevyShare(liegeOpinion(state, vr)); // v0.6: loyal vassals send more
     for (const county of countiesOf(state, v)) out.push({ county, share });
   }
   return out;

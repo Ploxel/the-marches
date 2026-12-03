@@ -5,7 +5,9 @@ import { characterById, charactersOf } from "./characters";
 import { countyName } from "./counties";
 import { makeRealm } from "./createGame";
 import { atWar, makeVassal, opinion, realmStrength, startWar, warsOf } from "./diplomacy";
+export { WITHHOLD_BELOW, liegeOpinion, loyaltyLevyShare, loyaltyTributeShare } from "./diplomacy";
 import { blocOf, countiesOfRealm, eliminate, setCountyOwner, vassalsOf } from "./territory";
+import { countyTax } from "./economy";
 import type { GameState, Realm } from "./types";
 
 export const ABSORB_AFTER_DAYS = 365 * 10;
@@ -155,19 +157,86 @@ export function absorbVassal(state: GameState, liege: Realm, vassal: Realm): boo
   return true;
 }
 
-/** Monthly: tyranny fades; bitter vassals rise for independence. */
+// ---------- v0.6: loyalty that matters, gifts and feasts ----------
+
+export const GIFT_FAVOR = 15;
+const FAVOR_CAP = 40;
+const FAVOR_DECAY = 0.5; // per month: a gift is remembered about two and a half years
+/** A gift worth two months of the vassal's own taxes (at least 30 gold). */
+export function giftCost(state: GameState, vassal: Realm): number {
+  let tax = 0;
+  for (const c of countiesOfRealm(state, vassal.id)) tax += countyTax(state, state.counties[c]!);
+  return Math.max(30, Math.round(tax * 2));
+}
+export function giftBlocker(state: GameState, liege: Realm, vassal: Realm): string | null {
+  if (vassal.liege !== liege.id) return "Not your vassal.";
+  if (atWar(state, liege.id, vassal.id)) return "They are at war with you.";
+  if ((vassal.favor ?? 0) + GIFT_FAVOR > FAVOR_CAP) return "They still remember your last gifts.";
+  const cost = giftCost(state, vassal);
+  if (liege.gold < cost) return `Needs ${cost} gold.`;
+  return null;
+}
+export function sendGift(state: GameState, liege: Realm, vassal: Realm): boolean {
+  if (giftBlocker(state, liege, vassal)) return false;
+  liege.gold -= giftCost(state, vassal);
+  vassal.favor = (vassal.favor ?? 0) + GIFT_FAVOR;
+  vassal.liegeOpinion = opinion(state, vassal.id, liege.id);
+  return true;
+}
+
+/** A feast for the whole court: two months of the crown's income (at least 100 gold), once every two years. */
+export function feastCost(_state: GameState, liege: Realm): number {
+  return Math.max(100, Math.round(Math.max(0, liege.income) * 2));
+}
+const FEAST_EVERY = 365 * 2;
+export function feastBlocker(state: GameState, liege: Realm): string | null {
+  if (!vassalsOf(state, liege.id).length) return "You have no vassals to feast.";
+  if (liege.feastTick !== undefined && state.tick - liege.feastTick < FEAST_EVERY) {
+    return `Your last feast was too recent (again in ${Math.ceil((FEAST_EVERY - (state.tick - liege.feastTick)) / 30)} months).`;
+  }
+  const cost = feastCost(state, liege);
+  if (liege.gold < cost) return `Needs ${cost} gold.`;
+  return null;
+}
+export function holdFeast(state: GameState, liege: Realm): boolean {
+  if (feastBlocker(state, liege)) return false;
+  liege.gold -= feastCost(state, liege);
+  liege.feastTick = state.tick;
+  for (const v of vassalsOf(state, liege.id)) state.realms[v]!.liegeOpinion = opinion(state, v, liege.id);
+  state.events.push({ tick: state.tick, kind: "info", text: `${liege.name} holds a great feast; its vassals drink to their liege.`, realm: liege.id, great: liege.kind === "kingdom" });
+  return true;
+}
+
+/** AI lieges keep their vassals sweet when they can afford it: a feast when many are sour, gifts to the sourest. */
+function aiCourt(state: GameState, liege: Realm): void {
+  if (liege.id === state.playerId) return;
+  const vs = vassalsOf(state, liege.id).map((v) => state.realms[v]!);
+  if (!vs.length) return;
+  const reserve = 200 + Math.max(0, liege.income) * 2;
+  const sour = vs.filter((v) => (v.liegeOpinion ?? 0) < 0);
+  if (sour.length >= Math.max(2, vs.length / 4) && liege.gold > feastCost(state, liege) + reserve && !feastBlocker(state, liege)) holdFeast(state, liege);
+  for (const v of sour.sort((a, b) => (a.liegeOpinion ?? 0) - (b.liegeOpinion ?? 0)).slice(0, 3)) {
+    if (liege.gold > giftCost(state, v) + reserve && !giftBlocker(state, liege, v)) sendGift(state, liege, v);
+  }
+}
+
+/** Monthly: tyranny and favour fade; opinions are taken; AI courts; bitter vassals rise for independence. */
 export function vassalsTick(state: GameState): void {
   if (state.tick % 30 !== 20) return;
+  const lieges = new Set<number>();
   for (const v of state.realms) {
     if (!v?.alive || !v.liege) continue;
     v.tyranny = v.tyranny > 0 ? Math.max(0, v.tyranny - TYRANNY_DECAY) : Math.min(0, v.tyranny + TYRANNY_DECAY);
+    if (v.favor) v.favor = Math.max(0, v.favor - FAVOR_DECAY);
     const liege = state.realms[v.liege]!;
     if (!liege.alive) {
       v.liege = 0;
       continue;
     }
+    lieges.add(liege.id);
+    v.liegeOpinion = opinion(state, v.id, liege.id);
     if (warsOf(state, v.id).some((w) => w.attacker === v.id)) continue;
-    if (opinion(state, v.id, liege.id) < REVOLT_BELOW && state.rng() < 0.15) {
+    if (v.liegeOpinion < REVOLT_BELOW && state.rng() < 0.15) {
       startWar(state, v.id, liege.id, { kind: "independence" });
       state.events.push({
         tick: state.tick,
@@ -179,4 +248,5 @@ export function vassalsTick(state: GameState): void {
       for (const id of blocOf(state, v.id)) state.changed.push(...countiesOfRealm(state, id));
     }
   }
+  for (const id of lieges) aiCourt(state, state.realms[id]!);
 }

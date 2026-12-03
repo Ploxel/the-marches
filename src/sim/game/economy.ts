@@ -18,7 +18,7 @@ import { roadTrade, roadUpkeep } from "./roads";
 import { addCountyPop, countiesOf, countyPopCap, countyPopGrowth, holdingStats, landUse, realmPopCap, unspoiled, withPopCapMemo } from "./counties";
 import { countyDistance, vassalsOf } from "./territory";
 import { TITLE_TAX, duchyOf, titlesOf } from "./duchies";
-import { atWar as atWarWith } from "./diplomacy";
+import { atWar as atWarWith, liegeOpinion, loyaltyTributeShare } from "./diplomacy";
 
 /** D-65: tax and levy shares a vassal owes per obligation level (Low, Normal, High). */
 export const TAX_SHARE = [0.1, 0.2, 0.3] as const;
@@ -197,7 +197,8 @@ export function vassalTribute(state: GameState, realm: Realm): number {
   let sum = 0;
   for (const v of vassalsOf(state, realm.id)) {
     if (atWarWith(state, v, realm.id)) continue; // rebels pay nothing
-    const share = TAX_SHARE[state.realms[v]!.obligation];
+    const vr = state.realms[v]!;
+    const share = TAX_SHARE[vr.obligation] * loyaltyTributeShare(liegeOpinion(state, vr)); // v0.6: bitter vassals withhold
     for (const c of countiesOf(state, v)) sum += countyTax(state, c) * share;
   }
   return sum;

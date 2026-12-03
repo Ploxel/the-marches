@@ -133,6 +133,34 @@ export function opinionFactors(state: GameState, of: number, toward: number): Ad
   return out;
 }
 
+/** v0.6: a lord's temper toward any liege, −10..+10, fixed while the same ruler lives. */
+export function natureOf(state: GameState, vassal: Realm): number {
+  const ruler = rulerOf(state, vassal.id)?.id ?? 0;
+  const h = Math.imul(vassal.id * 7919 + ruler * 104729, 2654435761) >>> 0;
+  return (h % 21) - 10;
+}
+export const FEAST_YEARS = 3;
+export const FEAST_GOODWILL = 15;
+/** v0.6: the goodwill a liege's last feast still holds (fades linearly). */
+export function feastGoodwill(state: GameState, liege: Realm): number {
+  if (liege.feastTick === undefined) return 0;
+  const years = (state.tick - liege.feastTick) / 365;
+  return years < FEAST_YEARS ? FEAST_GOODWILL * (1 - years / FEAST_YEARS) : 0;
+}
+/** Share of its levies a vassal sends at `opinion` (CK3): all at 0, half at −50, a quarter at −75, more if devoted. */
+export function loyaltyLevyShare(opinion: number): number {
+  return Math.max(0.25, Math.min(1.25, 1 + opinion / 100));
+}
+/** Below this opinion a vassal pays only half its tribute. */
+export const WITHHOLD_BELOW = -30;
+export function loyaltyTributeShare(opinion: number): number {
+  return opinion <= WITHHOLD_BELOW ? 0.5 : 1;
+}
+/** The opinion tribute and levies follow: last month's (a new vassal: as it is now). */
+export function liegeOpinion(state: GameState, vassal: Realm): number {
+  return vassal.liegeOpinion ?? (vassal.liege ? opinion(state, vassal.id, vassal.liege) : 0);
+}
+
 const NEW_REIGN_YEARS = 5;
 const NEW_REIGN_MALUS = 20;
 
@@ -148,6 +176,20 @@ export function vassalFactors(state: GameState, vassal: Realm, liege: Realm): Ad
   if (reign < NEW_REIGN_YEARS) out.push({ label: "New ruler", value: -Math.round(NEW_REIGN_MALUS * (1 - reign / NEW_REIGN_YEARS)) });
   const ruler = rulerOf(state, liege.id);
   if (ruler && ageOf(state, ruler) < ADULT) out.push({ label: "A child on the throne", value: -10 });
+  // v0.6: each lord's nature (fixed for the lord who rules it), ambition, gifts, feasts, the crown's wars.
+  const nature = natureOf(state, vassal);
+  if (nature >= 3) out.push({ label: "Loyal by nature", value: nature });
+  else if (nature <= -3) out.push({ label: "Proud by nature", value: nature });
+  const ratio = realmStrength(state, vassal.id) / Math.max(1, realmStrength(state, liege.id));
+  if (ratio >= 1) out.push({ label: "Ambition: stronger than you", value: -25 });
+  else if (ratio >= 0.5) out.push({ label: "Ambition: nearly your equal", value: -15 });
+  else if (ratio >= 0.25) out.push({ label: "Ambition", value: -5 });
+  if ((vassal.favor ?? 0) >= 1) out.push({ label: "Gifts", value: Math.round(vassal.favor!) });
+  const feast = feastGoodwill(state, liege);
+  if (feast >= 1) out.push({ label: "Your feast", value: Math.round(feast) });
+  if (warsOf(state, liege.id).some((w) => !w.attackers.includes(vassal.id) && (sideOf(w, liege.id) === 0 ? 1 : -1) * warscore(state, w) <= -25)) {
+    out.push({ label: "Your wars go badly", value: -10 });
+  }
   if (vassal.tyranny > 1) out.push({ label: "Tyranny", value: -Math.round(vassal.tyranny) });
   else if (vassal.tyranny < -1) out.push({ label: "Grateful for the grant", value: -Math.round(vassal.tyranny) });
   return out;

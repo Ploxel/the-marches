@@ -14,7 +14,7 @@ import { DAYS_PER_WEEK, formatDate } from "../sim/game/calendar";
 import { harvestFactors } from "../sim/game/climate";
 import { titlesOf } from "../sim/game/duchies";
 import { blocArea, blocPopulation, vassalsOf } from "../sim/game/territory";
-import { OBLIGATION_TEXT } from "../sim/game/vassals";
+import { OBLIGATION_TEXT, WITHHOLD_BELOW, feastBlocker, feastCost, liegeOpinion, loyaltyLevyShare, loyaltyTributeShare } from "../sim/game/vassals";
 import { TRAITS, UNITS } from "../sim/game/units";
 import { SKY_NAMES } from "../sim/world/weather";
 import { formatCount } from "../render/labels";
@@ -26,7 +26,7 @@ import { history } from "./history";
 import { fold } from "./fold";
 import { TIER_ICONS, icon } from "./icon";
 import { RANK_REALM, RANK_TITLE, empiresOf, kingdomsOf, realmRank } from "../sim/game/highTitles";
-import { warsOf } from "../sim/game/diplomacy";
+import { FEAST_GOODWILL, FEAST_YEARS, warsOf } from "../sim/game/diplomacy";
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 const g1 = (n: number) => (Math.abs(n) >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(1));
@@ -196,15 +196,29 @@ export function renderWindow(state: GameState, id: string): string {
       return h;
     }
     case "vassals": {
-      const vs = vassalsOf(state, p.id).map((v) => state.realms[v]!);
+      // v0.6: loyalty first — who is sour, what they withhold, and the court's tools (feast, gifts).
+      const vs = vassalsOf(state, p.id).map((v) => ({ v: state.realms[v]!, op: Math.round(liegeOpinion(state, state.realms[v]!)) })).sort((a, b) => a.op - b.op);
       let h = head("Vassals", `${vs.length} vassal realm${vs.length === 1 ? "" : "s"}`);
-      if (!vs.length) h += `<div class="spSub">No vassals yet. Grant a county to a knight (county window), or offer vassalage to a minor realm (Diplomacy).</div>`;
-      for (const v of vs) {
-        const tribute = countiesOf(state, v.id).reduce((s, c) => s + countyTax(state, c), 0) * TAX_SHARE[v.obligation];
-        h += `<button class="spBtn wide listBtn" data-act="realm" data-arg="${v.id}"><span class="swatch" style="background:${hex(v.color)}"></span>${v.name}<small>${v.counties} counties · ${OBLIGATION_TEXT[v.obligation]} obligations · ${g1(tribute)} gold/mo</small></button>`;
+      if (!vs.length) {
+        h += `<div class="spSub">No vassals yet. Grant a county to a knight (county window), or offer vassalage to a minor realm (Diplomacy).</div>`;
+        return h;
       }
-      h += section("Contracts and factions");
-      h += soonBox("Feudal contracts, vassal opinion and factions, council seats for powerful vassals.");
+      const loyal = vs.filter((x) => x.op >= 20).length, sour = vs.filter((x) => x.op < 0).length, bitter = vs.filter((x) => x.op <= WITHHOLD_BELOW).length;
+      const avg = Math.round(vs.reduce((s, x) => s + x.op, 0) / vs.length);
+      h += `<div class="statGrid">`;
+      h += bigStat("Average opinion", `<i style="font-style:normal;color:${avg >= 0 ? "var(--green)" : "var(--red)"}">${avg >= 0 ? "+" : ""}${avg}</i>`, `${loyal} loyal · ${sour} sour${bitter ? ` · ${bitter} withholding` : ""}`, avg >= 0);
+      const tribute = vs.reduce((s, x) => s + countiesOf(state, x.v.id).reduce((t, c) => t + countyTax(state, c), 0) * TAX_SHARE[x.v.obligation] * loyaltyTributeShare(x.op), 0);
+      h += bigStat("Tribute", `${g1(tribute)}`, "gold a month", null);
+      h += `</div>`;
+      const fWhy = feastBlocker(state, p);
+      h += `<div class="actions"><button class="spBtn primary" data-act="feast" ${fWhy ? "disabled" : ""}${tipAttr(`<div class="tipTitle">Hold a feast</div>Every vassal +${FEAST_GOODWILL} opinion, fading over ${FEAST_YEARS} years. Costs two months of income; once every two years.${fWhy ? `<div class="tipNote">${fWhy}</div>` : ""}`)}>Hold a feast<small>${fWhy ?? `${feastCost(state, p)} gold`}</small></button></div>`;
+      h += `<div class="spSub">Opinion sets what they send: at 0 all levies owed, at −50 half; at ${WITHHOLD_BELOW} or below they pay half their tribute. Sour vassals band into factions.</div>`;
+      h += section("Vassals, the sourest first");
+      for (const { v, op } of vs.slice(0, 40)) {
+        const col = op >= 20 ? "var(--green)" : op < 0 ? "var(--red)" : "";
+        h += `<button class="spBtn wide listBtn" data-act="realm" data-arg="${v.id}"><span class="swatch" style="background:${hex(v.color)}"></span>${v.name}<small><b style="color:${col}">${op >= 0 ? "+" : ""}${op}</b> · ${v.counties} cells · ${OBLIGATION_TEXT[v.obligation]} · levies ×${loyaltyLevyShare(op).toFixed(2)}</small></button>`;
+      }
+      if (vs.length > 40) h += `<div class="spSub">… and ${vs.length - 40} more.</div>`;
       return h;
     }
     case "ledger": {

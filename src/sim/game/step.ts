@@ -21,7 +21,7 @@ import { minesTick, mintBullion, prospect, sellBullion } from "./mines";
 import { claimHighTitle, createHighTitle, highTitleList, highTitlesTick } from "./highTitles";
 import { migrationTick } from "./migration";
 import { abandonFields, fieldsTick, startFields } from "./fields";
-import { absorbVassal, grantCounty, offerVassalage, revokeCounty, setObligation, vassalsTick } from "./vassals";
+import { absorbVassal, grantCounty, holdFeast, offerVassalage, revokeCounty, sendGift, setObligation, vassalsTick } from "./vassals";
 import { townsTick } from "./towns";
 import { buildRoad, roadsTick, ROAD_NAMES } from "./roads";
 import type { Command, GameState } from "./types";
@@ -188,6 +188,14 @@ function applyCommand(state: GameState, cmd: Command): void {
       if (playing && v) absorbVassal(state, player, v);
       return;
     }
+    case "giftVassal": {
+      const v = state.realms[cmd.vassal];
+      if (playing && v) sendGift(state, player, v);
+      return;
+    }
+    case "holdFeast":
+      if (playing) holdFeast(state, player);
+      return;
     case "assignCommander": {
       const army = state.armies.find((a) => a.id === cmd.army && a.owner === player.id);
       if (army) assignCommander(state, army, cmd.character);
