@@ -42,7 +42,7 @@ Derived from the plan (same wards, gates, wall, water), re-proportioned, not jus
 - Scale `k` (metres per map tile) is solved so the houses hold about the population (capacity ∝ k²; ≤3 passes,
   clamped 40–2000 m/tile). Streets at real width (main 8 m, lane 4 m), wall 2.5 m thick.
 - Numbers: 3,000 people → ~500 houses of ~60 m², ~0.6–0.7 km across, k ≈ 250 m/tile (the map plan is ~16×
-  larger than the real town); 15,000 → ~1.4 km; 1–8 ms per town.
+  larger than the real town); 15,000 → ~1.4 km; ~5–15 ms per town, ~15–30 ms for 12,000 with trades.
 - Trades from the town's profile (`sim/game/towns.ts`, the same counts the game uses): every shoemaker, tavern,
   smithy, dock… gets its own house, chosen as on the map (`render/markers.ts`): crafts in their guild's quarter,
   shops and taverns on the main roads toward the market, halls central, tanneries out on the water, docks on the
