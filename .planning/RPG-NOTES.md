@@ -21,8 +21,9 @@ Captured from conversation; not yet planned into phases. Builds on `RANKS-MMO-NO
 - What re-rolls a dungeon: time, a world event (collapse, new occupants), or player action? Time alone invites farming.
 - How the macro (abstract) sim and a detailed cell agree: an army or a harvest simulated abstractly while empty,
   physically while a player is there — the handover must not create or lose things.
-- Realistic damage needs ways to learn: low-stakes areas, retreat/surrender, companions, injuries that heal rather than
-  instant death — otherwise new players bounce.
+- Realistic damage needs ways to learn. **Decided (user, 2026-12-03):** injuries that heal are already part of the
+  design; new players get a **grace period / tutorial mode** where the harshest outcomes can't happen at low levels.
+  Still open: how long the grace lasts and what ends it (time, level, leaving a starting region).
 - Reward must scale with risk, or careful players simply avoid danger.
 
 ## Strategy-layer request from the same talk: natural disasters on the map
