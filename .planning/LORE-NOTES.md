@@ -114,7 +114,8 @@ culture's language.
 ## Decided (ch. 18) — affects code
 - **Start year 534 AS** (code has 100 AS → update; "Avantrere/AC/1100" in old code is outdated). Game in English.
 - Calendar stays: months Deepfrost..Longnight, days Hearthday..Restday; festivals by culture/church (ch. 17).
-- **Coinage**: copper/silver/gold = **penny, mark, crown**, same value worldwide (our "gold" → crowns?).
+- **Coinage**: copper/silver/gold = **penny, mark, crown**, same value worldwide, **decimal** (10 p = 1 mark,
+  10 marks = 1 crown); a soldier earns ~1 crown/month. Our "gold" → crowns.
 - **Firearms**: few and expensive; only dwarves and the Imperium have them.
 - **Units**: each culture 3–4 unique units, CK3 style (from culture). No fixed missions per nation (map is for MP).
 - Gods (the Maker + the Eleven) act, can die, will help MP players a little. Ithen = the Maker, small scholar cult.
@@ -352,9 +353,9 @@ phoenix origin; Solarian expeditions) · beyond map edges (Mar Occidente W, Dawn
 Game: lawless = no owner, settle-able by anyone (fits our wild-land claim system); unexplored = fog until discovered.
 
 ## Daily life (ch. 13) — realm-relevant parts (full MP character system summarised below)
-**Coin**: copper penny / silver **mark** = 12 pennies / gold **crown** = 20 marks (240 pennies). Same metals
-everywhere, weighed not counted. Peasant day wage 2–3 pennies; soldier 1 mark/month; sword 2 marks; warhorse 10
-crowns; arquebus 5 crowns (= 10 crossbows); 1 year of life in starglass ≈ 100 crowns. Starsteel/starglass not minted:
+**Coin** (draft v2, DECIMAL): copper penny / silver **mark** = 10 pennies / gold **crown** = 10 marks (100 pennies).
+Soldier ≈ 1 crown/month (v2; v1 said 1 mark — the figures below are v1 and need re-checking against the doc). Same
+metals everywhere, weighed not counted. Peasant day wage 2–3 pennies; sword 2 marks; warhorse 10 crowns; arquebus 5 crowns (= 10 crossbows); 1 year of life in starglass ≈ 100 crowns. Starsteel/starglass not minted:
 weighed, hoarded, lent.
 **Firearms**: dwarves ~500, Solaria stole the formula; only dwarves + Imperium (tercios have a few arquebusiers,
 some siege cannon). Gunpowder costs no life → why Solaria invests.
@@ -437,7 +438,7 @@ Condottieri, Dwarven Guilds (steel, starsteel, powder), House of Charts, **Hunts
 bounties; write the Huntsman's Manual).
 **Mercenary companies** = main entry point for low-born players (recruit "new blood" on half pay). Captain holds the
 condotta + banner; plunder by shares (captain 1/5, dead's share → chest). Breaking contract → "faithless" for a year.
-**Rates per soldier per month**: levy spearman 8 pennies · crossbow/archer 1 mark · heavy inf. 1 mark 6 p · light
+**Rates per soldier per month** (v1, pre-decimal; re-check ch. 16): levy spearman 8 pennies · crossbow/archer 1 mark · heavy inf. 1 mark 6 p · light
 horse 2 marks · heavy horse 5 marks · battle mage 2 crowns + spell costs. 1 month in advance; walk after 2 unpaid.
 14 companies: Grey Hundred (cheap, keep loot; want a title) · Dornstadt Crossbowmen (never break contract) ·
 Condottieri of Seren (League discount) · Salt Brothers (Hvalland; silver by weight; raiding rights) · Ninefold Horse
@@ -492,3 +493,120 @@ Realm takeaway: troop equipment tiers (iron→steel→Gzaveti) as unit quality/c
 13 classes × 4 branches × 3 nodes (ranks I–III) + capstone (9 pts); trunk at L1/5/10. Fighter is the model tree
 (Vanguard/Cavalier/Duellist/Marksman; Drill aura for formations). Never adds blood/Toughness/Anima. Not needed for the
 realm game; relevant later for commanders (Fighter/Paladin auras ≈ army bonuses).
+
+## Armorial (ch. 21–25, draft v2) — vassal trees for the Kingdoms scenario
+Full text in the doc (house cards: seat, arms, words, head + age, heir, hook). Here: what the scenario needs.
+**Ranks** → our title tiers: ruling house (realm) · great house (duchy/province, own vassals) · major house
+(county or castle cluster) · lesser house (one castle + villages) · landed knights (tower/mill/ford/toll; the
+first lords MP players serve; unnamed ones = filler, players can found new) · merchant/guild houses (little land,
+much coin). **Ratings 1–5**: Swords (levies), Coin (treasury/income), Voice (prestige/court weight) → map
+straight onto starting troops, gold, prestige/opinion. Ages as of 534.
+
+**Solaria** (Imperator → grandees w/ Senate seat → titled lords → señores → hidalgos; chartered cities answer
+to crown; Alvar "fidalgos"; Ezkarra no titles, tower-lords). Senate: 8 grandees + 4 empty seats for sale + 4 cities
+(Solmarín, Porto Lume, Iruzun, Aurea). Capital spelled **Solmarín**.
+- Aurenza (ruler 5/2/5): Imperator Fernando IV the Burnt (51, coughing); Empress Adalind of Ostrevel (24); heirs
+  Rodrigo (29, fighting in Ostrevel) and Alarico (5); Infanta Blanca (22, m. Valdecruz heir); Infante Enrique (47,
+  convict galleys, drinker). Treasury empty, loans from Valdecruz + Seren.
+- Hesperia Magna: Valdecruz (grandee 3/5/5; Gaspar the Ledger 60, Senate president; would be regent) → Peñaflor
+  (3/2/1, drove roads, grudge) + Alcaraz (1/3/1, silver mines); Medinilla (4/3/4 admiralty); Osorno (1/3/5
+  chancery, Beatriz the Pen); Council of Shepherds/Cifuentes (guild 1/4/2, wool).
+- Alvar: Lume (3/4/3 governors; Inês 38, heir Afonso 16 hostage at court; pays Hvalland to raid Medinilla) →
+  Albergaria (pilots' school), Montemor (cork, light horse), Ribafria (shipyards), Sá da Bruma (Ilhas da Bruma).
+- Ezkarra: Aitzgorri (4/2/2, Iñigo 44; laws sworn under the oak of Iruzun; Rodrigo refuses) → Two Bands feud since
+  452, stops vs foreign armies: Red = Arrazola (forges), Ugarte (mountain-foot captains); Green = Garaio (passes),
+  Zubiaur (bridges, poisoners).
+- Candora: Montalto (2/4/5, Duke Ascanio 45; uncle = Pontiff Benedicto 67; sister Severa 35 leads the Ember Choir)
+  → Carvajal (altar wine); **Pontifical See of Aurea** = minor realm, offices not houses (2/4/4); Ordaz (Jungle
+  March 2/2/1, hunting a 2nd phoenix).
+- Ember Isles: Cardona (2/4/1 alcaides, starsteel + convicts, smuggles to the League).
+- Provincia Media: Quintana (4/3/2 governor, acts like a king) → Villacastín (3/2/1, hangman), Barrameda (tax
+  farmers 1/4/2), Queralt (1/1/1, hides rebel kids). **Leagues of Montserra** (minor, rebel, 2/1/1): Serrallonga
+  (war captain), Rocafort (claims old southern kings), Vidreres (charcoal burners).
+- Ostrevel Ultra: Prince Rodrigo's command; Garcés holds Fort Phoenix (2/1/1).
+
+**Vellmar** (king's domain + Six Peers: 3 lay peers, Constable, Chancellor, Bishop → counts/barons →
+chevaliers, 40 days' service). Haldmaring (4/3/4): King Ansgar III (46), heir Lothar (15), Princess Hedwig (19,
+the marriage question), Queen Mathilde (44, née Brennach = secret alliance). Crown domain Aumere: Valcourt
+(Constable 5/2/3, heavy horse), Saint-Aubin (Chancellor 1/3/5), Drapers/Ferrand (guild 1/4/2), Bishop.
+Arvenne (peer 3/4/3, Duke Thierry 33 wants independence, paid by Valdecruz) → Lusigne, Castelmoron. Morlais (peer
+2/3/2, Countess Ysolde taxes smugglers) → Brisac (knights, smugglers). Rocheval (peer 3/2/2, Baudouin 61 vs
+Hvalland, heir is 14) → Kerhoët (beacons).
+
+**Lodmark** (~40 states, elected Count Palatine, no army). 7 Electors: Hohenrad (temple state 3/2/4, Priest-
+Elector Wolfram, White Lance, holy war vs Suvanto; lay advocate Steinach), Brennach (4/3/3 Duke Konrad, Reiters,
+secretly Vellmar's → Falkenau, Ummendorf), Wendhausen (2/1/4 Duke Otto 68 = Count Palatine, sold to Solaria),
+Eisenrode (2/3/2 Margravine Dietlinde, iron; secret peace with Karhula), Ostmund (free city 1/4/3, League member;
+Vosskamp/Lübbering/Tidemann), Dornstadt (guild republic 3/2/2, crossbowmen for hire), Haldmarsruh (abbey 1/3/3,
+Haldmar's tomb = coronation legitimacy). Office: Imperial Archive. Non-electors: Lauterbach, Hallstedt (salt),
+Frauenwörth (abbess), Rabenstein (robber knights), Tannfeld, Ober-Isen, Schwarzwand knights, Kessel, Mühlhoven,
+Weiler (free village).
+
+**Hvalland**: 9 jarls + lawspeaker Thorgrim (70). Ulfnes (Ulfhild 41, wants crown, biggest fleet), Ormsvik (backs
+her), Thingnes (against, hosts Thing), Hvalsey (for pay, Lume's silver), Kaldbak (against, iron), Brimdal
+(undecided), Hestvik (against, horses), Selvær (undecided), Skarnes (against, poorest, best fighters).
+**Suvanto**: clans with S/C/V — Suvantola (Grand Duke Ilmari 37, heir Väinö 12; 3/2/4), Karhula (4/1/3), Kivijärvi
+(Penitent, 2/2/1), Ilvesniemi (3/1/2), Koskela (1/3/2), Hirvelä (1/1/1), Revontuli (seers 0/0/3), Vilkai (2/1/1).
+Baptism question splits them.
+
+**League of Seren** (no nobles: Doge for life + Council of Forty from the Golden Book; 19 cities, Diet each spring).
+Key cities: Seren, Calvarra (Calvi, black galleys, may defect to Solaria), Porto Ammaro (Fabbri, furs/amber),
+Isola Vetra (Vetrani, starglass lenses), Ostmund, Lagomare, Torre Salina (Solarian legions in sight), Cala Bruna
+(Pisanelli yards). Castellan (Doge Matteo 74; 2/4/5), Zorzetto (bank 1/5/5, holds 4M crowns of Solarian debt),
+Malvesti (salt), Contarel (Silver Route), Albrizzi (informers), Beridze dwarven guildhouse.
+**Ommelands** (no nobles; water boards + reeves; Dyke Wardens): Pellkin (Great Dyke, 1/2/4), Brakhoof (Dobbelow,
+militia 2/1/2), Dobbelkin (brewers 0/3/2) + Haverkamp, Fijnhout, Strobbel, Mossel, Klaverkamp.
+**Kholmsk** (Yarovichi; brother inherits by old law): Grand Prince Yaroslav (71, dying). Claimants: Mstislav (30,
+son; army, Ostrogin, Vellmar), Vsevolod of Vyshgorod (48, brother; Old Altar, Mezhenin), Gleb of Belozersk (39,
+cousin; Pushchin furs, Cwm Derwen, Llyswen); Zlata (26) go-between. Boyars: Mezhenin, Ostrogin, Pushchin, Bortnik,
+Kamenets. Free city Dvinsk (posadnitsa Ulyana; 2/5/4; Wax/Boatmen/Overseas hundreds). Cwm Derwen (wandering elven
+clan, scouts for Gleb).
+
+**Valdora** (11 valleys, elected Mastrals, Diet; no lords): Sursolva (speaker Gian Caduff), Engiadra, Tavetsch
+(deciding vote), Lumnezia, Schons, Bergagl, Mesauc, Albula, Partenz, Calanca, Avers — 5 for the Solarian contract,
+5 against, Tavetsch undecided. Rkina (free dwarven workshop, gunpowder, protected by Valdora).
+**Gzaveti** (7 holds, guild masters, Council of Elders meets only for war — meeting now): Mtsvari (speaker Tamar
+190), Kvarel (5/2/3, front vs drow, feud with Morvan), Gzaveti (traders), Okromi (mint), Khidi (Glass Lake bridge),
+Mta (gunfounders), Natsari (broken by drow 527).
+**Kerdon** (5 great houses, Tiern by poison): Morvan (Tiern Azenor 410), Penhoat (wants surface; secret Tregor
+Post in Tunturi caves), Lannuon (shadow silk, talks with Llyswen), Kerdon (archive, Yannig 610), Ker-Ys (slavers,
+richest). Sworn blades: Ar Gwenn, Kerangal, Lezardrieux, Tremel, Ploumanac'h. Lokmaria (outer city, Exile Queen).
+**Llyswen**: Queen Angharad (620), warden-captain Rhydderch; old families Caerwen (rival, close the gates), Morlas,
+Elfed, Hiraethog, Tal-y-llyn; Nant Gwyn (principality vs Forestburners). **Caer Ddu**: unknown on purpose (Grey
+Voice); no nameable houses.
+**Várhely** (elected king, clan chiefs, ispáns hold royal forts): Turul (King Ákos 44), Kende (wants crown), Gyula
+(judges), Huba (horses), Előd (raiders), Tas, Kartal. Banate of Szekra (Ban Bodor 39, Gate; refuses to let a Surge
+through). Feketevár stockade trades with the Kinglets.
+**Ash Wall** (Grand Master Ulrich Aschenhart 56 vs Marshal Brigitta von Ried 40 = pro-Solaria split): commanderies
+Aschenturm, Morrahwacht, Kalteck (vs Broken Shield), Varrsfeste (dwarven forge), Seeburg-am-Wall (vs Bone Teeth).
+**Old Ostrevel warlord counts** (titles <50 yrs): Ravensfurt (Count Berengar 28, claims Ostrevel), Kaltenbruck,
+Grey Hundred (company that kept a city), Dornheim (grain), Schwarzenmoor, Aschbach, Tiefenau (twins), Wolfsgrund
+(pays Grinners), free town Neumark (pro-Solaria).
+**Argyra** (bureaucracy; themes under strategoi; dynatoi families): Kantakos (Basileus Theodoros 23, mother Irene,
+sister Anna), Phrantzena (Logothete Eudokia 50, really rules), Argyros (Droungarios, fleet undecided), Academy,
+the Ears (unknown head), Despotate of Mesembria (Nikephoros, wants throne, Solaria backs), Theme of Akritia
+(Doukaites, old overland road), Archontate of Chrysonesi (Zoe; found something in the Dawn Sea), Sgouros (land),
+Silk Guild/Chrysaphes.
+
+**Hordes (ch. 25)**: warlord rules while he wins; fists of 1–3k under war-chiefs; goblin bosses; shamans pay with
+captives; "under the shadow" = tributary horde (how a Surge is built); kharn = orc-human envoys.
+| Horde | Size | Where | Leader | Tie |
+|---|---|---|---|---|
+| Nine Fires | 40k | edge of Urzhak | Ghruz Nine-Fires (9 fists) | overlord; wants the 4th Surge |
+| Hollow Bellies | 12k | inside Urzhak | 3 rival chiefs | starving, first to overflow; courted |
+| Skull Stackers | 10k | Burnt Steppe | Varg Many-Skulls | under Nine Fires |
+| Ash Crawlers | countless goblins | Deep Galleries | Mother of Tunnels | under Nine Fires |
+| Red Maws | 20k | S of Várhely | Ukka Red-Maw | independent; only horde cavalry |
+| Rotten Fang | 15k | Burnt Steppe | Old Mog | sells plague for meat |
+| Broken Shield | 8k | inland Old Ostrevel | Durg | vs Ash Wall (Kalteck) |
+| Bone Teeth | 6k | Ostrevel coast | Skarra the Drowned | sails; raids coast |
+| Black Rain | 4k shamans | edge of Urzhak | council (Ozra, Throg, Yeska) | serve no one; decide the Surge |
+| Forestburners | 9k | the Verge | Hrask Green-Ash | burns Nant Gwyn |
+| Hanged Men | 3k goblins | the Verge | Gristle | Forestburners' ally |
+| Grinners | 5k goblins | Old Ostrevel | Smile & Bigger Smile | slaves to Ker-Ys |
+| Thousand Knives | 3k goblins | with Solarian armies | Captain Nix | Solarian pay |
+| Kinglets | 2k goblins | inside Várhely | King Nib | truce |
+4th Surge: Nine Fires + Hollow Bellies + Skull Stackers ≈ 60k; + Red Maws ≈ 80k with cavalry; Black Rain = fire.
+Broken Shield/Bone Teeth/Forestburners/Hanged Men do not march.
+
+**Still open (ch. 18)**: map the doc's cultures, units and realms to the repo's tables. Ch. 26 (wounds) = MMO only.
