@@ -13,6 +13,8 @@ import { highBlocker } from "../sim/game/highTitles";
 import { duchyBlocker } from "../sim/game/titles";
 import { warsOf } from "../sim/game/diplomacy";
 import { armiesOf } from "../sim/game/armies";
+import { choicesOf } from "../sim/game/choices";
+import { DEMAND_AT, FACTION_TEXT, GATHER_DAYS, factionPower, factionsOf, liegeDefense } from "../sim/game/factions";
 import { blocOf } from "../sim/game/territory";
 import { formatCount } from "../render/labels";
 import { tipAttr } from "./tooltip";
@@ -26,10 +28,11 @@ interface Alert {
   text: string;
   count?: number;
   /** What a click does. */
-  go: { county?: number; tab?: string; window?: string; army?: number };
+  go: { county?: number; tab?: string; window?: string; army?: number; choice?: boolean };
 }
 
 export interface AlertHooks {
+  openChoice(): void;
   openCounty(county: number, tab?: string): void;
   openWindow(id: string): void;
   selectArmy(id: number): void;
@@ -46,7 +49,8 @@ export function initAlerts(h: AlertHooks): void {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-alert]");
     const a = b && current.find((x) => x.id === b.dataset.alert);
     if (!a) return;
-    if (a.go.army) hooks.selectArmy(a.go.army);
+    if (a.go.choice) hooks.openChoice();
+    else if (a.go.army) hooks.selectArmy(a.go.army);
     else if (a.go.county !== undefined) hooks.openCounty(a.go.county, a.go.tab);
     else if (a.go.window) hooks.openWindow(a.go.window);
   });
@@ -58,6 +62,17 @@ export function computeAlerts(state: GameState): Alert[] {
   const out: Alert[] = [];
   if (state.phase !== "play" || !p.alive) return out;
   const mine: number[] = [];
+  // v0.6: decisions waiting, then factions gathering strength.
+  const waiting = choicesOf(state, p.id);
+  if (waiting.length) out.push({ id: "choice", level: "red", icon: "windows/decisions", count: waiting.length, title: "A decision awaits",
+    text: `${waiting.length} matter${waiting.length > 1 ? "s" : ""} need${waiting.length > 1 ? "" : "s"} your answer before the time runs out.`, go: { choice: true } });
+  const def = liegeDefense(state, p.id);
+  for (const f of factionsOf(state, p.id)) {
+    const pw = factionPower(state, f, def);
+    if (pw < 0.5 || f.ultimatum !== undefined) continue;
+    out.push({ id: `faction${f.id}`, level: pw >= 0.7 ? "red" : "amber", icon: "diplomacy/grudge", count: f.members.length, title: `${FACTION_TEXT[f.kind].name}: ${Math.round(pw * 100)} %`,
+      text: `${f.members.length} vassal${f.members.length > 1 ? "s" : ""} want ${FACTION_TEXT[f.kind].demand}. At ${Math.round(DEMAND_AT * 100)} % of your might${state.tick - f.since < GATHER_DAYS ? ` (and after ${Math.ceil((GATHER_DAYS - (state.tick - f.since)) / 30)} more months of plotting)` : ""} they send an ultimatum. Feasts, gifts or a strong army keep them down.`, go: { window: "vassals" } });
+  }
   for (let c = 0; c < state.geo.count; c++) if (state.countyOwner[c] === p.id) mine.push(c);
   const bloc = new Set(blocOf(state, p.id));
 

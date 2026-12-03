@@ -351,6 +351,14 @@
       #mmFoot { display: flex; gap: 16px; align-items: center; color: var(--muted); font-size: 12px; }
       #mmFoot button { background: none; border: 1px solid var(--panel-edge); color: var(--muted); border-radius: 4px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
       #lordList { display: flex; flex-direction: column; gap: 8px; }
+      #choiceModal h2 { display: flex; align-items: center; gap: 10px; }
+      #choiceIcon img { width: 34px; height: 34px; }
+      #choiceText { margin: 0 0 12px; line-height: 1.45; }
+      #choiceOpts { display: flex; flex-direction: column; gap: 8px; }
+      #choiceOpts .choiceOpt { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; white-space: normal; }
+      #choiceOpts .choiceOpt small { color: var(--muted); font-weight: normal; }
+      #choiceOpts .choiceOpt small.why { color: var(--red); }
+      #choiceDeadline { margin: 10px 0 0; color: var(--muted); font-size: 0.9em; }
       #lordList .lordBtn { display: flex; align-items: center; gap: 12px; text-align: left; }
       #lordList .lordBtn .banner { width: 26px; height: 34px; flex: none; border-radius: 2px 2px 13px 13px; border: 1px solid rgba(0,0,0,0.4); }
       .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(10, 9, 7, 0.55); }
@@ -708,6 +716,16 @@
       <div></div>
     </div>
 
+    <div id="choiceModal" class="modal hidden">
+      <div class="modalBox panel">
+        <h2><span id="choiceIcon"></span><span id="choiceTitle"></span></h2>
+        <div class="rule"></div>
+        <p id="choiceText"></p>
+        <div id="choiceOpts"></div>
+        <p id="choiceDeadline"></p>
+        <div class="row"><button class="btn" id="choiceLater" type="button">Decide later</button></div>
+      </div>
+    </div>
     <div id="lordModal" class="modal hidden">
       <div class="modalBox panel">
         <h2>Whom will you rule?</h2>

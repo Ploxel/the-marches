@@ -299,6 +299,7 @@ export function upkeepParts(state: GameState, realm: Realm): Part[] {
     if (h.buildings) parts.push({ label: "Buildings", value: h.buildings });
   }
   if ((realm.provisions ?? 0) > 0.05) parts.push({ label: "Army provisions", value: realm.provisions! });
+  if (realm.loan && state.tick < realm.loan.until) parts.push({ label: "Loan repayment", value: realm.loan.payment }); // v0.6 events
   const infl = inflationCost(realm);
   if (infl > 0.05) parts.push({ label: `Inflation (${Math.round((realm.inflation ?? 0) * 100)} %)`, value: infl });
   return parts;

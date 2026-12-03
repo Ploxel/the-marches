@@ -167,7 +167,12 @@ describe("vassals", () => {
     makeVassal(state, m, p.id);
     setObligation(state, p, m, 2);
     m.tyranny = 80;
-    for (let t = 0; t < 400 && !state.wars.some((w) => w.cb.kind === "independence"); t++) step(state);
+    // v0.6: a bitter vassal joins a faction; strong enough, it sends an ultimatum, and unanswered, it rises.
+    seedRealmPopulation(state, m.id, p.population * 3);
+    for (let t = 0; t < 400 && !state.wars.some((w) => w.cb.kind === "independence"); t++) {
+      m.tyranny = Math.max(m.tyranny, 60);
+      step(state);
+    }
     const war = state.wars.find((w) => w.cb.kind === "independence")!;
     expect(war).toBeDefined();
     expect(war.attacker).toBe(m.id);

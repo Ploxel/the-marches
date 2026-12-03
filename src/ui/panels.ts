@@ -1048,7 +1048,7 @@ function vassalContract(state: GameState, id: number): string {
   html += `<button class="spBtn wide" data-act="gift" data-arg="${v.id}" ${gWhy ? "disabled" : ""}${tipAttr(`<div class="tipTitle">Send a gift</div>+${GIFT_FAVOR} opinion, remembered for about two and a half years.${gWhy ? `<div class="tipNote">${gWhy}</div>` : ""}`)}>${icon("economy/gold")}Send a gift<small>${gWhy ?? `${giftCost(state, v)} gold · +${GIFT_FAVOR} opinion`}</small></button>`;
   const why = absorbBlocker(state, p, v);
   html += `<button class="spBtn wide" data-act="absorb" ${why ? "disabled" : ""} title="${why ?? ""}">Absorb into your domain<small>${why ?? `${v.counties * ABSORB_GOLD_PER_COUNTY} gold`}</small></button>`;
-  html += `<div class="spSub">Vassals below −25 opinion may rise for independence.</div>`;
+  html += `<div class="spSub">Sour vassals band into factions; a faction as strong as you sends an ultimatum.</div>`;
   return html;
 }
 

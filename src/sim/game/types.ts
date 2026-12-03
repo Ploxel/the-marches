@@ -49,6 +49,11 @@ export interface Realm {
   favor?: number;
   /** v0.6: day of the last feast held (its goodwill fades over three years). */
   feastTick?: number;
+  /** v0.6: day this liege last crushed a faction (its vassals fear it for a while). */
+  crushedTick?: number;
+  /** v0.6 events: day each event last happened to this realm, and a loan being repaid. */
+  eventsSeen?: Record<string, number>;
+  loan?: { payment: number; until: number };
   /** v0.4: trained men available to recruit and reinforce men-at-arms (EU5's manpower). Missing in old saves. */
   manpower?: number;
   /** v0.5 food: the realm's stores (units: a person fed for a month), last month's account, food trade and its share of market profits by influence (gold/month). */
@@ -258,7 +263,22 @@ export type CasusBelli =
   | { kind: "march"; casilla: number }
   | { kind: "subjugate" }
   | { kind: "duchy"; duchy: number }
-  | { kind: "independence" };
+  | { kind: "independence" }
+  /** v0.6: a faction of vassals fighting for lower obligations. */
+  | { kind: "liberty" };
+
+/** v0.6: vassals banded against their liege (CK3 factions). */
+export interface Faction {
+  id: number;
+  kind: "independence" | "liberty";
+  /** The liege they press. */
+  target: number;
+  /** The first is the leader. */
+  members: number[];
+  since: number;
+  /** Day their ultimatum was sent (undefined: still gathering). */
+  ultimatum?: number;
+}
 
 /** D-55..D-59: a declared war between two sides. */
 export interface War {
@@ -366,7 +386,8 @@ export type Command =
   | { kind: "setObligation"; vassal: number; level: 0 | 1 | 2 }
   | { kind: "absorbVassal"; vassal: number }
   | { kind: "giftVassal"; vassal: number }
-  | { kind: "holdFeast" };
+  | { kind: "holdFeast" }
+  | { kind: "answerChoice"; choice: number; option: number };
 
 export type GameEventKind = "conquest" | "attacked" | "eliminated" | "settled" | "info";
 
@@ -439,6 +460,13 @@ export interface GameState {
   nextWarId: number;
   pacts: Pact[];
   truces: Truce[];
+  /** v0.6 Realm Life: decisions waiting on the player, and vassal factions. Missing in old saves. */
+  choices?: import("./choices").Choice[];
+  nextChoiceId?: number;
+  factions?: Faction[];
+  /** v0.6: no random events (tests of other systems; a future game option). */
+  eventsOff?: boolean;
+  nextFactionId?: number;
   /** Tick each realm last declared a war (aggression memory, D-61). */
   lastAggression: Record<number, number>;
   regiments: Regiment[];

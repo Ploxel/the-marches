@@ -4,17 +4,17 @@
 import { characterById, charactersOf } from "./characters";
 import { countyName } from "./counties";
 import { makeRealm } from "./createGame";
-import { atWar, makeVassal, opinion, realmStrength, startWar, warsOf } from "./diplomacy";
+import { atWar, makeVassal, opinion, realmStrength } from "./diplomacy";
 export { WITHHOLD_BELOW, liegeOpinion, loyaltyLevyShare, loyaltyTributeShare } from "./diplomacy";
-import { blocOf, countiesOfRealm, eliminate, setCountyOwner, vassalsOf } from "./territory";
+import { countiesOfRealm, eliminate, setCountyOwner, vassalsOf } from "./territory";
 import { countyTax } from "./economy";
+import { factionsTick } from "./factions";
 import type { GameState, Realm } from "./types";
 
 export const ABSORB_AFTER_DAYS = 365 * 10;
 export const ABSORB_GOLD_PER_COUNTY = 15; // per casilla (v0.5)
 const TYRANNY = 40;
 const TYRANNY_DECAY = TYRANNY / (12 * 10); // per month: gone after 10 years
-const REVOLT_BELOW = -25;
 export const VASSAL_ACCEPT = 45;
 export const OBLIGATION_TEXT = ["Low", "Normal", "High"] as const;
 
@@ -235,18 +235,8 @@ export function vassalsTick(state: GameState): void {
     }
     lieges.add(liege.id);
     v.liegeOpinion = opinion(state, v.id, liege.id);
-    if (warsOf(state, v.id).some((w) => w.attacker === v.id)) continue;
-    if (v.liegeOpinion < REVOLT_BELOW && state.rng() < 0.15) {
-      startWar(state, v.id, liege.id, { kind: "independence" });
-      state.events.push({
-        tick: state.tick,
-        kind: liege.id === state.playerId ? "attacked" : "info",
-        text: `${v.name} rises against ${liege.name} for its independence!`,
-        realm: v.id,
-        about: [liege.id],
-      });
-      for (const id of blocOf(state, v.id)) state.changed.push(...countiesOfRealm(state, id));
-    }
   }
   for (const id of lieges) aiCourt(state, state.realms[id]!);
+  // v0.6 (R3): bitter vassals no longer rise alone — they band into factions (factions.ts).
+  factionsTick(state);
 }

@@ -27,6 +27,7 @@ import { fold } from "./fold";
 import { TIER_ICONS, icon } from "./icon";
 import { RANK_REALM, RANK_TITLE, empiresOf, kingdomsOf, realmRank } from "../sim/game/highTitles";
 import { FEAST_GOODWILL, FEAST_YEARS, warsOf } from "../sim/game/diplomacy";
+import { DEMAND_AT, FACTION_TEXT, factionOf, factionPower, factionsOf, liegeDefense } from "../sim/game/factions";
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 const g1 = (n: number) => (Math.abs(n) >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(1));
@@ -213,10 +214,20 @@ export function renderWindow(state: GameState, id: string): string {
       const fWhy = feastBlocker(state, p);
       h += `<div class="actions"><button class="spBtn primary" data-act="feast" ${fWhy ? "disabled" : ""}${tipAttr(`<div class="tipTitle">Hold a feast</div>Every vassal +${FEAST_GOODWILL} opinion, fading over ${FEAST_YEARS} years. Costs two months of income; once every two years.${fWhy ? `<div class="tipNote">${fWhy}</div>` : ""}`)}>Hold a feast<small>${fWhy ?? `${feastCost(state, p)} gold`}</small></button></div>`;
       h += `<div class="spSub">Opinion sets what they send: at 0 all levies owed, at −50 half; at ${WITHHOLD_BELOW} or below they pay half their tribute. Sour vassals band into factions.</div>`;
+      // v0.6 (R3): factions and how close they are to an ultimatum.
+      const fs = factionsOf(state, p.id);
+      h += section(`Factions${fs.length ? ` (${fs.length})` : ""}`);
+      if (!fs.length) h += `<div class="spSub">No faction stirs against you.</div>`;
+      const def = liegeDefense(state, p.id);
+      for (const f of fs) {
+        const pw = factionPower(state, f, def);
+        const tip = `<div class="tipTitle">${FACTION_TEXT[f.kind].name}</div>They want ${FACTION_TEXT[f.kind].demand}. Their might against yours and your loyal vassals': at ${Math.round(DEMAND_AT * 100)} % they send an ultimatum.<br>${f.members.map((m) => state.realms[m]!.name).slice(0, 12).join(", ")}${f.members.length > 12 ? "…" : ""}`;
+        h += `<div class="meterRow"${tipAttr(tip)}><span>${FACTION_TEXT[f.kind].name} · ${f.members.length}</span>${meter(Math.min(pw, 1.5), 1.5, pw >= DEMAND_AT ? "#d0573f" : pw >= 0.5 ? "#d9a441" : "#7fb069")}<b>${Math.round(pw * 100)} %${f.ultimatum !== undefined ? " ⚑" : ""}</b></div>`;
+      }
       h += section("Vassals, the sourest first");
       for (const { v, op } of vs.slice(0, 40)) {
         const col = op >= 20 ? "var(--green)" : op < 0 ? "var(--red)" : "";
-        h += `<button class="spBtn wide listBtn" data-act="realm" data-arg="${v.id}"><span class="swatch" style="background:${hex(v.color)}"></span>${v.name}<small><b style="color:${col}">${op >= 0 ? "+" : ""}${op}</b> · ${v.counties} cells · ${OBLIGATION_TEXT[v.obligation]} · levies ×${loyaltyLevyShare(op).toFixed(2)}</small></button>`;
+        h += `<button class="spBtn wide listBtn" data-act="realm" data-arg="${v.id}"><span class="swatch" style="background:${hex(v.color)}"></span>${v.name}<small><b style="color:${col}">${op >= 0 ? "+" : ""}${op}</b>${factionOf(state, v.id) ? ` · <span style="color:var(--red)">${factionOf(state, v.id)!.kind === "independence" ? "wants independence" : "wants lighter duties"}</span>` : ""} · ${v.counties} cells · ${OBLIGATION_TEXT[v.obligation]} · levies ×${loyaltyLevyShare(op).toFixed(2)}</small></button>`;
       }
       if (vs.length > 40) h += `<div class="spSub">… and ${vs.length - 40} more.</div>`;
       return h;

@@ -190,6 +190,7 @@ export function vassalFactors(state: GameState, vassal: Realm, liege: Realm): Ad
   if (warsOf(state, liege.id).some((w) => !w.attackers.includes(vassal.id) && (sideOf(w, liege.id) === 0 ? 1 : -1) * warscore(state, w) <= -25)) {
     out.push({ label: "Your wars go badly", value: -10 });
   }
+  if (liege.crushedTick !== undefined && state.tick - liege.crushedTick < 365 * 5) out.push({ label: "Fear: a revolt crushed", value: Math.max(1, Math.round(10 * (1 - (state.tick - liege.crushedTick) / (365 * 5)))) });
   if (vassal.tyranny > 1) out.push({ label: "Tyranny", value: -Math.round(vassal.tyranny) });
   else if (vassal.tyranny < -1) out.push({ label: "Grateful for the grant", value: -Math.round(vassal.tyranny) });
   return out;
@@ -293,6 +294,7 @@ export function cbLabel(state: GameState, cb: CasusBelli): string {
   if (cb.kind === "march") return `War for the marches of ${state.geo.counties[cb.casilla]!.name}`;
   if (cb.kind === "duchy") return `Claim on the ${state.duchies[cb.duchy]!.name}`;
   if (cb.kind === "independence") return "War of independence";
+  if (cb.kind === "liberty") return "Faction war for lighter obligations";
   return "Subjugation";
 }
 
@@ -341,7 +343,7 @@ export function startWar(state: GameState, attacker: number, target: number, cb:
 /** D-58: warscore, positive favours the attacker, with its parts for the UI. */
 export function warscoreParts(state: GameState, war: War): AdvantageFactor[] {
   bindLieges(state);
-  const areaOf = (side: number[]) => side.reduce((s, r) => s + (state.realms[r]?.alive ? (war.cb.kind === "independence" ? state.realms[r]!.area : blocArea(state, r)) : 0), 0) || 1;
+  const areaOf = (side: number[]) => side.reduce((s, r) => s + (state.realms[r]?.alive ? (war.cb.kind === "independence" || war.cb.kind === "liberty" ? state.realms[r]!.area : blocArea(state, r)) : 0), 0) || 1;
   let occByAtt = 0;
   let occByDef = 0;
   for (let c = 0; c < state.countyOwner.length; c++) {
@@ -390,13 +392,30 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
   const a = state.realms[war.attacker]!;
   const d = state.realms[war.defender]!;
   let text = "";
+  // v0.6 (R3): a faction's war frees or relieves every member; lost, the leader forfeits its lands and the rest serve on heavy terms.
+  const rebels = war.attackers.filter((r) => state.realms[r]?.alive && state.realms[r]!.liege === d.id);
   if (winner === 0 && war.cb.kind === "independence") {
-    a.liege = 0;
-    a.tyranny = 0;
-    text = `${a.name} wins its independence from ${d.name}.`;
-  } else if (winner === 1 && war.cb.kind === "independence") {
+    for (const r of rebels) {
+      state.realms[r]!.liege = 0;
+      state.realms[r]!.tyranny = 0;
+      state.changed.push(...countiesOfRealm(state, r));
+    }
+    text = rebels.length > 1 ? `${rebels.length} vassals led by ${a.name} win their independence from ${d.name}.` : `${a.name} wins its independence from ${d.name}.`;
+  } else if (winner === 0 && war.cb.kind === "liberty") {
+    for (const r of rebels) {
+      state.realms[r]!.obligation = 0;
+      state.realms[r]!.tyranny = 0;
+    }
+    text = `${d.name} yields to its vassals led by ${a.name}: their obligations are lightened.`;
+  } else if (winner === 1 && (war.cb.kind === "independence" || war.cb.kind === "liberty")) {
+    for (const r of rebels) {
+      if (r === a.id) continue;
+      state.realms[r]!.obligation = 2;
+      state.realms[r]!.tyranny = 0;
+    }
+    d.crushedTick = state.tick;
     for (const c of countiesOfRealm(state, a.id)) setCountyOwner(state, c, d.id);
-    text = `${d.name} crushes the revolt of ${a.name} and seizes its lands.`;
+    text = `${d.name} crushes the revolt of ${a.name} and seizes its lands${rebels.length > 1 ? `; ${rebels.length - 1} other rebels bend the knee` : ""}.`;
     eliminate(state, a, d.id);
   } else if (winner === 0 && war.cb.kind === "subjugate") {
     makeVassal(state, d, a.id);

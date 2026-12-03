@@ -14,7 +14,10 @@ export function started(seed: number, freezeAi = false): GameState {
   }
   for (let c = 0; c < state.geo.count && spot < 0; c++) if (!spawnBlocker(state, c)) spot = c;
   spawnPlayer(state, spot);
-  if (freezeAi) for (const r of state.realms) if (r && r.id !== state.playerId) r.nextThinkTick = Infinity;
+  if (freezeAi) {
+    for (const r of state.realms) if (r && r.id !== state.playerId) r.nextThinkTick = Infinity;
+    state.eventsOff = true; // v0.6: random events would perturb tests of other systems
+  }
   return state;
 }
 

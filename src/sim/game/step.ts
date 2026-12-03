@@ -21,6 +21,8 @@ import { minesTick, mintBullion, prospect, sellBullion } from "./mines";
 import { claimHighTitle, createHighTitle, highTitleList, highTitlesTick } from "./highTitles";
 import { migrationTick } from "./migration";
 import { abandonFields, fieldsTick, startFields } from "./fields";
+import { answerChoice, choicesTick } from "./choices";
+import { eventsTick } from "./events";
 import { absorbVassal, grantCounty, holdFeast, offerVassalage, revokeCounty, sendGift, setObligation, vassalsTick } from "./vassals";
 import { townsTick } from "./towns";
 import { buildRoad, roadsTick, ROAD_NAMES } from "./roads";
@@ -193,6 +195,9 @@ function applyCommand(state: GameState, cmd: Command): void {
       if (playing && v) sendGift(state, player, v);
       return;
     }
+    case "answerChoice":
+      answerChoice(state, cmd.choice, cmd.option);
+      return;
     case "holdFeast":
       if (playing) holdFeast(state, player);
       return;
@@ -275,6 +280,8 @@ function stepDay(state: GameState): void {
   prof("navyTick", () => navyTick(state));
   prof("diplomacyTick", () => diplomacyTick(state));
   prof("vassalsTick", () => vassalsTick(state));
+  choicesTick(state);
+  eventsTick(state);
   prof("titlesTick", () => titlesTick(state));
   prof("highTitlesTick", () => highTitlesTick(state));
   prof("foodTick", () => foodTick(state));

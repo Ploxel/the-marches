@@ -42,6 +42,8 @@ import { MapDecor } from "./render/mapDecor";
 import { RiverLayer } from "./render/rivers";
 import { RoadLayer } from "./render/roads";
 import { SubGrid } from "./sim/world/subcells";
+import { raiseChoice } from "./sim/game/choices";
+import { hasNewChoice, initChoiceModal, openChoice, renderChoices } from "./ui/choiceModal";
 import { closePanel, initPanels, openBattle, openCounty, openDiplomacy, openCountyId, openMarket, openMenAtArms, openRaise, openWar, openWindow, renderPanels } from "./ui/panels";
 import { initMapModes } from "./ui/mapModes";
 import { closeTopModal, gameMenuOpen, initMenus, mainMenuOpen, showMainMenu, toggleGameMenu } from "./ui/menus";
@@ -148,7 +150,11 @@ async function bootstrap(): Promise<void> {
   // v0.3: the game opens on the main menu, over a live map.
   session = newSession({ seed: randomSeed() }, world, tiles);
   showMainMenu();
-  if (import.meta.env.DEV) (window as unknown as { marches: () => Session }).marches = () => session;
+  if (import.meta.env.DEV) {
+    (window as unknown as { marches: () => Session }).marches = () => session;
+    // Dev: raise any event for the player (e.g. marchesEvent("plague", {county: 12})).
+    (window as unknown as { marchesEvent: (id: string, data?: Record<string, number>) => unknown }).marchesEvent = (id, data = {}) => raiseChoice(session.state, id, session.state.playerId, data, 45);
+  }
 
   let pendingSelectRaise = false;
   let hoverCounty = -1;
@@ -167,7 +173,16 @@ async function bootstrap(): Promise<void> {
   );
 
   initMinimize();
+  initChoiceModal({
+    issue: (cmd) => session.state.commands.push(cmd),
+    pause: () => {
+      if (speed > 0) lastSpeed = speed;
+      speed = 0;
+      setSpeedDisplay(0);
+    },
+  });
   initAlerts({
+    openChoice: () => openChoice(session.state),
     openCounty: (c, tab) => openCounty(c, tab),
     openWindow: (id) => openWindow(id),
     selectArmy: (id) => (session.armies.selected = id),
@@ -735,6 +750,14 @@ async function bootstrap(): Promise<void> {
     while (acc >= 1 && hours++ < 8 * 24) {
       acc -= 1;
       if (state.phase !== "over") stepHour(state);
+      // v0.6: a new decision stops the clock at once (the modal opens with the HUD).
+      if (hasNewChoice(state)) {
+        acc = 0;
+        if (speed > 0) lastSpeed = speed;
+        speed = 0;
+        setSpeedDisplay(0);
+        break;
+      }
     }
     acc = Math.min(acc, 48);
     if (pendingSelectRaise && state.commands.length === 0) {
@@ -815,6 +838,7 @@ async function bootstrap(): Promise<void> {
       recordHistory(state);
       if (++alertTick % 6 === 0) renderAlerts(state);
       renderPanels(state);
+      renderChoices(state);
       if (settings.debug) {
         const c = openCountyId();
         const t = c >= 0 ? state.realms[state.countyOwner[c]!] : undefined;
