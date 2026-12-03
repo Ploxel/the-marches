@@ -126,6 +126,8 @@ culture's language.
 - **Future MP player start**: pick a race, D&D/Pathfinder-style stats, always start at the bottom (villager,
   adventurer, hunter, apprentice…), never with a title (ch. 13).
 - Parked: tavern rumours as hooks; relics.
+- **Kingdoms mode = the doc's map and regions** (user, 2026-12-03), and it is the base for multiplayer. Get
+  scenario, cultures etc. right; doc still being updated: wait for the final version before building.
 
 ## Houses and rulers (ch. 11) — full text in the doc; key data for the Kingdoms scenario
 Lifespans: elves & drow ~700, dwarves ~250 (guess).
