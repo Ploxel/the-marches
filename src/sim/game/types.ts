@@ -58,6 +58,10 @@ export interface Realm {
   mercsUnpaid?: number;
   /** v0.6 perf: a vassal's county taxes, refreshed monthly (its tribute is a share). */
   taxBase?: number;
+  /** v0.6: tick its last war ended (the AI rests before the next). */
+  peaceSince?: number;
+  /** v0.6: once sworn to a liege — its land stays organised if it is freed (counties.ts). */
+  sworn?: boolean;
   /** v0.4: trained men available to recruit and reinforce men-at-arms (EU5's manpower). Missing in old saves. */
   manpower?: number;
   /** v0.5 food: the realm's stores (units: a person fed for a month), last month's account, food trade and its share of market profits by influence (gold/month). */

@@ -39,6 +39,8 @@ const EMERGENCY_LEVY_SHARE = 1;
 const MAX_UPKEEP_SHARE = 0.85;
 const THREAT_RANGE = 90; // px (~360 km)
 const PLAYER_GRACE_DAYS = 730;
+const SCENARIO_CALM_DAYS = 120;
+const WAR_REST_DAYS = 365;
 
 const AI_BUY_ORDER: RegimentType[] = ["spearmen", "archers", "heavyInfantry", "siegeEngines", "lightCavalry", "heavyCavalry", "spearmen", "archers"];
 const AI_BUILD_ORDER: BuildingId[] = ["market", "barracks", "farms", "walls", "stables"];
@@ -288,6 +290,10 @@ const expansionism = (id: number) => 0.3 + 0.7 * ((id * 0.6180339887) % 1);
  */
 function considerWar(state: GameState, realm: Realm): void {
   if (warsOf(state, realm.id).length || maxPopulation(realm, state) <= 0) return;
+  // v0.6: a scenario opens in peace (audit: ten crowns went to war in its first month, before the player could look round).
+  if (state.scenario && state.tick < SCENARIO_CALM_DAYS) return;
+  // v0.6: a crown rests a year after a war (audit: crowns were at war all the time and the world bled people).
+  if (realm.peaceSince !== undefined && state.tick - realm.peaceSince < WAR_REST_DAYS) return;
   if (state.rng() > 0.3) return; // a few times a season, staggered
   if (realm.gold < -50) return; // no new wars in debt
   const mine = Math.max(100, realmStrength(state, realm.id) + availableLevies(state, realm.id));

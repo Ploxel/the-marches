@@ -70,6 +70,12 @@ const CAPITAL_POP = 800;
 const CAPITAL_FACTOR = 1.5;
 /** Independent minor polities: tribal land nobody organises, so far fewer people. */
 const MINOR_LAND_FACTOR = 0.2;
+/**
+ * v0.6: only tribal minors — never sworn to a crown — keep few people and grow slowly. A count freed from its
+ * liege (independence, a won faction war) keeps its organised land (audit: a freed realm lost 80 % of its cap at once
+ * and half a million people died within months). Old saves: `vassalSince > 0` marks a realm that once swore fealty.
+ */
+const tribal = (r: { kind: string; liege: number; sworn?: boolean; vassalSince: number }) => r.kind === "minor" && !r.liege && !r.sworn && !(r.vassalSince > 0);
 // v0.5 (user: realism): natural growth of up to ~10 % a year on empty land (a frontier boom, compressed for
 // play: a game year passes in seconds), slowing to nothing as the land fills; new towns fill mostly by migration.
 const GROWTH_PER_HEAD = 0.1 / 365; // per day, logistic toward the cap
@@ -77,7 +83,9 @@ const GROWTH_PER_HEAD = 0.1 / 365; // per day, logistic toward the cap
 const GROWTH_SEED = { town: 20, fields: 2, wild: 0 } as const;
 /** Devastation heals by this much a week in peace (a burned harvest takes about a year to come back). */
 const DEVASTATION_HEAL = 1 / 52;
-const OVERCAP_DECLINE = 0.01; // share of the excess lost per day
+// v0.6: 0.01 → 0.003 — devastation drops caps at once; the excess now fades about as fast as the land heals
+// (it used to die off within weeks, the main reason the world bled people in long wars).
+const OVERCAP_DECLINE = 0.003; // share of the excess lost per day
 export const WAR_GROWTH_FACTOR = 0.7;
 const MINOR_GROWTH_FACTOR = 0.35;
 
@@ -142,7 +150,7 @@ export function countyPopCapParts(state: GameState, county: County): { label: st
   } else {
     parts.push({ label: "Wild land", value: geo.fertility * WILD_PER_FERTILITY });
   }
-  if (realm && realm.kind === "minor" && !realm.liege) parts.push({ label: "Independent minor", value: MINOR_LAND_FACTOR, mul: true });
+  if (realm && tribal(realm)) parts.push({ label: "Independent minor", value: MINOR_LAND_FACTOR, mul: true });
   return parts;
 }
 
@@ -217,7 +225,8 @@ export function countyPopGrowth(state: GameState, county: County, atWar: boolean
   let rate = GROWTH_PER_HEAD * (county.population + GROWTH_SEED[landUse(state, county)]) * (1 - county.population / Math.max(1, cap));
   if (atWar) rate *= WAR_GROWTH_FACTOR;
   rate *= growthWeather(state, county.id); // v0.3: cold winters slow growth
-  return realm.kind === "minor" ? rate * MINOR_GROWTH_FACTOR : rate;
+  // v0.6: only free minor polities stagnate — a crown's vassal counts grow like the crown's own land.
+  return tribal(realm) ? rate * MINOR_GROWTH_FACTOR : rate;
 }
 
 /** Recompute every realm's cached population from its counties (daily, cancels float drift). */

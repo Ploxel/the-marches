@@ -418,6 +418,7 @@ export function endWar(state: GameState, war: War, winner: 0 | 1 | -1): void {
   // Occupations between the warring sides end.
   for (const c of state.counties) if (c.occupier && inWar(c.occupier) && inWar(state.countyOwner[c.id]!)) c.occupier = 0;
   const all = state.realms.filter((r) => r?.alive && inWar(r.id)).map((r) => r!.id);
+  for (const id of all) state.realms[id]!.peaceSince = state.tick; // v0.6: the AI rests after a war (bots.ts)
   const a = state.realms[war.attacker]!;
   const d = state.realms[war.defender]!;
   let text = "";
@@ -494,6 +495,7 @@ export function makeVassal(state: GameState, vassal: Realm, liege: number): void
   vassal.liege = liege;
   vassal.obligation = 1;
   vassal.vassalSince = state.tick;
+  vassal.sworn = true;
   vassal.tyranny = 0;
   state.pacts = state.pacts.filter((p) => p.a !== vassal.id && p.b !== vassal.id);
   for (const id of blocOf(state, vassal.id)) state.changed.push(...countiesOfRealm(state, id));
@@ -564,6 +566,8 @@ export function breakPact(state: GameState, from: number, to: number): boolean {
 // ---------- monthly tick ----------
 
 const WAR_CHECK_DAYS = 3;
+/** v0.6: a year of war wearies the AI leaders (see diplomacyTick). */
+const WEARY_DAYS = 365;
 
 export function diplomacyTick(state: GameState): void {
   bindLieges(state);
@@ -605,8 +609,15 @@ export function diplomacyTick(state: GameState): void {
     }
     // AI leaders: enforce when ahead, accept defeat when crushed, tire of stalemates.
     const human = war.attacker === state.playerId || war.defender === state.playerId;
-    if (war.attacker !== state.playerId && ws >= 70) endWar(state, war, 0);
-    else if (war.defender !== state.playerId && ws <= -70) endWar(state, war, 1);
-    else if (!human && state.tick - war.startTick > 365 * 2 && Math.abs(ws) < 25) endWar(state, war, -1);
+    // v0.6 war weariness (audit: half the crowns' wars ran past two years at ±25..70 and bled the world):
+    // after a year a clear lead settles it, after eighteen months an even war ends white, and none outlast three years.
+    const age = state.tick - war.startTick;
+    const lead = (side: 0 | 1, at: number) => (side === 0 ? ws >= at && war.attacker !== state.playerId : ws <= -at && war.defender !== state.playerId);
+    if (lead(0, 70)) endWar(state, war, 0);
+    else if (lead(1, 70)) endWar(state, war, 1);
+    else if (age > WEARY_DAYS && lead(0, 40)) endWar(state, war, 0);
+    else if (age > WEARY_DAYS && lead(1, 40)) endWar(state, war, 1);
+    else if (!human && age > WEARY_DAYS * 1.5 && Math.abs(ws) < 40) endWar(state, war, -1);
+    else if (!human && age > WEARY_DAYS * 3) endWar(state, war, ws >= 20 ? 0 : ws <= -20 ? 1 : -1);
   }
 }

@@ -82,6 +82,18 @@ echarle un buen vistazo de cómo diseñarlo para que no sea una puta basura"). A
   army on their land (no extra army slot), dismiss at peace. Court +0.4/month per direct vassal.
   Measured (534, 2 years): AI crowns already spend income on armies (gold ~100–500); 3–4 bands hired at a time; the
   player's idle surplus is ~+500/month (Vellmar) — sinks are now choices (mercs, feasts, gifts, buildings), not taxes.
+- R6 speed: 80 → 45 ms per sim day on 534 (12 → 22 days/s, pure sim; speed 5 asks 30). Vassal tax base cached
+  monthly, vassal pass memo, one-pass blocOf + inBloc, stamp arrays in field searches. Bench: `perf534.local.test.ts`.
+  Still heavy: weekly growth/tax over 33k cells (cap parts), AI pathing (commandArmies), migration, food.
+- R6 world population (audit `pop534.local.test.ts`): the world lost ~5 %/year. Causes found and fixed:
+  1. a vassal freed by independence became a "tribal" minor (cap ×0.2, growth ×0.35) → ~500K over cap died off;
+     now only realms never sworn to a liege count as tribal (`Realm.sworn`, old saves: `vassalSince > 0`);
+  2. vassal counts grew at the tribal rate (×0.35) — fixed by the same rule;
+  3. excess over cap died at 1 %/day; now 0.3 %/day (about as fast as devastation heals);
+  4. AI wars never ended (5 of 10 ran past 2 years at ±25..70): war weariness — after 1 year a lead ≥ 40 settles,
+     after 18 months |ws| < 40 ends white, nothing outlasts 3 years; a crown rests 1 year after a war; a scenario
+     opens with 120 days of calm.
+  Result (2 years, full sim): people + levies 2.98M → 2.91M, flat after year 1; concurrent wars 16 → 6.
 - Known, not fixed: scenario crowns start over their regiment cap (Vellmar 23/11), so Buy is disabled at start.
 
 ## Out of scope this run
