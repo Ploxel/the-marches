@@ -17,7 +17,7 @@
 // Only towns on screen are built at mid and near zoom.
 import { hasDistrict } from "../sim/game/districts";
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
-import { circumference, longestEdge, pointInConvex, planTown, splitConvex, type Building, type TownPlan } from "./townPlan";
+import { TOWN_SCALE, circumference, longestEdge, pointInConvex, planTown, splitConvex, type Building, type TownPlan } from "./townPlan";
 import { EMPTY_CELL, ROAD_CELL, lineCells, polyCells, rasterizeTown, toRuns, type TownRaster } from "./townGrid";
 import { PEOPLE_PER_ROOF, WALLED_TIER, roofsOf, townPopulations, townProfile, townSite, settlementTier, type Guild, type TownSite, type TradeKind } from "../sim/game/towns";
 import { leviesAway } from "../sim/game/levies";
@@ -25,10 +25,9 @@ import type { GameState, Holding } from "../sim/game/types";
 import type { WorldTiles } from "../sim/world/world";
 import { formatCount } from "./labels";
 import { SUB, type SubGrid } from "../sim/world/subcells";
-import { neighborsOf } from "../sim/world/world";
 import type { TownDesign } from "../sim/world/townDesign";
 import { townPeople, urbanSeat } from "../sim/game/sprawl";
-import { designToPlan, type DesignGeo } from "./townDesign";
+import { designToPlan, worldDesignGeo, type DesignGeo } from "./townDesign";
 
 export { settlementTier, tierName } from "../sim/game/towns";
 
@@ -41,7 +40,7 @@ const FIELDS = [0xb8b16a, 0x9fa85e, 0xc9b878, 0x8f9a55, 0xa89a5a];
 /** Below this zoom towns are outlines only: their buildings would be far below a pixel. */
 const LOD1 = 4;
 /** v0.2: one knob for every town footprint (wards, lots, streets). */
-export const TOWN_SCALE = 0.5;
+export { TOWN_SCALE };
 const LOD2 = 4 / TOWN_SCALE;
 const S = TOWN_SCALE;
 /** Town plans generated per redraw at most; the rest show as outlines until their turn. */
@@ -217,23 +216,7 @@ export class Markers {
 
   /** v0.7: what the world offers a town at `t` (the same for a generated and a designed plan). */
   designGeo(county: number, x: number, y: number, seat?: "castle" | "temple" | "city", rural = false): DesignGeo {
-    const w = this.state.world;
-    // Roads head for the neighbouring counties' seats: geography, so the plan never shifts.
-    const roads = this.state.geo.counties[county]!.neighbors.map((nb) => {
-      const t2 = this.seat(nb);
-      return { a: Math.atan2(t2.y - y, t2.x - x), len: Math.hypot(t2.x - x, t2.y - y) };
-    }).sort((p, q) => p.len - q.len);
-    const geo: DesignGeo = {
-      // Houses keep out of rivers; main roads may cross them on bridges.
-      isLand: (px, py) => this.isDry(px, py),
-      isCrossable: (px, py) => this.isLand(px, py),
-      roads,
-      scale: S,
-      cellInfo: (c) => (c >= 0 && c < w.cellCount && !w.water[c] ? { x: w.cx[c]!, y: w.cy[c]!, nb: Array.from(neighborsOf(w, c)).filter((n) => !w.water[n]) } : null),
-    };
-    if (seat) geo.seat = seat;
-    if (rural) geo.rural = true;
-    return geo;
+    return worldDesignGeo(this.state, this.tiles, this.grid, county, x, y, seat, rural);
   }
 
   /** The key of a town's cached plan: its seat cell, id, seat kind and design revision. */
@@ -241,21 +224,6 @@ export class Markers {
     const des = !t.rural && t.principal ? this.designs.get(t.cell) : undefined;
     return `c${t.cell}:${t.id}:${this.seatOf(t) ?? ""}:${des ? des.rev : 0}`;
   }
-
-  /** Dry ground for a building or field: not sea, lake or a river's water strip (subcell exact). */
-  private isDry(x: number, y: number): boolean {
-    return !this.grid.isWaterAt(x, y);
-  }
-
-  private isLand(x: number, y: number): boolean {
-    const W = this.state.world.width;
-    const H = this.state.world.height;
-    const tx = Math.floor(x);
-    const ty = Math.floor(y);
-    if (tx < 0 || ty < 0 || tx >= W || ty >= H) return false;
-    return !this.state.world.water[this.tiles.cell[ty * W + tx]!];
-  }
-
 
   private seat(c: number): { x: number; y: number } {
     const s = this.state.geo.counties[c]!.seat;

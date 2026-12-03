@@ -163,7 +163,7 @@ export function polyArea(p: number[]): number {
   return a / 2;
 }
 
-function centroid(p: number[]): { x: number; y: number } {
+export function centroid(p: number[]): { x: number; y: number } {
   let x = 0, y = 0;
   const n = p.length / 2;
   for (let i = 0; i < p.length; i += 2) {
@@ -433,6 +433,12 @@ const LOT_AREA: Record<WardKind, number> = {
   market: 0, castle: 0, cathedral: 0, merchant: 0.12, patriciate: 0.2, craft: 0.1, common: 0.09, military: 0.14, slum: 0.05, farm: 0,
 };
 
+/** Town plans' scale on the map (tiles per plan unit). */
+export const TOWN_SCALE = 0.5;
+
+/** Most patches a multi-cell town cuts into lots (a one-cell town builds on 56). */
+const LOT_PATCHES = 168;
+
 export function planTown(input: PlanInput): TownPlan {
   const S = input.scale;
   const r = rng(input.seed);
@@ -517,11 +523,12 @@ export function planTown(input: PlanInput): TownPlan {
     .forEach((o, k) => (patches[o.i]!.order = k));
 
   // Shared vertices and edges between patches (Voronoi vertices coincide exactly).
-  const vid = new Map<string, number>();
+  const vid = new Map<number, number>();
   const vx: number[] = [];
   const vy: number[] = [];
+  // Numeric keys (offsets from the centre in 1e-5 tiles, within ±400 tiles) are exact below 2^53 and far faster than strings.
   const idOf = (x: number, y: number) => {
-    const key = `${Math.round(x * 1e5)},${Math.round(y * 1e5)}`;
+    const key = (Math.round((x - ox) * 1e5) + 4e7) * 1e8 + (Math.round((y - oy) * 1e5) + 4e7);
     let id = vid.get(key);
     if (id === undefined) {
       id = vx.length;
@@ -776,6 +783,9 @@ export function planTown(input: PlanInput): TownPlan {
   const lots = patches
     .map((_, i) => i)
     .filter((i) => i !== plazaAt && !patches[i]!.water && !patches[i]!.edge && patches[i]!.ward !== "farm" && patches[i]!.ward !== "market")
+    // v0.7: a town over several cells lots out its nearest patches only (three times a one-cell
+    // town's, room for ~70K people) and its locked wards: the rest would never be shown.
+    .filter((i) => input.reach === undefined || patches[i]!.order < LOT_PATCHES || patches[i]!.locked !== undefined)
     .sort((a, b) => patches[a]!.order - patches[b]!.order);
   for (const pi of lots) {
     const patch = patches[pi]!;

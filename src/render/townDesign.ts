@@ -3,8 +3,11 @@
 // wards, designed roads and walls replace the generated ones, and a town spread over
 // several cells builds only inside them. Same design, same plan — byte for byte.
 // Pure geometry: no Pixi, testable in node.
-import { convexParts, planTown, pointInPoly, type LockedWard, type PlanInput, type TownPlan } from "./townPlan";
+import { TOWN_SCALE, convexParts, planTown, pointInPoly, type LockedWard, type PlanInput, type TownPlan } from "./townPlan";
 import { designId, type SeatKind, type TownDesign, type WardDesign } from "../sim/world/townDesign";
+import type { GameState } from "../sim/game/types";
+import { neighborsOf, type WorldTiles } from "../sim/world/world";
+import type { SubGrid } from "../sim/world/subcells";
 
 /** What the world offers a design (the same inputs a generated town gets). */
 export interface DesignGeo {
@@ -17,6 +20,32 @@ export interface DesignGeo {
   rural?: boolean;
   /** Centre (tiles) and neighbouring world cells of a world cell (for multi-cell towns). */
   cellInfo?: (cell: number) => { x: number; y: number; nb: number[] } | null;
+}
+
+/** What the world offers a town at a county seat: dry ground, crossable ground, ways to the neighbours. */
+export function worldDesignGeo(state: GameState, tiles: WorldTiles, grid: SubGrid, county: number, x: number, y: number, seat?: SeatKind, rural = false): DesignGeo {
+  const w = state.world;
+  // Roads head for the neighbouring counties' seats: geography, so the plan never shifts.
+  const roads = state.geo.counties[county]!.neighbors.map((nb) => {
+    const s = state.geo.counties[nb]!.seat;
+    const tx = w.cx[s]!, ty = w.cy[s]!;
+    return { a: Math.atan2(ty - y, tx - x), len: Math.hypot(tx - x, ty - y) };
+  }).sort((p, q) => p.len - q.len);
+  const geo: DesignGeo = {
+    // Houses keep out of rivers (subcell exact); main roads may cross them on bridges.
+    isLand: (px, py) => !grid.isWaterAt(px, py),
+    isCrossable: (px, py) => {
+      const tx = Math.floor(px), ty = Math.floor(py);
+      if (tx < 0 || ty < 0 || tx >= w.width || ty >= w.height) return false;
+      return !w.water[tiles.cell[ty * w.width + tx]!];
+    },
+    roads,
+    scale: TOWN_SCALE,
+    cellInfo: (c) => (c >= 0 && c < w.cellCount && !w.water[c] ? { x: w.cx[c]!, y: w.cy[c]!, nb: Array.from(neighborsOf(w, c)).filter((n) => !w.water[n]) } : null),
+  };
+  if (seat) geo.seat = seat;
+  if (rural) geo.rural = true;
+  return geo;
 }
 
 /** The world cell a point belongs to among `cells` and their neighbours: nearest cell centre. */
