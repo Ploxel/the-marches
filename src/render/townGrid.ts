@@ -82,7 +82,7 @@ export function rasterizeTown(plan: TownPlan, isWater: (sx: number, sy: number) 
   // Main roads keep their cells: buildings stand beside them, not on them.
   for (const rd of plan.roads) {
     for (let k = 0; k + 3 < rd.pts.length; k += 2) {
-      const c = lineCells(rd.pts[k]!, rd.pts[k + 1]!, rd.pts[k + 2]!, rd.pts[k + 3]!, 2);
+      const c = lineCells(rd.pts[k]!, rd.pts[k + 1]!, rd.pts[k + 2]!, rd.pts[k + 3]!, rd.minor ? 1 : 2);
       for (let q = 0; q < c.length; q += 2) {
         const i = at(c[q]!, c[q + 1]!);
         if (i >= 0) cells[i] = ROAD_CELL;

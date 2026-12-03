@@ -25,6 +25,9 @@ import type { GameState, Holding } from "../sim/game/types";
 import type { WorldTiles } from "../sim/world/world";
 import { formatCount } from "./labels";
 import { SUB, type SubGrid } from "../sim/world/subcells";
+import { neighborsOf } from "../sim/world/world";
+import type { TownDesign } from "../sim/world/townDesign";
+import { designToPlan, type DesignGeo } from "./townDesign";
 
 export { settlementTier, tierName } from "../sim/game/towns";
 
@@ -156,6 +159,11 @@ export class Markers {
   /** New town plans allowed this redraw (generation is spread over frames to avoid a hitch). */
   private planBudget = 0;
   private plansPending = false;
+  /** v0.7: baked or edited town designs by seat world cell, with a revision that keys their plans. */
+  private designs = new Map<number, { d: TownDesign; rev: number }>();
+  private designRev = 0;
+  /** v0.7: time (ms) the last design plan took to build (the editor shows it). */
+  lastPlanMs = 0;
   /** More town plans wait to be built: the caller should redraw on the next frame (v0.6). */
   get wantsRedraw(): boolean {
     return this.signature === "";
@@ -167,6 +175,59 @@ export class Markers {
     this.settlements.addChild(this.ground, this.roofs, this.top, this.smoke, this.names, this.ghostG);
     this.lights.eventMode = "none";
     this.lights.blendMode = "add";
+  }
+
+  /** v0.7: the baked designs to draw (replaces any before). */
+  setDesigns(list: TownDesign[]): void {
+    this.designs.clear();
+    for (const d of list) this.designs.set(d.cell, { d, rev: ++this.designRev });
+    this.layouts.clear();
+    this.signature = "";
+  }
+
+  /** v0.7 editor: draw this design for its seat (or the generated town again, with null), rebuilding only that town. */
+  setDesign(cell: number, d: TownDesign | null): void {
+    if (d) this.designs.set(cell, { d, rev: ++this.designRev });
+    else this.designs.delete(cell);
+    for (const k of [...this.layouts.keys()]) if (k.startsWith(`c${cell}:`)) this.layouts.delete(k);
+    this.signature = "";
+  }
+
+  designOf(cell: number): TownDesign | undefined {
+    return this.designs.get(cell)?.d;
+  }
+
+  /** The plan drawn for a seat right now, if built (editor overlays, tests). */
+  planOf(cell: number): TownPlan | undefined {
+    for (const [k, L] of this.layouts) if (k.startsWith(`c${cell}:`)) return L.plan;
+    return undefined;
+  }
+
+  /** v0.7: what the world offers a town at `t` (the same for a generated and a designed plan). */
+  designGeo(county: number, x: number, y: number, seat?: "castle" | "temple" | "city", rural = false): DesignGeo {
+    const w = this.state.world;
+    // Roads head for the neighbouring counties' seats: geography, so the plan never shifts.
+    const roads = this.state.geo.counties[county]!.neighbors.map((nb) => {
+      const t2 = this.seat(nb);
+      return { a: Math.atan2(t2.y - y, t2.x - x), len: Math.hypot(t2.x - x, t2.y - y) };
+    }).sort((p, q) => p.len - q.len);
+    const geo: DesignGeo = {
+      // Houses keep out of rivers; main roads may cross them on bridges.
+      isLand: (px, py) => this.isDry(px, py),
+      isCrossable: (px, py) => this.isLand(px, py),
+      roads,
+      scale: S,
+      cellInfo: (c) => (c >= 0 && c < w.cellCount && !w.water[c] ? { x: w.cx[c]!, y: w.cy[c]!, nb: Array.from(neighborsOf(w, c)).filter((n) => !w.water[n]) } : null),
+    };
+    if (seat) geo.seat = seat;
+    if (rural) geo.rural = true;
+    return geo;
+  }
+
+  /** The key of a town's cached plan: its seat cell, id, seat kind and design revision. */
+  private layoutKey(t: Town): string {
+    const des = !t.rural && t.principal ? this.designs.get(t.cell) : undefined;
+    return `c${t.cell}:${t.id}:${this.seatOf(t) ?? ""}:${des ? des.rev : 0}`;
   }
 
   /** Dry ground for a building or field: not sea, lake or a river's water strip (subcell exact). */
@@ -203,18 +264,19 @@ export class Markers {
   /** A settlement's fixed plan, from its seed and the fixed geography only. Built on first sight. */
   private layout(t: Town): Layout {
     const seat = this.seatOf(t);
-    const key = `${t.id}:${seat ?? ""}`;
+    const key = this.layoutKey(t);
     const cached = this.layouts.get(key);
     if (cached) return cached;
-    // Roads head for the neighbouring counties' seats: geography, so the plan never shifts.
-    const roads = this.state.geo.counties[t.county]!.neighbors.map((nb) => {
-      const t2 = this.seat(nb);
-      return { a: Math.atan2(t2.y - t.y, t2.x - t.x), len: Math.hypot(t2.x - t.x, t2.y - t.y) };
-    }).sort((p, q) => p.len - q.len);
-    // Houses keep out of rivers; main roads may cross them on bridges.
-    const plan = planTown({ seed: t.id * 31 + 7, x: t.x, y: t.y, roads, isLand: (x, y) => this.isDry(x, y), isCrossable: (x, y) => this.isLand(x, y), scale: S, seat, rural: t.rural });
+    const t0 = performance.now();
+    const des = !t.rural && t.principal ? this.designs.get(t.cell)?.d : undefined;
+    const geo = this.designGeo(t.county, t.x, t.y, seat, t.rural);
+    // v0.7: a baked (or edited) design steers the generator; otherwise the town is generated from its id.
+    const plan = des
+      ? designToPlan(des, geo)
+      : planTown({ seed: t.id * 31 + 7, x: t.x, y: t.y, roads: geo.roads, isLand: geo.isLand, isCrossable: geo.isCrossable!, scale: S, seat, rural: t.rural });
     const layout = { plan, site: townSite(this.state, t.cell), raster: rasterizeTown(plan, (sx, sy) => this.grid.isWaterSub(sx, sy)), runs: new Map<string, number[]>() };
     this.layouts.set(key, layout);
+    if (des) this.lastPlanMs = performance.now() - t0;
     return layout;
   }
 
@@ -310,7 +372,7 @@ export class Markers {
     const has = (b: string) => hasDistrict(county, b as never);
     const ground = this.ground;
     if (view && (t.x + 12 < view.x0 || t.x - 12 > view.x1 || t.y + 12 < view.y0 || t.y - 12 > view.y1)) return;
-    const noPlanYet = lod > 0 && !this.layouts.has(`${t.id}:${this.seatOf(t) ?? ""}`) && this.planBudget <= 0;
+    const noPlanYet = lod > 0 && !this.layouts.has(this.layoutKey(t)) && this.planBudget <= 0;
     if (noPlanYet) this.plansPending = true;
     if (lod === 0 || noPlanYet) {
       if (t.rural) return; // farmsteads don't show from afar
@@ -327,7 +389,7 @@ export class Markers {
     if (view && (t.x + 12 < view.x0 || t.x - 12 > view.x1 || t.y + 12 < view.y0 || t.y - 12 > view.y1)) return;
     if (t.rural && lod < 2) return; // hamlets appear when you come close
     const near = lod === 2;
-    if (!this.layouts.has(`${t.id}:${this.seatOf(t) ?? ""}`)) this.planBudget--;
+    if (!this.layouts.has(this.layoutKey(t))) this.planBudget--;
     const L = this.layout(t);
     const { plan, site, raster } = L;
     const profile = townProfile(t.pop, seed, kind, site);
@@ -506,9 +568,10 @@ export class Markers {
 
     if (t.rural) return;
     // Walls around the inner town, with towers at the corners and gatehouses on the main roads.
-    if (walled) {
-      const ring = circumference(plan, wallSet);
-      if (ring) {
+    // v0.7: a designed wall stands as drawn, gates where the design puts them.
+    if (walled || (plan.wall && !fort)) {
+      const ring = plan.wall ? plan.wall.pts : circumference(plan, wallSet);
+      if (ring && ring.length >= 6) {
         const wall: number[] = [];
         for (let k = 0; k < ring.length; k += 2) {
           const j = (k + 2) % ring.length;
@@ -519,7 +582,8 @@ export class Markers {
         for (let k = 0; k < ring.length; k += 2) towers.push(...this.block(Math.floor(ring[k]! * SUB), Math.floor(ring[k + 1]! * SUB), 4));
         this.fillCells(this.top, towers, 0x8b8f96);
         const gates: number[] = [];
-        for (const g of this.gates(ring, plan)) gates.push(...this.block(Math.floor(g.x * SUB), Math.floor(g.y * SUB), 5));
+        const gatePts = plan.wall ? plan.wall.gates.filter((g) => g * 2 + 1 < ring.length).map((g) => ({ x: ring[g * 2]!, y: ring[g * 2 + 1]! })) : this.gates(ring, plan);
+        for (const g of gatePts) gates.push(...this.block(Math.floor(g.x * SUB), Math.floor(g.y * SUB), 5));
         this.fillCells(this.top, gates, 0x585c62);
         if (near) {
           const solid = new Set<number>();
@@ -770,7 +834,12 @@ export class Markers {
       const s = this.seat(c);
       return [{ id: RURAL_ID + c, county: c, cell: state.geo.counties[c]!.seat, name: state.geo.counties[c]!.name, ...s, principal: true, rural: true, pop: pops[0]!, peak: pops[0]! * ratio }];
     }
-    return built.map((h, k) => ({ id: h.id, county: c, cell: h.cell, name: h.name, ...this.origin(h), principal: k === 0, rural: false, pop: pops[k]!, peak: pops[k]! * ratio, holding: h.kind }));
+    return built.map((h, k) => {
+      // v0.7: a designed town stands where its design puts the centre.
+      const des = k === 0 ? this.designs.get(h.cell)?.d : undefined;
+      const at = des ? { x: des.centre[0], y: des.centre[1] } : this.origin(h);
+      return { id: h.id, county: c, cell: h.cell, name: h.name, ...at, principal: k === 0, rural: false, pop: pops[k]!, peak: pops[k]! * ratio, holding: h.kind };
+    });
   }
 
   redrawSettlements(pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null = null): void {

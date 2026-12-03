@@ -6,6 +6,7 @@ import "@fontsource/marcellus-sc/400.css";
 import { Application, Container, Sprite, Texture } from "pixi.js";
 import { createGame, spawnBlocker } from "./sim/game/createGame";
 import { lordsOf, type ScenarioData } from "./sim/game/scenario";
+import { parseTownFile, type TownDesign } from "./sim/world/townDesign";
 import { applyCommands, step, stepHour } from "./sim/game/step";
 import { settings } from "./ui/settings";
 import { initMinimize } from "./ui/minimize";
@@ -103,6 +104,22 @@ async function bootstrap(): Promise<void> {
 
   let speed = 2; // Paradox speed level 0 (paused) .. 5
   let scenarioData: ScenarioData | undefined; // v0.6: fetched the first time the scenario is chosen
+  let townDesigns: TownDesign[] | undefined; // v0.7: baked towns of the scenario, fetched with it
+  /** v0.7: the scenario's baked towns (towns-534.json). Missing or broken: none, with a warning — towns are generated. */
+  async function loadTownDesigns(): Promise<TownDesign[]> {
+    if (townDesigns) return townDesigns;
+    try {
+      const r = await fetch(`${WORLD_URL}/towns-534.json`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const { towns, warnings } = parseTownFile(await r.json());
+      for (const w of warnings) console.warn(w);
+      townDesigns = towns;
+    } catch (e) {
+      console.warn(`towns-534.json not loaded (${(e as Error).message}): every town is generated.`);
+      townDesigns = [];
+    }
+    return townDesigns;
+  }
   let session: Session;
 
   /** A new match (kingdom from the main menu, or a backdrop behind it) or a loaded one. */
@@ -123,6 +140,11 @@ async function bootstrap(): Promise<void> {
     const labels = new RealmLabels(state);
     const decor = new MapDecor(w, t);
     const markers = new Markers(state, t, subgrid);
+    // v0.7: the scenario's baked towns are drawn as designed (a loaded save fetches them too).
+    if (state.scenario) {
+      if (townDesigns) markers.setDesigns(townDesigns);
+      else void loadTownDesigns().then((list) => markers.setDesigns(list));
+    }
     const rivers = new RiverLayer(w, t, subgrid);
     const roads = new RoadLayer(state, t, subgrid);
     const sun = new Sunlight(w.width, w.height);
@@ -269,6 +291,7 @@ async function bootstrap(): Promise<void> {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json();
         })) as ScenarioData;
+        await loadTownDesigns();
         closePanel();
         session = newSession({ seed: randomSeed(), scenario: scenarioData }, world, tiles);
       } catch (e) {

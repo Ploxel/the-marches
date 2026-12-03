@@ -4,7 +4,7 @@
 // ship as base64 text (raw binaries are not served). Output: dist-tablet/.
 //   node scripts/build-tablet.mjs
 import { build } from "vite";
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -37,6 +37,7 @@ const world = join(root, "public/world/avantrere");
 mkdirSync(join(out, "world/avantrere"), { recursive: true });
 copyFileSync(join(world, "world.json"), join(out, "world/avantrere/world.json"));
 copyFileSync(join(world, "kingdoms-534.json"), join(out, "world/avantrere/kingdoms-534.json")); // v0.6 scenario
+if (existsSync(join(world, "towns-534.json"))) copyFileSync(join(world, "towns-534.json"), join(out, "world/avantrere/towns-534.json")); // v0.7 baked towns
 writeFileSync(join(out, "world/avantrere/tiles.gz.b64.txt"), readFileSync(join(world, "tiles.gzbin")).toString("base64"));
 // Logo and icons (served as image files next to the page).
 mkdirSync(join(out, "brand"), { recursive: true });

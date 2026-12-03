@@ -1,0 +1,136 @@
+// Town designs → town plans (v0.7). A design (sim/world/townDesign.ts) steers the
+// generator (townPlan.ts): locked wards stay exactly as drawn, landmarks force their
+// wards, designed roads and walls replace the generated ones, and a town spread over
+// several cells builds only inside them. Same design, same plan — byte for byte.
+// Pure geometry: no Pixi, testable in node.
+import { convexParts, planTown, type LockedWard, type PlanInput, type TownPlan } from "./townPlan";
+import { designId, type SeatKind, type TownDesign, type WardDesign } from "../sim/world/townDesign";
+
+/** What the world offers a design (the same inputs a generated town gets). */
+export interface DesignGeo {
+  isLand: (x: number, y: number) => boolean;
+  isCrossable?: (x: number, y: number) => boolean;
+  /** Directions (radians) and lengths (tiles) of the ways to neighbouring places. */
+  roads: { a: number; len: number }[];
+  scale: number;
+  seat?: SeatKind;
+  rural?: boolean;
+  /** Centre (tiles) and neighbouring world cells of a world cell (for multi-cell towns). */
+  cellInfo?: (cell: number) => { x: number; y: number; nb: number[] } | null;
+}
+
+/** The world cell a point belongs to among `cells` and their neighbours: nearest cell centre. */
+function insideCells(cells: number[], info: NonNullable<DesignGeo["cellInfo"]>): ((x: number, y: number) => boolean) | undefined {
+  const mine = new Set(cells);
+  const cand = new Set(cells);
+  for (const c of cells) for (const nb of info(c)?.nb ?? []) cand.add(nb);
+  const pts: { x: number; y: number; in: boolean }[] = [];
+  for (const c of [...cand].sort((a, b) => a - b)) {
+    const i = info(c);
+    if (i) pts.push({ x: i.x, y: i.y, in: mine.has(c) });
+  }
+  if (!pts.length) return undefined;
+  return (x, y) => {
+    let best = pts[0]!, bd = Infinity;
+    for (const p of pts) {
+      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d < bd) [best, bd] = [p, d];
+    }
+    return best.in;
+  };
+}
+
+/** How far the built area must reach for a design's cells (tiles from the centre). */
+export function designReach(d: TownDesign, info: NonNullable<DesignGeo["cellInfo"]>): number {
+  let reach = 0;
+  for (const c of d.cells) {
+    const i = info(c);
+    if (!i) continue;
+    // A cell's own radius: about half the way to its neighbours' centres.
+    const nbs = i.nb.map(info).filter((q): q is NonNullable<typeof q> => !!q);
+    const half = nbs.length ? nbs.reduce((s, q) => s + Math.hypot(q.x - i.x, q.y - i.y), 0) / nbs.length / 2 : 2;
+    reach = Math.max(reach, Math.hypot(i.x - d.centre[0], i.y - d.centre[1]) + half);
+  }
+  return reach;
+}
+
+/** The generator's inputs for a design. */
+export function designInput(d: TownDesign, geo: DesignGeo): PlanInput {
+  const locked: LockedWard[] = [];
+  d.wards.forEach((w, i) => {
+    if (!w.locked) return;
+    for (const poly of convexParts(w.poly)) {
+      const l: LockedWard = { poly, kind: w.kind, ward: i };
+      if (w.density !== undefined) l.density = w.density;
+      if (w.guild) l.guild = w.guild;
+      locked.push(l);
+    }
+  });
+  const input: PlanInput = {
+    seed: d.seed,
+    x: d.centre[0],
+    y: d.centre[1],
+    roads: geo.roads,
+    isLand: geo.isLand,
+    scale: geo.scale,
+  };
+  if (geo.isCrossable) input.isCrossable = geo.isCrossable;
+  const seat = d.holding ?? geo.seat;
+  if (seat) input.seat = seat;
+  if (geo.rural) input.rural = true;
+  if (d.variant) input.variant = d.variant;
+  if (d.density !== undefined) input.density = d.density;
+  if (locked.length) input.locked = locked;
+  const marks = d.landmarks.filter((l) => l.kind === "keep" || l.kind === "cathedral" || l.kind === "market");
+  if (marks.length) input.marks = marks.map((l) => ({ kind: l.kind, x: l.x, y: l.y }));
+  if (d.roads.length) input.roadLines = d.roads.map((r) => ({ pts: r.pts, main: r.main }));
+  // A town over several cells builds inside them only, out to the farthest.
+  if (d.cells.length > 1 && geo.cellInfo) {
+    const inside = insideCells(d.cells, geo.cellInfo);
+    if (inside) input.inside = inside;
+    input.reach = designReach(d, geo.cellInfo);
+  }
+  return input;
+}
+
+/** The plan of a design: the generator fills what the design leaves open. */
+export function designToPlan(d: TownDesign, geo: DesignGeo): TownPlan {
+  const plan = planTown(designInput(d, geo));
+  if (d.wall && d.wall.pts.length >= 6) plan.wall = { pts: d.wall.pts.slice(), gates: d.wall.gates.slice() };
+  if (d.landmarks.length) plan.landmarks = d.landmarks.map((l) => ({ ...l }));
+  return plan;
+}
+
+/** A plan captured as a design to start editing from. `lockAll` freezes every ward and road as it is. */
+export function planToDesign(
+  plan: TownPlan,
+  meta: { cell: number; seed: number; cells?: number[]; name?: string; holding?: SeatKind; variant?: TownDesign["variant"]; wall?: { pts: number[]; gates: number[] } },
+  lockAll = false,
+): TownDesign {
+  const wards: WardDesign[] = [];
+  for (const p of plan.patches) {
+    if (p.edge || p.water || p.ward === "farm" || p.poly.length < 6) continue;
+    const w: WardDesign = { poly: p.poly.slice(), kind: p.ward };
+    if (p.guild) w.guild = p.guild;
+    if (p.density !== undefined) w.density = p.density;
+    if (lockAll || p.locked !== undefined) w.locked = true;
+    wards.push(w);
+  }
+  const d: TownDesign = {
+    v: 1,
+    id: designId(meta.cell),
+    cell: meta.cell,
+    seed: meta.seed,
+    centre: [plan.x, plan.y],
+    cells: meta.cells?.length ? meta.cells.slice() : [meta.cell],
+    wards,
+    roads: lockAll ? plan.roads.map((r) => ({ pts: r.pts.slice(), main: !r.minor, locked: true })) : [],
+    landmarks: (plan.landmarks ?? []).map((l) => ({ ...l })),
+  };
+  if (meta.name) d.name = meta.name;
+  if (meta.holding) d.holding = meta.holding;
+  if (meta.variant) d.variant = meta.variant;
+  const wall = plan.wall ?? meta.wall;
+  if (wall && (lockAll || plan.wall)) d.wall = { pts: wall.pts.slice(), gates: wall.gates.slice(), ...(lockAll ? { locked: true } : {}) };
+  return d;
+}
