@@ -6,13 +6,17 @@ import { createGame } from "../../src/sim/game/createGame";
 import type { ScenarioData } from "../../src/sim/game/scenario";
 import { step } from "../../src/sim/game/step";
 import { loadTestWorld } from "../worldFixture";
+import { towns534 } from "./towns534.local";
 const data = JSON.parse(readFileSync("public/world/avantrere/kingdoms-534.json", "utf8")) as ScenarioData;
 it("perf", () => {
   const { world, tiles } = loadTestWorld();
-  const s = createGame(world, { seed: 534, tiles, scenario: data });
+  const towns = towns534(world, tiles, data);
+  process.stderr.write(`\nTOWNS ${towns.length} designs, ${towns.reduce((a, t) => a + t.cells.length - 1, 0)} outer cells`);
+  const s = createGame(world, { seed: 534, tiles, scenario: data, towns });
   const k = s.realms.find((r) => r && r.name === "Vellmar")!;
   s.commands.push({ kind: "spawn", county: k.capital, realm: k.id } as never);
   step(s);
+  if (process.env.PEACE === "1") for (const r of s.realms) if (r) r.nextThinkTick = Infinity; // A/B without AI divergence
   for (let d = 0; d < 60; d++) step(s); // warm
   const P: Record<string, number> = {};
   (globalThis as any).__prof = P;

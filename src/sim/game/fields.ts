@@ -4,6 +4,7 @@
 // can keep a few fields (more with its level). Everything else stays unworked.
 import { topLiege } from "./territory";
 import type { GameState, Realm } from "./types";
+import { urbanCellsOf, urbanSeat } from "./sprawl";
 
 export const FIELD_COST = 40;
 export const FIELD_DAYS = 60;
@@ -60,7 +61,14 @@ export function fieldTown(state: GameState, casilla: number): number {
       // A town of the same lord, or of the same realm (a vassal's fields beside the liege's town).
       if (found >= 0) continue;
       const o = state.countyOwner[nb]!;
-      if (o && (o === owner || topLiege(state, o) === top) && isTown(state, nb)) found = nb;
+      if (o && (o === owner || topLiege(state, o) === top)) {
+        if (isTown(state, nb)) found = nb;
+        else if (state.sprawl) {
+          // v0.7: land beside a town's outer cell feeds that town.
+          const s = urbanSeat(state, nb);
+          if (s >= 0) found = s;
+        }
+      }
     }
     if (found >= 0) return found;
     frontier = next;
@@ -74,6 +82,8 @@ export function fieldsOf(state: GameState, town: number, includeWorks = false): 
   fieldSeen.start(state.counties.length);
   fieldSeen.visit(town);
   let frontier = [town];
+  // v0.7: a town over several cells works the land around all of them.
+  if (state.sprawl) for (const u of urbanCellsOf(state, town)) if (fieldSeen.visit(u)) frontier.push(u);
   for (let d = 1; d <= FIELD_REACH; d++) {
     const next: number[] = [];
     for (const c of frontier) for (const nb of state.geo.counties[c]!.neighbors) {
@@ -93,6 +103,7 @@ export function fieldBlocker(state: GameState, realm: Realm, casilla: number): s
   if (c.worked) return "Already worked.";
   if (c.fieldWorks) return "Fields are being cleared here.";
   if (c.holdings.length) return "A settlement stands here.";
+  if (urbanSeat(state, casilla) >= 0) return "Part of a town: its streets, not fields.";
   if (c.occupier) return "Occupied.";
   const town = fieldTown(state, casilla);
   if (town < 0) return "No town of yours within two cells to work it.";
@@ -139,7 +150,7 @@ export function fieldsTick(state: GameState): void {
 export function seedFields(state: GameState, town: number): void {
   const allowed = fieldsAllowed(state, town);
   const best = state.geo.counties[town]!.neighbors
-    .filter((c) => state.countyOwner[c] === state.countyOwner[town] && !state.counties[c]!.holdings.length)
+    .filter((c) => state.countyOwner[c] === state.countyOwner[town] && !state.counties[c]!.holdings.length && urbanSeat(state, c) < 0)
     .sort((a, b) => state.geo.counties[b]!.fertility - state.geo.counties[a]!.fertility);
   for (const c of best.slice(0, allowed)) state.counties[c]!.worked = true;
 }

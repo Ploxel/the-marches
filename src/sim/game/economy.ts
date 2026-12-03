@@ -103,7 +103,7 @@ function taxTerms(state: GameState, county: County): TaxTerms | null {
     land,
     h: harvestFactors(state, county.id),
     levy: levyYield(state, county.id),
-    held: holdingStats(county),
+    held: holdingStats(county, state),
     market: 1 + 0.35 * districtWeight(county, "market"),
     countyTitle: countyTitleOf(state, county.id)?.holder === realm.id ? COUNTY_TITLE_TAX : 1, // v0.5
     duchyTitle: duchyOf(state, county.id)?.holder === realm.id ? TITLE_TAX : 1, // D-64

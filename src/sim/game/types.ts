@@ -499,6 +499,8 @@ export interface GameState {
   setup?: { kingdoms: number; minors: number };
   /** v0.6: a fixed scenario ("kingdoms534"); absent in a free world. */
   scenario?: string;
+  /** v0.7: towns over several cells (from the scenario's baked designs); absent = every town in one cell. */
+  sprawl?: import("./sprawl").Sprawl[];
   /** v0.5 AI: "army:target" → tick an army found no way there (searched again after 60 days). */
   aiNoWay?: Record<string, number>;
   /** Counties whose owner changed since the renderer last drained this list. */

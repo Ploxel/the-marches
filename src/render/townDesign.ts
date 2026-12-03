@@ -3,7 +3,7 @@
 // wards, designed roads and walls replace the generated ones, and a town spread over
 // several cells builds only inside them. Same design, same plan — byte for byte.
 // Pure geometry: no Pixi, testable in node.
-import { convexParts, planTown, type LockedWard, type PlanInput, type TownPlan } from "./townPlan";
+import { convexParts, planTown, pointInPoly, type LockedWard, type PlanInput, type TownPlan } from "./townPlan";
 import { designId, type SeatKind, type TownDesign, type WardDesign } from "../sim/world/townDesign";
 
 /** What the world offers a design (the same inputs a generated town gets). */
@@ -77,7 +77,7 @@ export function designInput(d: TownDesign, geo: DesignGeo): PlanInput {
   if (geo.isCrossable) input.isCrossable = geo.isCrossable;
   const seat = d.holding ?? geo.seat;
   if (seat) input.seat = seat;
-  if (geo.rural) input.rural = true;
+  if (geo.rural || d.rural) input.rural = true;
   if (d.variant) input.variant = d.variant;
   if (d.density !== undefined) input.density = d.density;
   if (locked.length) input.locked = locked;
@@ -133,4 +133,41 @@ export function planToDesign(
   const wall = plan.wall ?? meta.wall;
   if (wall && (lockAll || plan.wall)) d.wall = { pts: wall.pts.slice(), gates: wall.gates.slice(), ...(lockAll ? { locked: true } : {}) };
   return d;
+}
+
+/** Checks that need the world's water: wards over water (clipped, so a warning), roads off land, plan overlap. */
+export function designGeoIssues(d: TownDesign, geo: Pick<DesignGeo, "isLand" | "isCrossable">): import("../sim/world/townDesign").DesignIssue[] {
+  const out: import("../sim/world/townDesign").DesignIssue[] = [];
+  const crossable = geo.isCrossable ?? geo.isLand;
+  d.wards.forEach((w, i) => {
+    if (!w.locked) return;
+    let wet = 0, n = 0;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k < w.poly.length; k += 2) {
+      x0 = Math.min(x0, w.poly[k]!);
+      x1 = Math.max(x1, w.poly[k]!);
+      y0 = Math.min(y0, w.poly[k + 1]!);
+      y1 = Math.max(y1, w.poly[k + 1]!);
+    }
+    for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) {
+      const x = x0 + ((a + 0.5) / 8) * (x1 - x0), y = y0 + ((b + 0.5) / 8) * (y1 - y0);
+      if (!pointInPoly(w.poly, x, y)) continue;
+      n++;
+      if (!geo.isLand(x, y)) wet++;
+    }
+    if (n && wet === n) out.push({ level: "warning", msg: `Ward ${i} (${w.kind}) lies all on water: nothing will be built.` });
+    else if (wet) out.push({ level: "warning", msg: `Ward ${i} (${w.kind}) is ${Math.round((100 * wet) / n)} % water (no lot stands on water).` });
+  });
+  d.roads.forEach((r, i) => {
+    for (let k = 0; k + 3 < r.pts.length; k += 2) {
+      for (let t = 0.1; t < 1; t += 0.2) {
+        const x = r.pts[k]! + (r.pts[k + 2]! - r.pts[k]!) * t, y = r.pts[k + 1]! + (r.pts[k + 3]! - r.pts[k + 1]!) * t;
+        if (!crossable(x, y)) {
+          out.push({ level: "warning", msg: `Road ${i} runs over the sea or a lake (only rivers get bridges).` });
+          return;
+        }
+      }
+    }
+  });
+  return out;
 }

@@ -5,6 +5,7 @@ import { HOLDING_UPGRADE, LEVEL_TIER, MAX_LEVEL, districtCost, districtSlots, di
 import { tierName } from "./towns";
 import { CASTLE_COST, isTownHolding } from "./castles";
 import { casillasOf } from "./ownership";
+import { urbanSeat } from "./sprawl";
 import { foundCounty } from "./titles";
 import { addCountyPop } from "./counties";
 import type { Army, BuildingId, GameState, Holding, HoldingKind, Realm, RegimentType, Regiment } from "./types";
@@ -209,10 +210,11 @@ export const MAX_HOLDINGS_PER_COUNTY = 1;
 /** v0.5: towns and temples keep this many casillas between them (castles are exempt). */
 export const TOWN_SPACING = 2;
 
-/** A settlement stands (or is being founded) in this casilla or one next to it. */
+/** A settlement stands (or is being founded) in this casilla or one next to it (v0.7: a town's outer cells count). */
 export function settlementNearby(state: GameState, county: number): boolean {
-  if (state.counties[county]!.holdings.length) return true;
-  return state.geo.counties[county]!.neighbors.some((nb) => state.counties[nb]!.holdings.length > 0);
+  const taken = (c: number) => state.counties[c]!.holdings.length > 0 || (!!state.sprawl && urbanSeat(state, c) >= 0);
+  if (taken(county)) return true;
+  return state.geo.counties[county]!.neighbors.some(taken);
 }
 export const HOLDING_DAYS = 150;
 const HOLDING_BASE_COST = 180;
@@ -241,6 +243,7 @@ function townWithin(state: GameState, county: number, max: number): boolean {
     const next: number[] = [];
     for (const c of frontier) {
       if (state.counties[c]!.holdings.some(isTownHolding)) return true;
+      if (state.sprawl && urbanSeat(state, c) >= 0) return true; // v0.7: a town's outer cells are town too
       for (const nb of state.geo.counties[c]!.neighbors) if (!seen.has(nb)) {
         seen.add(nb);
         next.push(nb);
@@ -269,6 +272,7 @@ export function holdingBlocker(state: GameState, realm: Realm, county: number, c
   if (state.countyOwner[county] !== realm.id) return "You can only found settlements in your own cells.";
   if (state.geo.cellCounty[cell] !== county || state.world.water[cell]) return "Pick a spot on land inside this cell.";
   if (state.counties[county]!.holdings.length >= MAX_HOLDINGS_PER_COUNTY) return "This cell already has its settlement.";
+  if (state.sprawl && urbanSeat(state, county) >= 0) return "This cell is part of a town.";
   if (kind === "castle") {
     // v0.5: castles go anywhere, even beside a town — just not next to another castle.
     if (state.geo.counties[county]!.neighbors.some((nb) => state.counties[nb]!.holdings.some((h) => h.kind === "castle"))) return "Another castle stands next to it.";

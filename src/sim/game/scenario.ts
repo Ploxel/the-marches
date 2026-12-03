@@ -14,6 +14,8 @@ import { setCountyOwner } from "./territory";
 import { REGIMENT_SIZE } from "./units";
 import { tint } from "./vassals";
 import type { Duchy, GameState, Realm } from "./types";
+import type { TownDesign } from "../world/townDesign";
+import { applyTownDesigns } from "./sprawl";
 
 export interface ScenarioRealm {
   key: string;
@@ -75,7 +77,7 @@ export function scenarioBlocker(state: GameState, data: ScenarioData): string | 
   return null;
 }
 
-export function setupScenario(state: GameState, data: ScenarioData): void {
+export function setupScenario(state: GameState, data: ScenarioData, towns: TownDesign[] = []): void {
   const geo = state.geo;
   const casilla = (cell: number) => geo.cellCounty[cell]!;
   state.scenario = SCENARIO_ID;
@@ -161,6 +163,9 @@ export function setupScenario(state: GameState, data: ScenarioData): void {
   state.empires = [];
   syncHighTitles(state);
   state.titleVersion = (state.titleVersion ?? 0) + 1;
+
+  // v0.7: baked towns — outer cells, names and holding kinds — before people fill the land.
+  if (towns.length) for (const w of applyTownDesigns(state, towns)) console.warn(`towns-534: ${w}`);
 
   // People, treasuries, courts and standing troops, by size.
   for (const r of state.realms) {

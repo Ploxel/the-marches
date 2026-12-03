@@ -19,6 +19,7 @@ import { seedKingdoms } from "./highTitles";
 import { generateMarkets } from "./markets";
 import { seedFields } from "./fields";
 import { nameSeed, placeName } from "../names/names";
+import type { TownDesign } from "../world/townDesign";
 import { scenarioBlocker, scenarioSpawn, scenarioSpawnBlocker, setScenarioMakeRealm, setupScenario, type ScenarioData } from "./scenario";
 
 const START_POPULATION = 1500;
@@ -92,6 +93,8 @@ export interface GameOptions {
   tiles?: WorldTiles;
   /** v0.6: start in a fixed scenario (the Kingdoms of 534) instead of a generated world. */
   scenario?: ScenarioData;
+  /** v0.7: the scenario's baked town designs (towns over several cells, names, holdings). */
+  towns?: TownDesign[];
 }
 
 export function makeRealm(id: number, name: string, color: number, kind: RealmKind): Realm {
@@ -196,7 +199,7 @@ export function createGame(world: World, options: Partial<GameOptions> = {}): Ga
   if (opts.scenario) {
     const why = scenarioBlocker(state, opts.scenario);
     if (why) throw new Error(why);
-    setupScenario(state, opts.scenario);
+    setupScenario(state, opts.scenario, opts.towns);
     generateMarkets(state);
     for (const r of state.realms) if (r?.alive && r.capital >= 0) seedFields(state, r.capital);
     fillLevies(state);

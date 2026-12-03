@@ -362,7 +362,7 @@ function renderCounty(state: GameState, id: number): string {
   const owner = ownerId ? state.realms[ownerId]! : null;
   const player = state.realms[state.playerId]!;
   const mine = ownerId === state.playerId;
-  const holding = holdingStats(county);
+  const holding = holdingStats(county, state);
   const terrain = TERRAIN_TEXT[countyTerrain(state, id)] ?? "";
   const km2 = Math.round(geo.area * state.world.kmPerTile ** 2);
   if (!owner) {

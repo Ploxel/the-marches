@@ -386,7 +386,7 @@ export function garrison(state: GameState, county: number): number {
   const owner = state.realms[state.countyOwner[county]!];
   const walls = 1 + 0.8 * districtWeight(data, "walls");
   const capital = owner?.capital === county ? 1.5 : 1;
-  return Math.round((80 + data.development * 10) * holdingStats(data).defence * walls * capital);
+  return Math.round((80 + data.development * 10) * holdingStats(data, state).defence * walls * capital);
 }
 
 // ---------- sieges (v0.4, after CK3): fort levels, siege engines, events, breaches ----------

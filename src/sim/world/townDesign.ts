@@ -75,6 +75,8 @@ export interface TownDesign {
   name?: string;
   /** Overrides the seat's holding kind (applied to the sim at scenario start). */
   holding?: SeatKind;
+  /** Drawn as a farming hamlet (few wards, no quarters). */
+  rural?: boolean;
   seed: number;
   centre: [number, number];
   /** World cells the town covers, seat first (urban sprawl). */
@@ -124,6 +126,7 @@ export function designShapeError(d: unknown): string | null {
   if (new Set(t.cells).size !== t.cells.length) return "a cell is listed twice";
   if (t.name !== undefined && typeof t.name !== "string") return "bad name";
   if (t.holding !== undefined && !oneOf(["castle", "city", "temple"] as const, t.holding)) return "bad holding";
+  if (t.rural !== undefined && typeof t.rural !== "boolean") return "bad rural flag";
   if (t.size !== undefined && !(isNum(t.size) && t.size >= 0)) return "bad size";
   if (t.density !== undefined && !(isNum(t.density) && t.density >= 0 && t.density <= 1)) return "bad density";
   if (t.variant !== undefined && !oneOf(LAYOUT_VARIANTS, t.variant)) return `unknown variant ${String(t.variant)}`;
@@ -178,6 +181,7 @@ export function compactDesign(d: TownDesign): TownDesign {
   const out: TownDesign = { v: 1, id: d.id, cell: d.cell, seed: d.seed, centre: [round(d.centre[0]), round(d.centre[1])], cells: d.cells.slice(), wards: [], roads: [], landmarks: [] };
   if (d.name) out.name = d.name;
   if (d.holding) out.holding = d.holding;
+  if (d.rural) out.rural = true;
   if (d.size !== undefined) out.size = Math.round(d.size);
   if (d.density !== undefined) out.density = round(d.density);
   if (d.variant) out.variant = d.variant;
@@ -193,7 +197,7 @@ export function compactDesign(d: TownDesign): TownDesign {
   out.landmarks = d.landmarks.map((l) => ({ kind: l.kind, x: round(l.x), y: round(l.y), ...(l.label ? { label: l.label } : {}) }));
   if (d.locks && (d.locks.centre || d.locks.cells)) out.locks = { ...(d.locks.centre ? { centre: true } : {}), ...(d.locks.cells ? { cells: true } : {}) };
   // Reorder keys for readable diffs.
-  const order = ["v", "id", "cell", "name", "holding", "seed", "centre", "cells", "size", "density", "variant", "locks", "landmarks", "wall", "roads", "wards"] as const;
+  const order = ["v", "id", "cell", "name", "holding", "rural", "seed", "centre", "cells", "size", "density", "variant", "locks", "landmarks", "wall", "roads", "wards"] as const;
   const sorted: Record<string, unknown> = {};
   for (const k of order) if ((out as unknown as Record<string, unknown>)[k] !== undefined) sorted[k] = (out as unknown as Record<string, unknown>)[k];
   return sorted as unknown as TownDesign;

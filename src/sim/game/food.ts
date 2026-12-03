@@ -20,6 +20,7 @@ import { cellOutputs } from "./resources";
 import { foodBoost } from "./improvements";
 import { caravanTrade, flowFood, wearTracksTick } from "./caravans";
 import type { County, GameState } from "./types";
+import { urbanCellsOf } from "./sprawl";
 
 /** Food a person working the land grows in an average month, over the one unit they eat (a normal year's margin). */
 export const FOOD_PER_PERSON = 1.15;
@@ -81,7 +82,9 @@ function catchments(state: GameState): number[][] {
   const covered = new Uint8Array(state.geo.count);
   for (let c = 0; c < state.geo.count; c++) {
     if (!state.countyOwner[c] || !standing(state.counties[c]!)) continue;
-    const cells = [c, ...fieldsOf(state, c).filter((f) => !covered[f])];
+    // v0.7: a town over several cells eats and grows on all of them.
+    const urban = state.sprawl ? urbanCellsOf(state, c) : [];
+    const cells = [c, ...urban, ...fieldsOf(state, c).filter((f) => !covered[f] && !urban.includes(f))];
     for (const f of cells) covered[f] = 1;
     out.push(cells);
   }

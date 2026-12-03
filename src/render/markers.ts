@@ -27,6 +27,7 @@ import { formatCount } from "./labels";
 import { SUB, type SubGrid } from "../sim/world/subcells";
 import { neighborsOf } from "../sim/world/world";
 import type { TownDesign } from "../sim/world/townDesign";
+import { townPeople, urbanSeat } from "../sim/game/sprawl";
 import { designToPlan, type DesignGeo } from "./townDesign";
 
 export { settlementTier, tierName } from "../sim/game/towns";
@@ -164,6 +165,17 @@ export class Markers {
   private designRev = 0;
   /** v0.7: time (ms) the last design plan took to build (the editor shows it). */
   lastPlanMs = 0;
+  /** v0.7 editor: draw these seats (world cell) at this population instead of their own. */
+  private preview = new Map<number, number>();
+  setPreview(cell: number, pop: number | null): void {
+    if (pop === null) this.preview.delete(cell);
+    else this.preview.set(cell, pop);
+    this.signature = "";
+  }
+  /** Force a full redraw on the next frame (editor layers). */
+  invalidate(): void {
+    this.signature = "";
+  }
   /** More town plans wait to be built: the caller should redraw on the next frame (v0.6). */
   get wantsRedraw(): boolean {
     return this.signature === "";
@@ -822,7 +834,13 @@ export class Markers {
   /** Every drawable settlement of a county: its founded holdings, or a seat hamlet while rural. */
   private townsOf(c: number): Town[] {
     const { state } = this;
-    const county = state.counties[c]!;
+    let county = state.counties[c]!;
+    // v0.7: a town's outer cells are drawn with its seat; the seat's town counts the people of all its cells.
+    if (state.sprawl) {
+      if (urbanSeat(state, c) >= 0) return [];
+      const all = townPeople(state, c);
+      if (all.population !== county.population) county = { ...county, population: all.population, peak: all.peak };
+    }
     const built = county.holdings.filter((h) => h.daysLeft <= 0);
     // Men away at war keep their homes (v0.4): draw the town as if they were in.
     const away = leviesAway(state).get(c) ?? 0;
@@ -838,7 +856,9 @@ export class Markers {
       // v0.7: a designed town stands where its design puts the centre.
       const des = k === 0 ? this.designs.get(h.cell)?.d : undefined;
       const at = des ? { x: des.centre[0], y: des.centre[1] } : this.origin(h);
-      return { id: h.id, county: c, cell: h.cell, name: h.name, ...at, principal: k === 0, rural: false, pop: pops[k]!, peak: pops[k]! * ratio, holding: h.kind };
+      const pv = k === 0 ? this.preview.get(h.cell) : undefined;
+      const pop = pv ?? pops[k]!;
+      return { id: h.id, county: c, cell: h.cell, name: des?.name ?? h.name, ...at, principal: k === 0, rural: false, pop, peak: pv ?? pops[k]! * ratio, holding: h.kind };
     });
   }
 
