@@ -18,7 +18,7 @@ import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "
 import { settlementTier, tierName, townProfile, worldTownSite } from "../sim/game/towns";
 import { runLab, type LabRun, type LabSettings } from "./run";
 import { accessReport } from "../render/townWalk";
-import { allTileBuildings, BUILDING_TYPES, buildingLights, STONE_KINDS, T, tileAccess, tileDry, tileTown, tileWindow, type Raster, type TileBuilding, type TileKind, type TileTown } from "../render/townTiles";
+import { allTileBuildings, BUILDING_TYPES, buildingLights, STONE_KINDS, T, tileAccess, tileDry, tileTown, tileWindow, type Raster, type TileBuilding, type TileKind, type TileTown, type TownStyle, type RoofKind } from "../render/townTiles";
 import { buildingsOf, fineTown, STONE, type BuildingKind, type FineBuilding, type FineTown, type Zone } from "../render/townFine";
 import { subcellMetres, type PlanStats } from "./stats";
 import { SYNTHETIC, syntheticSite, type Site, type SyntheticKind } from "./terrain";
@@ -1094,6 +1094,15 @@ const GROUND_NAME = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.t
 const CHUNK = 128;
 const tileChunks = new WeakMap<TileTown, Map<string, { cv: HTMLCanvasElement; R: Raster }>>();
 
+const ROOF_TINT: Record<RoofKind, number | null> = { tile: null, thatch: 0xb8995a, slate: 0x6b7280, shingle: 0x7d6a52 };
+/** Roof colour by kind, in the town's roofing: masonry stays grey; timber houses take the region's roof. */
+function roofOf(kind: TileKind, style?: TownStyle): number {
+  const base = ROOF_RGB[kind], tint = style ? ROOF_TINT[style.roof] : null;
+  if (tint === null || STONE_KINDS.has(kind) || kind === "windmill") return base;
+  const mix = (a: number, b: number) => Math.round(a * 0.35 + b * 0.65);
+  return (mix(base >> 16, tint >> 16) << 16) | (mix((base >> 8) & 255, (tint >> 8) & 255) << 8) | mix(base & 255, tint & 255);
+}
+
 function shadeRGB(c: number, d: number): number {
   const f = (x: number) => Math.max(0, Math.min(255, x + d));
   return (f(c >> 16) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
@@ -1108,13 +1117,13 @@ function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement
   if (c) return c;
   const x0 = cx * CHUNK, y0 = cy * CHUNK;
   const R = tileWindow(t, x0, y0, x0 + CHUNK, y0 + CHUNK);
-  c = { cv: rasterCanvas(R), R };
+  c = { cv: rasterCanvas(R, t.style), R };
   m.set(key, c);
   return c;
 }
 
 /** Any window of tiles as an image, one pixel per tile: grounds, roofs with a ridge and an outline, trees. */
-function rasterCanvas(R: Raster): HTMLCanvasElement {
+function rasterCanvas(R: Raster, style?: TownStyle): HTMLCanvasElement {
   const x0 = R.x0, y0 = R.y0, CW = R.w, CH = R.h;
   const cv = document.createElement("canvas");
   cv.width = CW;
@@ -1132,21 +1141,25 @@ function rasterCanvas(R: Raster): HTMLCanvasElement {
     const c2 = j * CW + i, gr = R.g[c2]!, bi = R.b[c2]!;
     if (bi >= 0) {
       const b = R.bs[bi]!, x = x0 + i, y = y0 + j;
-      let col = ROOF_RGB[b.kind];
+      let col = roofOf(b.kind, style);
       const of = (a: number, b2: number) => {
         for (let q = 0; q < b.rects.length; q += 4) if (a >= b.rects[q]! && b2 >= b.rects[q + 1]! && a < b.rects[q]! + b.rects[q + 2]! && b2 < b.rects[q + 1]! + b.rects[q + 3]!) return true;
         return false;
       };
       // Outline only round the whole building, not between its parts.
       const edge = !of(x - 1, y) || !of(x + 1, y) || !of(x, y - 1) || !of(x, y + 1);
-      for (let q = 0; q < b.rects.length; q += 4) {
+      // Later parts on top (a hall's tower over its roof).
+      for (let q = b.rects.length - 4; q >= 0; q -= 4) {
         const rx = b.rects[q]!, ry = b.rects[q + 1]!, rw = b.rects[q + 2]!, rh = b.rects[q + 3]!;
         if (x < rx || y < ry || x >= rx + rw || y >= ry + rh) continue;
         // Ridge along the long side; light from the north-west.
         const along = rw >= rh;
         const p = along ? y - ry : x - rx, n = along ? rh : rw, mid = (n - 1) / 2;
         const d = Math.abs(p - mid) < 0.6 ? 18 : p < mid ? 6 : -14;
-        col = edge ? shadeRGB(col, -42) : shadeRGB(col, d + (STONE_KINDS.has(b.kind) ? 0 : ((rx * 7 + ry * 13) % 5) * 3 - 6));
+        // A small square part of a bigger building is a tower: darker, its own outline.
+        const tower = q > 0 && rw === rh && rw <= 8 && STONE_KINDS.has(b.kind);
+        const rimT = tower && (x === rx || y === ry || x === rx + rw - 1 || y === ry + rh - 1);
+        col = edge || rimT ? shadeRGB(col, -42) : tower ? shadeRGB(col, -14 + (Math.abs(x - rx - (rw - 1) / 2) + Math.abs(y - ry - (rh - 1) / 2) < 1.2 ? 16 : 0)) : shadeRGB(col, d + (STONE_KINDS.has(b.kind) ? 0 : ((rx * 7 + ry * 13) % 5) * 3 - 6));
         break;
       }
       put(c2, col);
@@ -1259,7 +1272,7 @@ function catalogOf(t: TileTown) {
       y1 = Math.max(y1, b.rects[q + 1]! + b.rects[q + 3]!);
     }
     const m = 4;
-    c.push({ kind, b, n: l.length, cv: rasterCanvas(tileWindow(t, x0 - m, y0 - m, x1 + m, y1 + m)) });
+    c.push({ kind, b, n: l.length, cv: rasterCanvas(tileWindow(t, x0 - m, y0 - m, x1 + m, y1 + m), t.style) });
   }
   catalogCache.set(t, c);
   return c;

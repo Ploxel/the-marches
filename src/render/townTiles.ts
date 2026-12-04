@@ -42,6 +42,7 @@ export const BUILDING_TYPES = {
   house: { label: "Row house", group: "homes", stone: false, door: true, lit: 0.5, roof: 0xa8604a },
   hovel: { label: "Hovel", group: "homes", stone: false, door: true, lit: 0.3, roof: 0x9a7f60 },
   cottage: { label: "Cottage", group: "homes", stone: false, door: true, lit: 0.4, roof: 0xb48c58 },
+  townhouse: { label: "Merchant's house", group: "homes", stone: false, door: true, lit: 0.6, roof: 0xa35a48 },
   farmhouse: { label: "Farmhouse", group: "homes", stone: false, door: true, lit: 0.5, roof: 0xb08a58 },
   shop: { label: "Shop", group: "trade", stone: false, door: true, lit: 0.45, roof: 0xb4674a },
   workshop: { label: "Workshop", group: "trade", stone: false, door: true, lit: 0.3, roof: 0x8d5c40 },
@@ -115,6 +116,12 @@ interface Ward {
   civic: TileKind[];
 }
 
+export type RoofKind = "tile" | "thatch" | "slate" | "shingle";
+export interface TownStyle {
+  roof: RoofKind;
+  roundTowers: boolean;
+}
+
 export interface TileTown {
   /** Metres per map tile, and the map point at the centre. */
   k: number;
@@ -133,6 +140,8 @@ export interface TileTown {
   radius: number;
   /** How far out the town's farmland reaches (m from the centre); meadow and woods beyond. */
   fields: number;
+  /** Regional look (from the seed for now; later from the map's culture and biome). */
+  style: TownStyle;
   wards: Ward[];
   roads: { pts: number[]; width: number; ring?: boolean }[];
   /** Bridges square to the grid where a 45° road crosses water: the deck, and road links from the road to its ends. */
@@ -340,6 +349,12 @@ function insidePoly(p: number[], x: number, y: number): boolean {
 }
 
 const rect = (x: number, y: number, w: number, h: number): number[] => [Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h))];
+/** A tower `s` m across: square, or round (an octagon on the grid: two crossed rects). */
+const towerRects = (x: number, y: number, s: number, round: boolean): number[] => {
+  if (!round || s < 5) return rect(x, y, s, s);
+  const c = Math.max(1, Math.round(s * 0.22));
+  return [...rect(x + c, y, s - 2 * c, s), ...rect(x, y + c, s, s - 2 * c)];
+};
 
 // ---------- the town ----------
 
@@ -361,8 +376,17 @@ interface District {
   people: number;
 }
 
+/** A town's look from its seed alone, until the map's culture and biome choose it. */
+export function styleOf(seed: number): TownStyle {
+  const roofs: RoofKind[] = ["tile", "tile", "thatch", "slate", "shingle"];
+  return { roof: roofs[Math.floor(hash(seed, 3, 71) * roofs.length)]!, roundTowers: hash(seed, 5, 73) < 0.5 };
+}
+
 /** The town on the tile grid, sized for `population`. */
-export function tileTown(input: FineInput): TileTown {
+/** What the tile town is made from: the map plan's input, and optionally its regional style. */
+export type TileInput = FineInput & { style?: TownStyle };
+
+export function tileTown(input: TileInput): TileTown {
   const { plan } = input;
   const standing = standingWards(input);
   const pop = input.population;
@@ -421,13 +445,13 @@ export function tileTown(input: FineInput): TileTown {
   return town;
 }
 
-function layout(input: FineInput, standing: number[], zones: Zone[], k: number, close: number): TileTown {
+function layout(input: TileInput, standing: number[], zones: Zone[], k: number, close: number): TileTown {
   const { plan } = input;
   const cx = plan.x, cy = plan.y, pop = input.population;
   const r = rng(input.seed * 977 + 13);
   const dry = (x: number, y: number) => input.isLand(cx + x / k, cy + y / k);
   const town: TileTown = {
-    k, cx, cy, population: pop, capacity: 0, complete: false, x0: 0, y0: 0, x1: 0, y1: 0, radius: 0, fields: 0,
+    k, cx, cy, population: pop, capacity: 0, complete: false, x0: 0, y0: 0, x1: 0, y1: 0, radius: 0, fields: 0, style: input.style ?? styleOf(input.seed),
     wards: [], roads: [], bridges: [], wall: null, plaza: null, squares: [], landmarks: [], grounds: [], features: [],
   };
   const ctx: Ctx = { input, dry, built: [], shared: new Set(), seed: input.seed };
@@ -566,7 +590,7 @@ function layout(input: FineInput, standing: number[], zones: Zone[], k: number, 
           if (gates.some((g) => Math.hypot(g.x - x, g.y - y) < main / 2 + 14) || !dry(x, y)) continue;
           let ox = (by - ay) / len, oy = -(bx - ax) / len;
           if (insidePoly(line, x + ox * 4, y + oy * 4)) [ox, oy] = [-ox, -oy];
-          town.landmarks.push({ rects: rect(x + ox * 1.5 - 3, y + oy * 1.5 - 3, 6, 6), kind: "tower", storeys: 3, people: 0, door: null });
+          town.landmarks.push({ rects: towerRects(x + ox * 1.5 - 3, y + oy * 1.5 - 3, 6, town.style.roundTowers), kind: "tower", storeys: 3, people: 0, door: null });
         }
       }
       // W6: a big city keeps an older circuit inside as a ring boulevard.
@@ -651,7 +675,15 @@ function layout(input: FineInput, standing: number[], zones: Zone[], k: number, 
   }
   // The outermost picks get the friaries (mendicants settled at the edge), the largest outer one an abbey.
   const byEdge = picks.slice().sort((a, b) => Math.hypot(town.wards[b]!.cx, town.wards[b]!.cy) - Math.hypot(town.wards[a]!.cx, town.wards[a]!.cy));
-  byEdge.forEach((i, n) => (town.wards[i]!.church = n < nFriary ? (n === 0 && pop >= 20000 ? "abbey" : "friary") : "parish"));
+  // A precinct needs room: friaries and the abbey go to outer picks big enough to hold one (else a parish).
+  for (const i of byEdge) town.wards[i]!.church = "parish";
+  let friaries = nFriary, abbey = pop >= 20000 && nFriary > 0;
+  for (const i of byEdge) {
+    if (!friaries) break;
+    const a = town.wards[i]!.area;
+    if (abbey && a >= 9000) [town.wards[i]!.church, abbey, friaries] = ["abbey", false, friaries - 1];
+    else if (a >= 6000 && (!abbey || friaries > 1)) [town.wards[i]!.church, friaries] = ["friary", friaries - 1];
+  }
 
   giveTrades(town, input, r);
 
@@ -712,7 +744,7 @@ function castle(town: TileTown, w: Ward, dry: (x: number, y: number) => boolean)
   run("E", rect(x + S - t, y, t, S));
   town.landmarks.push({ rects: walls, kind: "curtain", storeys: 2, people: 0, door: null });
   const towers: number[] = [];
-  for (const [tx, ty] of [[x - 3, y - 3], [x + S - 5, y - 3], [x - 3, y + S - 5], [x + S - 5, y + S - 5]]) towers.push(...rect(tx!, ty!, 8, 8));
+  for (const [tx, ty] of [[x - 3, y - 3], [x + S - 5, y - 3], [x - 3, y + S - 5], [x + S - 5, y + S - 5]]) towers.push(...towerRects(tx!, ty!, 8, town.style.roundTowers));
   town.landmarks.push({ rects: towers, kind: "tower", storeys: 3, people: 0, door: null });
   const gx = side === "W" ? x : side === "E" ? x + S : x + h, gy = side === "N" ? y : side === "S" ? y + S : y + h;
   const along = side === "N" || side === "S";
@@ -1171,15 +1203,23 @@ function buildDistrict(town: TileTown, wi: number): District {
   // with an alley round it.
   let precinct: Int32Array | null = null;
   if (wd.church === "friary" || wd.church === "abbey") {
-    const pw = wd.church === "friary" ? 70 : 84, ph = wd.church === "friary" ? 50 : 60, ring = 3;
+    const ring = 3;
     const sat = new Int32Array((w + 1) * (h + 1));
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) sat[(j + 1) * (w + 1) + i + 1] = (free(j * w + i) ? 1 : 0) + sat[j * (w + 1) + i + 1]! + sat[(j + 1) * (w + 1) + i]! - sat[j * (w + 1) + i]!;
     const sum = (i: number, j: number, a: number, b: number) => sat[(j + b) * (w + 1) + i + a]! - sat[j * (w + 1) + i + a]! - sat[(j + b) * (w + 1) + i]! + sat[j * (w + 1) + i]!;
     let best = Infinity, bi = -1, bj = -1, bw = 0, bh = 0;
-    for (const [a, b] of [[pw, ph], [ph, pw]] as const) for (let j = 0; j + b <= h; j += 2) for (let i = 0; i + a <= w; i += 2) {
-      if (sum(i, j, a, b) !== a * b) continue;
-      const d = Math.hypot(x0 + i + a / 2 - wd.cx, y0 + j + b / 2 - wd.cy);
-      if (d < best) [best, bi, bj, bw, bh] = [d, i, j, a, b];
+    // The full precinct if it fits, else a smaller one (the church and cloister shrink to it).
+    const friary = [[70, 50], [62, 46], [54, 42]], abbey = [[84, 60], [74, 54], [64, 48]];
+    // An abbey that finds no room is built as a friary.
+    const sizes = (wd.church === "friary" ? friary : [...abbey, ...friary]).map(([a, b], k) => [a!, b!, wd.church === "abbey" && k >= abbey.length ? 1 : 0] as const);
+    for (const [pw, ph, down] of sizes) {
+      if (down && bi < 0) wd.church = "friary";
+      for (const [a, b] of [[pw, ph], [ph, pw]] as const) for (let j = 0; j + b <= h; j += 2) for (let i = 0; i + a <= w; i += 2) {
+        if (sum(i, j, a, b) !== a * b) continue;
+        const d = Math.hypot(x0 + i + a / 2 - wd.cx, y0 + j + b / 2 - wd.cy);
+        if (d < best) [best, bi, bj, bw, bh] = [d, i, j, a, b];
+      }
+      if (bi >= 0) break;
     }
     if (bi >= 0) {
       const cells: number[] = [];
@@ -1281,24 +1321,26 @@ function buildDistrict(town: TileTown, wi: number): District {
   for (const part of comps(seeds)) split(part, 0);
 
   // Which block gets the church: a big one near the ward's middle.
+  // The church: in the precinct, or the best block that holds it (big, near the ward's middle), else the next.
   let churchBlock = -1;
   if (precinct) {
-    churchBlock = blocks.length;
     blocks.push(precinct);
-  } else if (wd.church) {
+    if (church(R, precinct, wd.church!, r)) churchBlock = blocks.length - 1;
+  }
+  if (wd.church && churchBlock < 0) {
     const need = wd.church === "parish" ? 1100 : wd.church === "friary" ? 2400 : 4500;
-    let best = Infinity;
-    let big = 0;
-    blocks.forEach((b, bi) => {
-      if (b.length > (blocks[big]?.length ?? 0)) big = bi;
-    });
-    blocks.forEach((b, bi) => {
-      if (b.length < Math.min(need * 0.7, (blocks[big]?.length ?? 0) * 0.8)) return;
-      let sx = 0, sy = 0;
-      for (const c of b) [sx, sy] = [sx + (c % w), sy + ((c / w) | 0)];
-      const d = Math.hypot(x0 + sx / b.length - wd.cx, y0 + sy / b.length - wd.cy) - b.length * 0.01;
-      if (d < best) [best, churchBlock] = [d, bi];
-    });
+    const order = blocks
+      .map((b, bi) => {
+        let sx = 0, sy = 0;
+        for (const c of b) [sx, sy] = [sx + (c % w), sy + ((c / w) | 0)];
+        return { bi, n: b.length, d: Math.hypot(x0 + sx / b.length - wd.cx, y0 + sy / b.length - wd.cy) };
+      })
+      .filter((o) => o.n >= 300 && blocks[o.bi] !== precinct)
+      .sort((a, b) => (a.n >= need * 0.7 ? 0 : 1) - (b.n >= need * 0.7 ? 0 : 1) || a.d - a.n * 0.01 - (b.d - b.n * 0.01));
+    for (const o of order.slice(0, 6)) if (church(R, blocks[o.bi]!, wd.church, r)) {
+      churchBlock = o.bi;
+      break;
+    }
   }
   const homes: number[] = [];
   blocks.forEach((cells, bi) => {
@@ -1311,13 +1353,15 @@ function buildDistrict(town: TileTown, wi: number): District {
       // Suburbs (W5): rows along the roads out, cottages elsewhere.
       zone = town.roads.some((rd) => !rd.ring && nearLine(rd.pts, bx, by, 60)) ? "inner" : "outer";
     } else if (!town.wall && (zone === "inner" || zone === "core" || zone === "dense") && Math.hypot(bx, by) > town.radius * 0.85) zone = "outer";
-    if (bi === churchBlock) church(R, cells, wd.church!, r);
+    if (bi === churchBlock) return;
+    if (cells === precinct) for (const c of cells) g[c] = T.PLAZA;
     else infill(R, cells, ZONES[zone], r, homes);
   });
   // Public buildings, then trades take homes: shops and inns on the busiest ways, docks on the quay.
   civicIn(R, wd, homes, r);
   tradesIn(R, wd, homes, r);
   streetTrades(R, wd.zone, homes, r);
+  shapes(R, own, homes, wd.zone, r);
   for (let c = 0; c < w * h; c++) if (own[c] && g[c] === T.GRASS) g[c] = T.YARD;
   // Wells in the yards: one in most courtyards of the town, fewer out in the suburbs.
   const pWell = wd.zone === "outer" ? 0.25 : wd.zone === "farm" || wd.zone === "military" ? 0.15 : 0.6;
@@ -1341,8 +1385,10 @@ function buildDistrict(town: TileTown, wi: number): District {
 }
 
 /** A church in its block: churchyard round it; a friary adds a cloister, an abbey a cloister and ranges. */
-function church(R: Raster, cells: Int32Array, kind: "parish" | "friary" | "abbey", r: () => number): void {
-  if (!churchIn(R, cells, kind, r) && (kind === "parish" || !churchIn(R, cells, "parish", r))) for (const c of cells) R.g[c] = T.PLAZA;
+function church(R: Raster, cells: Int32Array, kind: "parish" | "friary" | "abbey", r: () => number): boolean {
+  // Smaller if it must: abbey, then friary, then a parish church. Nothing changes if none fits.
+  const chain = kind === "abbey" ? (["abbey", "friary", "parish"] as const) : kind === "friary" ? (["friary", "parish"] as const) : (["parish"] as const);
+  return chain.some((k) => churchIn(R, cells, k, r));
 }
 
 function churchIn(R: Raster, cells: Int32Array, kind: "parish" | "friary" | "abbey", r: () => number): boolean {
@@ -1355,7 +1401,6 @@ function churchIn(R: Raster, cells: Int32Array, kind: "parish" | "friary" | "abb
     j0 = Math.min(j0, j);
     j1 = Math.max(j1, j);
   }
-  for (const c of cells) g[c] = T.CHURCHYARD;
   const inBlock = new Set<number>(cells);
   const fits = (x: number, y: number, ww: number, hh: number) => {
     for (let j = y; j < y + hh; j++) for (let i = x; i < x + ww; i++) if (!inBlock.has(j * w + i)) return false;
@@ -1364,9 +1409,9 @@ function churchIn(R: Raster, cells: Int32Array, kind: "parish" | "friary" | "abb
   const cw = i1 - i0 + 1, ch = j1 - j0 + 1;
   const big = kind === "parish" ? 1 : kind === "friary" ? 1.3 : 1.6;
   let L = Math.min(cw - 8, Math.round((24 + r() * 10) * big)), W = Math.max(7, Math.round(L * 0.32));
-  const cloister = kind !== "parish" ? Math.round(L * 0.7) : 0;
-  const tower = Math.max(5, Math.round(W * 0.6));
-  for (let tries = 0; tries < 6 && L >= 14; tries++, L -= 3, W = Math.max(7, Math.round(L * 0.32))) {
+  for (let tries = 0; tries < 8 && L >= 14; tries++, L -= 3, W = Math.max(7, Math.round(L * 0.32))) {
+    const cloister = kind !== "parish" ? Math.round(L * 0.7) : 0;
+    const tower = Math.max(5, Math.round(W * 0.6));
     // Oriented east–west: tower at the west, chancel at the east; the cloister to the south.
     const totalW = tower + L + Math.round(L * 0.25), totalH = W + (cloister ? cloister + 1 : 0);
     if (totalW > cw - 4 || totalH > ch - 4) continue;
@@ -1380,6 +1425,7 @@ function churchIn(R: Raster, cells: Int32Array, kind: "parish" | "friary" | "abb
       const cx = X + tower + Math.round((L - cloister) / 2), cy = Y + W + 1, t = 5;
       rects.push(...rect(cx, cy, cloister, t), ...rect(cx, cy + cloister - t, cloister, t), ...rect(cx, cy + t, t, cloister - 2 * t), ...rect(cx + cloister - t, cy + t, t, cloister - 2 * t));
     }
+    for (const c of cells) g[c] = T.CHURCHYARD;
     const kindOf: TileKind = kind === "parish" ? "church" : kind;
     const b: TileBuilding = { rects, kind: kindOf, storeys: 2, people: kind === "parish" ? 2 : kind === "friary" ? 20 : 40, door: null };
     place(R, b);
@@ -1576,7 +1622,7 @@ function infill(R: Raster, cells: Int32Array, rule: ZoneRule, r: () => number, h
     if (!v) continue;
     const c = (j + j0) * w + i + i0;
     if (g[c] === T.BUILDING) continue;
-    g[c] = v === 4 ? (detached ? T.GARDEN : T.PLAZA) : v === 3 ? T.YARD : detached ? T.GARDEN : barracks ? T.PLAZA : T.YARD;
+    g[c] = v === 4 ? (detached ? T.GARDEN : T.PLAZA) : v === 3 ? T.ALLEY : detached ? T.GARDEN : barracks ? T.PLAZA : T.YARD;
     if ((v === 1 && detached && hash(i + i0, j + j0, 7) < 0.03) || (v === 1 && !detached && hash(i + i0, j + j0, 9) < 0.006)) R.trees.push(R.x0 + i + i0, R.y0 + j + j0);
   }
 }
@@ -1676,6 +1722,172 @@ function streetTrades(R: Raster, zone: Zone, homes: number[], r: () => number): 
     const names = TRADE_NAMES[kind];
     b.kind = kind;
     b.trade = names[Math.floor(r() * names.length)]!;
+  }
+}
+
+// ---------- building shapes ----------
+
+type Side = "N" | "S" | "E" | "W";
+/** Which side of its main body a building's door is on (the street side). */
+function frontOf(b: TileBuilding): Side | null {
+  if (!b.door) return null;
+  const [x, y, w, h] = b.rects as [number, number, number, number];
+  const [dx, dy] = b.door;
+  return dy < y ? "N" : dy >= y + h ? "S" : dx < x ? "W" : dx >= x + w ? "E" : null;
+}
+
+/**
+ * Shapes beyond the box (CITY-MORPHOLOGY, building typology), grown into the yard behind:
+ * inns round a stable yard (U), corner houses (L), merchants' houses round a closed court, halls with a tower,
+ * the hospital with its chapel, a shed behind workshops.
+ */
+function shapes(R: Raster, own: Uint8Array, homes: number[], zone: Zone, r: () => number): void {
+  const { w, h, g } = R;
+  const tile = (x: number, y: number) => (x < R.x0 || y < R.y0 || x >= R.x0 + w || y >= R.y0 + h ? -1 : (y - R.y0) * w + x - R.x0);
+  /** Open yard (or the building's own tiles, if `self` is given) all over the rect. */
+  const freeRect = (x: number, y: number, rw: number, rh: number, self = -1) => {
+    for (let j = y; j < y + rh; j++) for (let i = x; i < x + rw; i++) {
+      const c = tile(i, j);
+      if (c < 0 || !own[c]) return false;
+      if (self >= 0 && R.b[c] === self) continue;
+      if (R.b[c]! >= 0 || (g[c] !== T.YARD && g[c] !== T.GARDEN)) return false;
+    }
+    return true;
+  };
+  const claim = (id: number, x: number, y: number, rw: number, rh: number) => {
+    fillRect(R, x, y, rw, rh, (c) => {
+      g[c] = T.BUILDING;
+      R.b[c] = id;
+    });
+    R.bs[id]!.rects.push(x, y, rw, rh);
+  };
+  /** A strip behind the main body: `off` along the back, `along` wide, `depth` deep, `gap` off the wall. */
+  const behind = (b: TileBuilding, side: Side, off: number, along: number, depth: number, gap = 0): [number, number, number, number] => {
+    const [x, y, bw, bh] = b.rects as [number, number, number, number];
+    switch (side) {
+      case "N": return [x + off, y + bh + gap, along, depth];
+      case "S": return [x + off, y - gap - depth, along, depth];
+      case "W": return [x + bw + gap, y + off, depth, along];
+      case "E": return [x - gap - depth, y + off, depth, along];
+    }
+  };
+  const width = (b: TileBuilding, side: Side) => (side === "N" || side === "S" ? b.rects[2]! : b.rects[3]!);
+  const merge = (id: number, nid: number) => {
+    const n = R.bs[nid]!, b = R.bs[id]!;
+    for (let k = 0; k < n.rects.length; k += 4) fillRect(R, n.rects[k]!, n.rects[k + 1]!, n.rects[k + 2]!, n.rects[k + 3]!, (c) => (R.b[c] = id));
+    // The main body grows along the street when the neighbour shares the front line.
+    const [x, y, bw, bh] = b.rects as [number, number, number, number], [nx, ny, nw, nh] = n.rects as [number, number, number, number];
+    const side = frontOf(b);
+    if ((side === "N" || side === "S") && bh === nh && y === ny && (nx === x + bw || nx + nw === x)) b.rects.splice(0, 4, Math.min(x, nx), y, bw + nw, bh);
+    else if ((side === "E" || side === "W") && bw === nw && x === nx && (ny === y + bh || ny + nh === y)) b.rects.splice(0, 4, x, Math.min(y, ny), bw, bh + nh);
+    else if ((side === "N" || side === "S") && (nx === x + bw || nx + nw === x)) {
+      // Same street front, different depths: the front range runs across both at the shallower depth, the rest stays.
+      const d = Math.min(bh, nh), fy = side === "N" ? y : y + bh - d;
+      const rest = (rx: number, ry: number, rw: number, rh: number) => (rh > d ? [rx, side === "N" ? ry + d : ry, rw, rh - d] : []);
+      const extra = [...rest(x, y, bw, bh), ...rest(nx, ny, nw, nh)];
+      b.rects.splice(0, 4, Math.min(x, nx), fy, bw + nw, d, ...extra);
+    } else if ((side === "E" || side === "W") && (ny === y + bh || ny + nh === y)) {
+      const d = Math.min(bw, nw), fx = side === "W" ? x : x + bw - d;
+      const rest = (rx: number, ry: number, rw: number, rh: number) => (rw > d ? [side === "W" ? rx + d : rx, ry, rw - d, rh] : []);
+      const extra = [...rest(x, y, bw, bh), ...rest(nx, ny, nw, nh)];
+      b.rects.splice(0, 4, fx, Math.min(y, ny), d, bh + nh, ...extra);
+    }
+    else b.rects.push(n.rects[0]!, n.rects[1]!, n.rects[2]!, n.rects[3]!);
+    for (let k = 4; k < n.rects.length; k += 4) b.rects.push(n.rects[k]!, n.rects[k + 1]!, n.rects[k + 2]!, n.rects[k + 3]!);
+    b.people += n.people;
+    const q = homes.indexOf(nid);
+    if (q >= 0) homes.splice(q, 1);
+  };
+  const neighbour = (id: number, same: boolean) => {
+    const b = R.bs[id]!, side = frontOf(b);
+    return homes.find((h2) => {
+      if (h2 === id) return false;
+      const n = R.bs[h2]!;
+      if (n.kind !== "house" && n.kind !== "hovel" && n.kind !== "cottage") return false;
+      const ns = frontOf(n);
+      if (!ns || !touches(b, n)) return false;
+      return same ? ns === side && frontLine(n, side) === frontLine(b, side) : ns !== side;
+    });
+  };
+  const frontLine = (b: TileBuilding, side: Side) =>
+    side === "N" ? b.rects[1]! : side === "S" ? b.rects[1]! + b.rects[3]! : side === "W" ? b.rects[0]! : b.rects[0]! + b.rects[2]!;
+  const tight = zone === "core" || zone === "inner" || zone === "close" || zone === "castle";
+  for (const id of homes.slice()) {
+    if (!homes.includes(id)) continue;
+    const b = R.bs[id]!, side = frontOf(b);
+    if (!side) continue;
+    if (b.kind === "tavern") {
+      // An inn: wider than a house, two wings back round the stable yard.
+      if (width(b, side) < 10) {
+        const n = neighbour(id, true);
+        if (n !== undefined) merge(id, n);
+      }
+      const W = width(b, side), d = 6 + Math.floor(r() * 4), ww = W >= 12 ? 4 : 3;
+      if (W >= 9) {
+        for (const off of [0, W - ww]) {
+          const a = behind(b, side, off, ww, d);
+          if (freeRect(...a, id)) claim(id, ...a);
+        }
+      } else {
+        const a = behind(b, side, 0, Math.max(3, W - 2), d);
+        if (freeRect(...a)) claim(id, ...a);
+      }
+      b.storeys = Math.max(2, b.storeys);
+    } else if (b.kind === "workshop") {
+      // A shed in the yard behind (forge, store), a tile off the back wall.
+      const a = behind(b, side, 1, Math.min(4, width(b, side) - 2), 3, 2);
+      if (r() < 0.55 && freeRect(a[0] - 1, a[1] - 1, a[2] + 2, a[3] + 2)) {
+        const sid = R.bs.length;
+        R.bs.push({ rects: [], kind: "shed", storeys: 1, people: 0, door: null });
+        claim(sid, ...a);
+      }
+    } else if ((b.kind === "house" || b.kind === "hovel") && tight) {
+      if ((zone === "core" && r() < 0.3) || (zone === "inner" && r() < 0.08)) {
+        // A merchant's house: two plots, ranges round a closed court.
+        if (width(b, side) < 11) {
+          const n = neighbour(id, true);
+          if (n !== undefined) merge(id, n);
+        }
+        const W = width(b, side), d = 5 + Math.floor(r() * 2);
+        const closed = W >= 11 && freeRect(...behind(b, side, 0, W, d + 3), id);
+        const open = !closed && W >= 10 && freeRect(...behind(b, side, 0, 3, d), id) && freeRect(...behind(b, side, W - 3, 3, d), id);
+        if (closed || open) {
+          claim(id, ...behind(b, side, 0, 3, d));
+          claim(id, ...behind(b, side, W - 3, 3, d));
+          if (closed) claim(id, ...behind(b, side, 0, W, 3, d));
+          b.kind = "townhouse";
+          b.storeys = Math.max(3, b.storeys);
+          b.people = peopleOf(b);
+          continue;
+        }
+      }
+      // A corner house: two fronts on two streets become one L.
+      if (r() < 0.5) {
+        const n = neighbour(id, false);
+        if (n !== undefined && R.bs[n]!.rects.length === 4 && b.rects.length === 4) merge(id, n);
+      }
+    }
+  }
+  // Public buildings: halls with a tower at the front corner, the hospital with its chapel.
+  const seen = new Set<number>();
+  for (let c = 0; c < w * h; c++) {
+    const id = R.b[c]!;
+    if (id < 0 || !own[c] || seen.has(id)) continue;
+    seen.add(id);
+    const b = R.bs[id]!, side = frontOf(b);
+    if (!side) continue;
+    const [x, y, bw, bh] = b.rects as [number, number, number, number];
+    if ((b.kind === "guildhall" || b.kind === "courthouse") && Math.min(bw, bh) >= 7) {
+      const t = 5, left = r() < 0.5;
+      const tx = side === "N" || side === "S" ? (left ? x : x + bw - t) : side === "W" ? x : x + bw - t;
+      const ty = side === "E" || side === "W" ? (left ? y : y + bh - t) : side === "N" ? y : y + bh - t;
+      b.rects.push(tx, ty, t, t);
+      b.storeys = Math.max(3, b.storeys);
+    } else if (b.kind === "hospital") {
+      // The chapel at the end of the infirmary hall, into the yard.
+      const a = behind(b, side, Math.max(0, width(b, side) - 7), 6, 7);
+      if (freeRect(...a)) claim(id, ...a);
+    }
   }
 }
 

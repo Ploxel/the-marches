@@ -157,6 +157,11 @@ describe("townTiles (the town on the RPG's 1 m grid)", () => {
     expect(trade / (trade + homes)).toBeGreaterThan(0.15);
     expect(trade / (trade + homes)).toBeLessThan(0.5);
     for (const k of ["guildhall", "courthouse", "hospital", "granary"]) expect(n(k), k).toBeGreaterThan(0);
+    // Shapes beyond the box: merchants' houses round a court, inns round a yard, corner houses, sheds behind workshops.
+    expect(n("townhouse")).toBeGreaterThan(3);
+    expect(bs.filter((b) => b.kind === "tavern" && b.rects.length >= 12).length).toBeGreaterThan(5);
+    expect(bs.filter((b) => b.kind === "house" && b.rects.length === 8).length).toBeGreaterThan(50);
+    expect(n("shed")).toBeGreaterThan(10);
     const W = tileWindow(t, -300, -300, 300, 300);
     expect(W.g.filter((v) => v === T.WELL).length).toBeGreaterThan(20);
     expect(W.g.filter((v) => v === T.FOUNTAIN).length).toBeGreaterThan(0);

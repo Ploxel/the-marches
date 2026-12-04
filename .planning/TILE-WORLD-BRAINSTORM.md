@@ -42,18 +42,19 @@ what we could build on it, ranked. Guardrail at the end: the strategy game comes
   night light, roof colour. A new type is a row there and a placement rule. Next step: a shape template per type
   (L-house, U-shaped inn round a yard, courtyard house, hall with porch, round tower) instead of rect + wing. The lab's
   `view=catalog` shows every type at one scale beside the player's 1 m tile.
-- **Brushes and editor** (roadmap step 3): zone and ward paint, road brush by type, building place, draw, fill and
+- **Brushes and editor** (roadmap step 3), rivers included (draw and reshape them): zone and ward paint, road brush by type, building place, draw, fill and
   swap, walls and towers, regenerate area, lock, undo. Edits are saved as overrides (foundation step 4), so they
   survive regeneration.
 - **Regional style from the map's culture and biome:** roofs of thatch, tile, slate or shingle; stone or timber;
   walls of wood (palisade) or stone. The same town reads differently in the north and the south.
 - **Terrain height:** the castle on the rise, terraces on slopes, streets that follow contours. The map has
-  heights; the tile grid ignores them today.
+  heights; the tile grid ignores them today. Regional style depends on it. With height: fantasy structures of many
+  storeys, bridges from one mountain to another, cliff towns.
 - **History layers:** an older wall line becomes a ring street, a ruined tower, an abandoned quarter. The town
   shows its past and grows outward the way real ones did.
 - **Quarters with identity:** tanners and dyers downstream, a butchers' row, a Jewish or foreign merchants'
   quarter, a red-light lane by the gate; named streets and districts for quests and NPC addresses.
-- **Heraldry on the ground:** banners on the town hall, keep and guildhalls, using the existing shader heraldry.
+- **Heraldry on the ground:** banners on the town hall, keep and guildhalls. Needs a heraldry system first (none exists yet; the user may build it as a separate app).
 
 ## Hooks into the simulation (why this matters to the game)
 - **Buildings → economy:** the workshops and shops a town has are its production. The tile town's trade mix should
@@ -70,3 +71,13 @@ what we could build on it, ranked. Guardrail at the end: the strategy game comes
   - the chunk API and stable ids (steps 1 and 4), so saves and overrides are settled early.
 - **Then back to game features.**
 - **RPG-only items wait until the RPG milestone:** tileset, interiors, navigation, dungeons, forests.
+
+## Order agreed (2026-12-04)
+1. Shape templates — done: U inns round a stable yard, L corner houses, merchants' houses round a court, halls with
+   a tower, the hospital's chapel, sheds behind workshops, round or square towers, roof by region (tile, thatch,
+   slate, shingle; from the seed until culture drives it).
+2. Strategy-map view from the tile town.
+3. Chunk format, stable building ids, overrides.
+4. Brushes and editor (rivers too).
+5. Terrain height, regional style, fantasy structures; the rest of this list.
+6. Then back to the game.
