@@ -152,8 +152,12 @@ The Voronoi plan is only the skeleton; everything is cut on an integer tile rast
 - Tests: `tests/render/townTiles.test.ts`. Lab: `view=real` draws the tile town, `view=vector` the old one.
 
 Still missing (honest):
-- Not wired into the game yet (lab only). No RPG export format.
-- No strategy-map icon/stamp from it yet (planned: the same generator, with lights and windmills).
+- No RPG export format yet.
+- Strategy map (2026-12-04): drawn from the tile town from 10 px/tile (see `TILE-WORLD-BRAINSTORM.md`, order 2).
+  Known gaps: rural hamlets still use the plan drawing (their tiny plans give a few metres per map tile, so the
+  real-scale hamlet would be out of scale with its neighbours); each town has its own metres per map tile (k from
+  its density), so towns are not at one common scale; between 4 and 10 px/tile the plan drawing stays; a 30k town
+  takes about 2 s in the worker, so a screen of new towns fills in over several seconds.
 - House typology is still rect + wing: no L-shaped corner houses, inns with yards or distinct shops.
 - 45° streets leave stepped forecourts; the parish count is low for real big cities (London had 100+).
 
@@ -165,7 +169,7 @@ Still missing (honest):
 2. **Trade and administrative buildings:** shops and workshops on ground floors, guildhalls, courthouse and gaol,
    hospital, granary, customs house, mint, school, bathhouse. More entities: wells, fountains, market crosses; more
    building, bridge (stone, timber) and road (paved, dirt, track) types — enough variety to read on the map.
-3. **Visible from above in strategy mode:** the strategy map must show the town (its own style is fine).
+3. **Visible from above in strategy mode:** the strategy map must show the town (its own style is fine). First pass done.
 4. **Fields that make sense:** finite farmland round the town, in furlongs with tracks and hedges, farmsteads,
    windmills out in the fields, watermills on the river; meadow and woods beyond.
 5. **Night lights** generated from the houses (not every house, no real light needed).

@@ -428,7 +428,7 @@ export function tileTown(input: TileInput): TileTown {
     // Up to two tries: a small town's layout can jump when k moves (a block more or less).
     // Once over and once under: split the difference.
     let kb = k, over = town.capacity > pop ? k : 0, under = town.capacity <= pop ? k : 0;
-    for (let n = 0; n < 2 && Math.abs(town.capacity / pop - 1) > 0.08 && town.capacity > fixed; n++) {
+    for (let n = 0; n < 2 && Math.abs(town.capacity / pop - 1) > 0.08 && town.capacity > fixed && pop > fixed; n++) {
       const kk = over && under ? Math.sqrt(over * under) : Math.max(15, kb * Math.sqrt((pop - fixed) / (town.capacity - fixed)));
       const again = layout(input, standing, zones, kk, close);
       again.capacity = count(again);
@@ -536,18 +536,20 @@ function layout(input: TileInput, standing: number[], zones: Zone[], k: number, 
   if (pz >= 0) {
     const w = town.wards.find((_, i) => i === pz) ?? null;
     if (w) {
-      const area = 30 * Math.sqrt(pop) + 1500;
+      // A hamlet or village has a small green with a well; a market town a square with its halls.
+      const village = !input.profile || pop < 400;
+      const area = village ? 12 * Math.sqrt(pop) + 250 : 30 * Math.sqrt(pop) + 1500;
       const asp = 1.2 + r() * 0.4;
       let sw = Math.round(Math.sqrt(area * asp)), sh = Math.round(area / sw);
       if (r() < 0.5) [sw, sh] = [sh, sw];
       const sq = { x: Math.round(w.cx - sw / 2), y: Math.round(w.cy - sh / 2), w: sw, h: sh };
       town.plaza = sq;
       const hw = Math.min(sw - 8, Math.round(18 + Math.sqrt(pop) / 12)), hh = Math.round(hw * 0.5);
-      town.landmarks.push({ rects: [...rect(sq.x + (sw - hw) / 2, sq.y + 1, hw, hh), ...rect(sq.x + (sw - hw) / 2 + hw - 6, sq.y - 1, 6, 6)], kind: "townhall", storeys: 3, people: 0, door: [Math.round(sq.x + sw / 2), sq.y + 1 + hh] });
-      if (sh > hh + 22) town.landmarks.push({ rects: rect(sq.x + sw / 2 - 10, sq.y + hh + 10, 20, 9), kind: "markethall", storeys: 1, people: 0, door: [Math.round(sq.x + sw / 2), sq.y + hh + 19] });
+      if (!village) town.landmarks.push({ rects: [...rect(sq.x + (sw - hw) / 2, sq.y + 1, hw, hh), ...rect(sq.x + (sw - hw) / 2 + hw - 6, sq.y - 1, 6, 6)], kind: "townhall", storeys: 3, people: 0, door: [Math.round(sq.x + sw / 2), sq.y + 1 + hh] });
+      if (!village && pop >= 1500 && sh > hh + 22) town.landmarks.push({ rects: rect(sq.x + sw / 2 - 10, sq.y + hh + 10, 20, 9), kind: "markethall", storeys: 1, people: 0, door: [Math.round(sq.x + sw / 2), sq.y + hh + 19] });
       // The fountain (a well in a small town) in the lower part of the square, clear of the doors.
-      const fs = pop >= 4000 ? 4 : 2, fy = sh > hh + 40 ? sq.y + sh - 12 : sq.y + sh - 6;
-      town.features.push({ r: { x: Math.round(sq.x + sw * 0.3), y: fy, w: fs, h: fs }, g: pop >= 4000 ? T.FOUNTAIN : T.WELL });
+      const fs = pop >= 4000 ? 4 : 2, fy = village ? Math.round(sq.y + sh / 2 - 1) : sh > hh + 40 ? sq.y + sh - 12 : sq.y + sh - 6;
+      town.features.push({ r: { x: Math.round(village ? sq.x + sw / 2 - 1 : sq.x + sw * 0.3), y: fy, w: fs, h: fs }, g: pop >= 4000 ? T.FOUNTAIN : T.WELL });
     }
   }
 
@@ -936,6 +938,13 @@ function furlongKind(town: TileTown, s: number, fx: number, fy: number): number 
   if (d < town.radius * 0.5) return -1;
   if (d > town.fields * (0.82 + 0.36 * hash(fx, fy, s + 11))) return 0;
   return hash(fx, fy, s) < 0.16 ? 1 : 2;
+}
+
+/** Is the furlong at (x, y) farmed (pasture or ploughland), and how far is its middle from the town's centre (m)? */
+export function farmedAt(town: TileTown, x: number, y: number): { farmed: boolean; d: number } {
+  const seed = CTX.get(town)!.seed;
+  const fx = Math.floor((x + FOFF) / FW), fy = Math.floor((y + FOFF) / FH);
+  return { farmed: furlongKind(town, seed, fx, fy) > 0, d: Math.hypot(fx * FW - FOFF + FW / 2, fy * FH - FOFF + FH / 2) };
 }
 
 /** The country's ground at (x, y), before the town is laid over it. */

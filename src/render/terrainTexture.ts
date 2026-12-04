@@ -73,6 +73,30 @@ function grain(x: number, y: number): number {
   return top + (bot - top) * sy;
 }
 
+/**
+ * v0.8: the map's land colour round a point (tiles), as the baked terrain shows it before shading: biome, rock and
+ * snow by height, averaged over a few tiles. Towns tint their ground with it, so they sit in their region.
+ */
+export function landColour(world: World, tiles: WorldTiles, x: number, y: number, r = 2): number {
+  const W = world.width, H = world.height;
+  let sr = 0, sg = 0, sb = 0, n = 0;
+  for (let ty = Math.floor(y) - r; ty <= Math.floor(y) + r; ty++) for (let tx = Math.floor(x) - r; tx <= Math.floor(x) + r; tx++) {
+    if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+    const i = ty * W + tx, cell = tiles.cell[i]!;
+    if (world.water[cell]) continue;
+    const h = tiles.height[i]! / 2.5;
+    let c = BIOME[world.biome[cell]!] ?? BIOME[4]!;
+    if (h > 55) c = mix(c, ROCK, Math.min(1, (h - 55) / 25));
+    if (h > 82) c = mix(c, SNOW, Math.min(1, (h - 82) / 10));
+    sr += c[0];
+    sg += c[1];
+    sb += c[2];
+    n++;
+  }
+  if (!n) return 0xbabc7a;
+  return (Math.round(sr / n) << 16) | (Math.round(sg / n) << 8) | Math.round(sb / n);
+}
+
 export function bakeTerrain(world: World, tiles: WorldTiles): HTMLCanvasElement {
   const W = world.width;
   const H = world.height;

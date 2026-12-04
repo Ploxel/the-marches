@@ -18,7 +18,8 @@ import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "
 import { settlementTier, tierName, townProfile, worldTownSite } from "../sim/game/towns";
 import { runLab, type LabRun, type LabSettings } from "./run";
 import { accessReport } from "../render/townWalk";
-import { allTileBuildings, BUILDING_TYPES, buildingLights, STONE_KINDS, T, tileAccess, tileDry, tileTown, tileWindow, type Raster, type TileBuilding, type TileKind, type TileTown, type TownStyle, type RoofKind } from "../render/townTiles";
+import { allTileBuildings, BUILDING_TYPES, buildingLights, T, tileAccess, tileDry, tileTown, tileWindow, type Raster, type TileBuilding, type TileKind, type TileTown, type TownStyle } from "../render/townTiles";
+import { paintRaster } from "../render/tilePaint";
 import { buildingsOf, fineTown, STONE, type BuildingKind, type FineBuilding, type FineTown, type Zone } from "../render/townFine";
 import { subcellMetres, type PlanStats } from "./stats";
 import { SYNTHETIC, syntheticSite, type Site, type SyntheticKind } from "./terrain";
@@ -1083,30 +1084,9 @@ void rebuild();
 
 // ---------- the tile town (1 m tiles, drawn as pixels) ----------
 
-const GROUND_RGB: Record<number, number> = {
-  [T.GRASS]: 0xa9bd7e, [T.WATER]: 0x6f9dc0, [T.ROAD]: 0xd9c9a1, [T.STREET]: 0xded1ae, [T.ALLEY]: 0xcbbd98, [T.PLAZA]: 0xe6dabb,
-  [T.YARD]: 0xbfb886, [T.GARDEN]: 0x98b46c, [T.FIELD]: 0xcdc27c, [T.FIELD2]: 0xb5c070, [T.HEDGE]: 0x6b8748, [T.WALL]: 0x80838a,
-  [T.DITCH]: 0x5f8ca8, [T.BRIDGE]: 0xa08058, [T.QUAY]: 0xcbbf9f, [T.BUILDING]: 0x885544, [T.CHURCHYARD]: 0xa1b97b, [T.LANE]: 0xd5c8a4,
-  [T.DIRT]: 0xc4ad7f, [T.TRACK]: 0xb9a57a, [T.WELL]: 0x5d7f9c, [T.FOUNTAIN]: 0x7aa6c8, [T.FALLOW]: 0xb7b27a, [T.WOODBRIDGE]: 0x9a7550,
-};
-const ROOF_RGB = Object.fromEntries(Object.entries(BUILDING_TYPES).map(([k, v]) => [k, v.roof])) as Record<TileKind, number>;
 const GROUND_NAME = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])) as Record<number, string>;
 const CHUNK = 128;
 const tileChunks = new WeakMap<TileTown, Map<string, { cv: HTMLCanvasElement; R: Raster }>>();
-
-const ROOF_TINT: Record<RoofKind, number | null> = { tile: null, thatch: 0xb8995a, slate: 0x6b7280, shingle: 0x7d6a52 };
-/** Roof colour by kind, in the town's roofing: masonry stays grey; timber houses take the region's roof. */
-function roofOf(kind: TileKind, style?: TownStyle): number {
-  const base = ROOF_RGB[kind], tint = style ? ROOF_TINT[style.roof] : null;
-  if (tint === null || STONE_KINDS.has(kind) || kind === "windmill") return base;
-  const mix = (a: number, b: number) => Math.round(a * 0.35 + b * 0.65);
-  return (mix(base >> 16, tint >> 16) << 16) | (mix((base >> 8) & 255, (tint >> 8) & 255) << 8) | mix(base & 255, tint & 255);
-}
-
-function shadeRGB(c: number, d: number): number {
-  const f = (x: number) => Math.max(0, Math.min(255, x + d));
-  return (f(c >> 16) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
-}
 
 /** One chunk of the town as an image, one pixel per tile: grounds, roofs with a ridge and an outline, trees. */
 function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement; R: Raster } {
@@ -1124,70 +1104,12 @@ function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement
 
 /** Any window of tiles as an image, one pixel per tile: grounds, roofs with a ridge and an outline, trees. */
 function rasterCanvas(R: Raster, style?: TownStyle): HTMLCanvasElement {
-  const x0 = R.x0, y0 = R.y0, CW = R.w, CH = R.h;
   const cv = document.createElement("canvas");
-  cv.width = CW;
-  cv.height = CH;
+  cv.width = R.w;
+  cv.height = R.h;
   const g = cv.getContext("2d")!;
-  const img = g.createImageData(CW, CH);
-  const px = img.data;
-  const put = (i: number, rgb: number) => {
-    px[i * 4] = rgb >> 16;
-    px[i * 4 + 1] = (rgb >> 8) & 255;
-    px[i * 4 + 2] = rgb & 255;
-    px[i * 4 + 3] = 255;
-  };
-  for (let j = 0; j < CH; j++) for (let i = 0; i < CW; i++) {
-    const c2 = j * CW + i, gr = R.g[c2]!, bi = R.b[c2]!;
-    if (bi >= 0) {
-      const b = R.bs[bi]!, x = x0 + i, y = y0 + j;
-      let col = roofOf(b.kind, style);
-      const of = (a: number, b2: number) => {
-        for (let q = 0; q < b.rects.length; q += 4) if (a >= b.rects[q]! && b2 >= b.rects[q + 1]! && a < b.rects[q]! + b.rects[q + 2]! && b2 < b.rects[q + 1]! + b.rects[q + 3]!) return true;
-        return false;
-      };
-      // Outline only round the whole building, not between its parts.
-      const edge = !of(x - 1, y) || !of(x + 1, y) || !of(x, y - 1) || !of(x, y + 1);
-      // Later parts on top (a hall's tower over its roof).
-      for (let q = b.rects.length - 4; q >= 0; q -= 4) {
-        const rx = b.rects[q]!, ry = b.rects[q + 1]!, rw = b.rects[q + 2]!, rh = b.rects[q + 3]!;
-        if (x < rx || y < ry || x >= rx + rw || y >= ry + rh) continue;
-        // Ridge along the long side; light from the north-west.
-        const along = rw >= rh;
-        const p = along ? y - ry : x - rx, n = along ? rh : rw, mid = (n - 1) / 2;
-        const d = Math.abs(p - mid) < 0.6 ? 18 : p < mid ? 6 : -14;
-        // A small square part of a bigger building is a tower: darker, its own outline.
-        const tower = q > 0 && rw === rh && rw <= 8 && STONE_KINDS.has(b.kind);
-        const rimT = tower && (x === rx || y === ry || x === rx + rw - 1 || y === ry + rh - 1);
-        col = edge || rimT ? shadeRGB(col, -42) : tower ? shadeRGB(col, -14 + (Math.abs(x - rx - (rw - 1) / 2) + Math.abs(y - ry - (rh - 1) / 2) < 1.2 ? 16 : 0)) : shadeRGB(col, d + (STONE_KINDS.has(b.kind) ? 0 : ((rx * 7 + ry * 13) % 5) * 3 - 6));
-        break;
-      }
-      put(c2, col);
-    } else {
-      let col = GROUND_RGB[gr] ?? 0xff00ff;
-      // Bridge parapets, and a faint tile texture on paving.
-      if (gr === T.BRIDGE || gr === T.WOODBRIDGE) {
-        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CW || b2 >= CH ? gr : R.g[b2 * CW + a]!);
-        const deck = (v: number) => v === gr || v === T.ROAD || v === T.DIRT;
-        if ([nb(i - 1, j), nb(i + 1, j), nb(i, j - 1), nb(i, j + 1)].some((v) => !deck(v))) col = gr === T.BRIDGE ? 0x8a8a86 : 0x6e5536;
-        else if (gr === T.BRIDGE) col = 0xb3aa98;
-        else if ((x0 + i + y0 + j) % 2) col = shadeRGB(col, -8);
-      } else if (gr === T.FIELD || gr === T.FIELD2) col = shadeRGB(col, (x0 + i + y0 + j) % 3 === 0 ? -9 : 0);
-      else if (gr === T.FOUNTAIN || gr === T.WELL) {
-        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CW || b2 >= CH ? gr : R.g[b2 * CW + a]!);
-        if ([nb(i - 1, j), nb(i + 1, j), nb(i, j - 1), nb(i, j + 1)].some((v) => v !== gr)) col = 0x8f8c84;
-      } else if (gr === T.PLAZA || gr === T.ROAD || gr === T.STREET) col = shadeRGB(col, ((x0 + i + y0 + j) & 3) === 0 ? -5 : 0);
-      put(c2, col);
-    }
-  }
-  for (let q = 0; q < R.trees.length; q += 2) {
-    const i = R.trees[q]! - x0, j = R.trees[q + 1]! - y0;
-    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-      const a = i + di, b2 = j + dj;
-      if (a < 0 || b2 < 0 || a >= CW || b2 >= CH || R.b[b2 * CW + a]! >= 0) continue;
-      put(b2 * CW + a, di === 0 && dj === 0 ? 0x4f6e35 : Math.abs(di) + Math.abs(dj) === 2 ? GROUND_RGB[R.g[b2 * CW + a]!] ?? 0 : 0x5f8040);
-    }
-  }
+  const img = g.createImageData(R.w, R.h);
+  paintRaster(R, img.data, style);
   g.putImageData(img, 0, 0);
   return cv;
 }

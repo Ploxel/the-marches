@@ -76,7 +76,11 @@ what we could build on it, ranked. Guardrail at the end: the strategy game comes
 1. Shape templates — done: U inns round a stable yard, L corner houses, merchants' houses round a court, halls with
    a tower, the hospital's chapel, sheds behind workshops, round or square towers, roof by region (tile, thatch,
    slate, shingle; from the seed until culture drives it).
-2. Strategy-map view from the tile town.
+2. Strategy-map view from the tile town — done (first pass): from 10 px per map tile, each town is its tile town
+   shrunk to one image (built in a web worker, `src/render/townImage.worker.ts`; the plan drawing shows until it
+   comes). Grass and water are left to the map; farmland ends on whole furlongs, at most two map tiles out; the
+   ground is tinted toward the map's biome colour under the town; lit windows from the houses at night. Hamlets and
+   towns over 16 M tiles keep the plan drawing. `?oldtowns` turns it off.
 3. Chunk format, stable building ids, overrides.
 4. Brushes and editor (rivers too).
 5. Terrain height, regional style, fantasy structures; the rest of this list.

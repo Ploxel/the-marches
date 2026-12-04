@@ -16,7 +16,9 @@
 // only; mid = roofs, streets and fields; near = shadows, ridges, details.
 // Only towns on screen are built at mid and near zoom.
 import { hasDistrict } from "../sim/game/districts";
-import { Container, Graphics, Text, TextStyle } from "pixi.js";
+import { CanvasSource, Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
+import { landColour } from "./terrainTexture";
+import { TownImageJobs, type TownJob, type TownJobResult } from "./townImageJobs";
 import { TOWN_SCALE, circumference, longestEdge, pointInConvex, planTown, splitConvex, type Building, type TownPlan } from "./townPlan";
 import { EMPTY_CELL, ROAD_CELL, lineCells, polyCells, rasterizeTown, toRuns, type TownRaster } from "./townGrid";
 import { PEOPLE_PER_ROOF, WALLED_TIER, roofsOf, townPopulations, townProfile, townSite, settlementTier, type Guild, type TownSite, type TradeKind } from "../sim/game/towns";
@@ -50,6 +52,12 @@ const WINDOW = 0xffd27a;
 const LIGHT = 0xff9a3c;
 /** Synthetic ids for rural hamlets (no holding: they gather at the county seat). */
 const RURAL_ID = 1_000_000;
+/** From this zoom (px per tile) towns are drawn from their 1 m tile town, once built (v0.8). */
+const TILE_LOD = 10;
+/** Tile-town images kept on the GPU at most (least recently drawn go first). */
+const TILE_CACHE = 40;
+/** Population steps a tile town is rebuilt at (8%): a town growing by a few people keeps its image. */
+const POP_STEP = Math.log(1.08);
 
 /** A stable 0..1 per building. */
 const lotHash = (b: { x: number; y: number }) => {
@@ -61,6 +69,8 @@ const lotHash = (b: { x: number; y: number }) => {
 interface Layout {
   plan: TownPlan;
   site: TownSite;
+  /** What the world offers the town (dry land, for the tile town). */
+  geo: DesignGeo;
   /** The plan laid onto the subcell grid. */
   raster: TownRaster;
   /** Cached cell runs (the plan never changes, so neither do these). */
@@ -68,6 +78,15 @@ interface Layout {
 }
 
 /** One drawable settlement: a founded holding, or a rural county's seat hamlet. */
+/** v0.8: a town's tile-town image on the map. */
+interface TileImg {
+  key: string;
+  sprite: Sprite;
+  /** Lit windows, map tiles (x, y pairs). */
+  lights: Float32Array;
+  used: number;
+}
+
 interface Town {
   id: number;
   county: number;
@@ -149,6 +168,13 @@ const nameStyle = new TextStyle({
 export class Markers {
   readonly settlements = new Container();
   private ground = new Graphics(); // fields, streets, urban ground, shadows
+  /** v0.8: towns drawn from their tile town (one image each), between the ground and the roofs. */
+  private tileLayer = new Container();
+  private tileImgs = new Map<number, TileImg>();
+  private tileJobs = new TownImageJobs((r) => this.tileDone(r));
+  private redraws = 0;
+  /** v0.8: draw towns from the tile town up close (off with ?oldtowns). */
+  tileTowns = typeof location === "undefined" || !new URLSearchParams(location.search).has("oldtowns");
   private roofs = new Graphics(); // buildings
   private top = new Graphics(); // walls, towers and banners
   private smoke = new Graphics();
@@ -190,7 +216,7 @@ export class Markers {
   constructor(private state: GameState, private tiles: WorldTiles, private grid: SubGrid) {
     this.settlements.eventMode = "none";
     this.feedback.eventMode = "none";
-    this.settlements.addChild(this.ground, this.roofs, this.top, this.smoke, this.names, this.ghostG);
+    this.settlements.addChild(this.ground, this.tileLayer, this.roofs, this.top, this.smoke, this.names, this.ghostG);
     this.lights.eventMode = "none";
     this.lights.blendMode = "add";
   }
@@ -261,7 +287,7 @@ export class Markers {
     const plan = des
       ? designToPlan(des, geo)
       : planTown({ seed: t.id * 31 + 7, x: t.x, y: t.y, roads: geo.roads, isLand: geo.isLand, isCrossable: geo.isCrossable!, scale: S, seat, rural: t.rural });
-    const layout = { plan, site: townSite(this.state, t.cell), raster: rasterizeTown(plan, (sx, sy) => this.grid.isWaterSub(sx, sy)), runs: new Map<string, number[]>() };
+    const layout = { plan, geo, site: townSite(this.state, t.cell), raster: rasterizeTown(plan, (sx, sy) => this.grid.isWaterSub(sx, sy)), runs: new Map<string, number[]>() };
     this.layouts.set(key, layout);
     if (des) this.lastPlanMs = performance.now() - t0;
     return layout;
@@ -388,6 +414,7 @@ export class Markers {
     const fcx = Math.floor(plan.x * SUB), fcy = Math.floor(plan.y * SUB);
     const inFort = (b: { x: number; y: number }) => !!fort && Math.max(Math.abs(b.x * SUB - fcx), Math.abs(b.y * SUB - fcy)) <= fortR + 3;
     const n = Math.floor(Math.min(bs.length, roofsOf(profile)) * (fort === "castle" ? 0.4 : fort === "temple" ? 0.55 : 1));
+    if (this.tileTowns && !t.rural && pxPerTile >= TILE_LOD && this.tileJobs.available && this.drawTileTown(t, L, kind, seed, fort, has("walls"), pxPerTile, view)) return;
     // Night: about a third of the houses have a lit window; the square keeps a lantern glow.
     {
       const w = Math.max(0.045, 1.6 / pxPerTile);
@@ -607,6 +634,87 @@ export class Markers {
     this.fillCells(this.roofs, white, 0xefe6d2);
     this.fillCells(this.roofs, [scx, scy], 0x5f86a6);
     if (capital && !bs.some((b) => b.landmark)) this.drawBanner(scx, scy - 1, realm.color);
+  }
+
+  /**
+   * v0.8: the town from its 1 m tile town, shrunk to one image (built in a worker; until it comes, and for towns
+   * too big to build whole, the plan drawing stands). Rebuilt when the population moves a step (8%); the old image
+   * shows meanwhile. Returns false when there is nothing to show yet.
+   */
+  private drawTileTown(t: Town, L: Layout, kind: "castle" | "temple" | "city" | undefined, seed: number, fort: "castle" | "temple" | null, walls: boolean, pxPerTile: number, view: { x0: number; y0: number; x1: number; y1: number } | null): boolean {
+    const pop = Math.max(20, Math.round(Math.exp(Math.round(Math.log(Math.max(20, t.pop)) / POP_STEP) * POP_STEP)));
+    const key = `${this.layoutKey(t)}:${pop}`;
+    const im = this.tileImgs.get(t.id);
+    if (im?.key !== key && !this.tileJobs.has(key)) {
+      const mx = view ? (view.x0 + view.x1) / 2 : t.x, my = view ? (view.y0 + view.y1) / 2 : t.y;
+      this.tileJobs.want(key, (t.x - mx) ** 2 + (t.y - my) ** 2, () => this.tileJob(t, L, key, pop, kind, seed, fort, walls));
+    }
+    if (!im) return false;
+    im.sprite.visible = true;
+    im.used = this.redraws;
+    const w = Math.max(0.03, 1.4 / pxPerTile);
+    const p = im.lights;
+    for (let q = 0; q < p.length; q += 2) this.lights.rect(p[q]! - w / 2, p[q + 1]! - w / 2, w, w);
+    if (p.length) this.lights.fill({ color: WINDOW, alpha: 0.85 });
+    return true;
+  }
+
+  /** The worker's job for a town: its plan, inputs as the plan drawing has them, and its water. */
+  private tileJob(t: Town, L: Layout, id: string, pop: number, kind: "castle" | "temple" | "city" | undefined, seed: number, fort: "castle" | "temple" | null, walls: boolean): TownJob {
+    const { plan } = L;
+    const profile = townProfile(pop, seed, kind, L.site);
+    const shown = Math.floor(Math.min(plan.buildings.length, roofsOf(profile)) * (fort === "castle" ? 0.4 : fort === "temple" ? 0.55 : 1));
+    let wall: number[] | null = null;
+    if (plan.wall && plan.wall.pts.length >= 6 && !fort) wall = plan.wall.pts.slice();
+    else if (!t.rural && !fort && (walls || profile.tier >= WALLED_TIER)) {
+      const set = new Set<number>([plan.plaza]);
+      for (let k = 0; k < Math.floor(shown * 0.6); k++) set.add(plan.buildings[k]!.patch);
+      wall = circumference(plan, set);
+    }
+    // Water round the town on the map's own subcells (the tile town reaches a few tiles out).
+    const R = 8;
+    const x0 = Math.floor((t.x - R) * SUB), y0 = Math.floor((t.y - R) * SUB), w = 2 * R * SUB, h = 2 * R * SUB;
+    const bits = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.grid.isWaterSub(x0 + i, y0 + j)) bits[j * w + i] = 1;
+    return { id, input: { plan, shown, population: pop, seed, wall, profile: t.rural ? undefined : profile }, water: { x0, y0, w, h, sub: SUB, bits }, maxPx: 2048, land: landColour(this.state.world, this.tiles, t.x, t.y) };
+  }
+
+  /** A tile town came back from the worker: its image replaces the town's last one. */
+  private tileDone(r: TownJobResult): void {
+    if (!r.ok) return;
+    const id = Number(r.id.split(":")[1]);
+    const { image: im } = r;
+    const cv = document.createElement("canvas");
+    cv.width = im.w;
+    cv.height = im.h;
+    cv.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(im.data), im.w, im.h), 0, 0);
+    const tex = new Texture({ source: new CanvasSource({ resource: cv, autoGenerateMipmaps: true, scaleMode: "linear" }) });
+    const sprite = new Sprite(tex);
+    sprite.position.set(r.cx + im.x0 / r.k, r.cy + im.y0 / r.k);
+    sprite.scale.set(im.f / r.k);
+    sprite.visible = false;
+    const lights = new Float32Array(r.lights.length);
+    for (let q = 0; q < lights.length; q += 2) {
+      lights[q] = r.cx + r.lights[q]! / r.k;
+      lights[q + 1] = r.cy + r.lights[q + 1]! / r.k;
+    }
+    const old = this.tileImgs.get(id);
+    if (old) old.sprite.destroy({ texture: true, textureSource: true });
+    this.tileLayer.addChild(sprite);
+    this.tileImgs.set(id, { key: r.id, sprite, lights, used: this.redraws });
+    this.signature = "";
+  }
+
+  /** Drop the images drawn longest ago beyond the cache size. */
+  private evictTiles(): void {
+    if (this.tileImgs.size <= TILE_CACHE) return;
+    const old = [...this.tileImgs].sort((a, b) => a[1].used - b[1].used);
+    for (let k = 0; k < old.length - TILE_CACHE; k++) {
+      const [id, im] = old[k]!;
+      if (im.used === this.redraws) break;
+      im.sprite.destroy({ texture: true, textureSource: true });
+      this.tileImgs.delete(id);
+    }
   }
 
   /**
@@ -893,6 +1001,9 @@ export class Markers {
     this.top.clear();
     this.chimneys = [];
     this.lights.clear();
+    this.redraws++;
+    for (const im of this.tileImgs.values()) im.sprite.visible = false;
+    this.tileJobs.clear();
     const live = new Set<number>();
     // v0.6: plans are built a few per redraw — the towns nearest the middle of the view get them first
     // (in index order, the town you zoomed onto could wait for dozens of others off screen).
@@ -939,6 +1050,8 @@ export class Markers {
     for (const [id, t] of this.nameTexts) if (!live.has(id)) t.visible = false;
     this.scaleNames(pxPerTile);
     if (this.plansPending) this.signature = ""; // more plans to build: redraw again soon
+    this.tileJobs.pump();
+    this.evictTiles();
   }
 
   /** A settlement under construction: a staked plot with scaffolding. */
