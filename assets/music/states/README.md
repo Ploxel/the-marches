@@ -4,7 +4,7 @@ One theme per great state, from the user (2026-12-04). Kept **outside `public/`*
 `public/audio` whole, so these stay out of the bundle until the MMO/RPG mode uses them.
 Format: audio-only MP4 (AAC 96 kbps), like `public/audio`. The user keeps the original MP3s.
 
-Status: 16 of 17 done; one theme still to be made.
+Status: 16 of 17 done; **Solaria's theme is still to be made** (user, 2026-12-04).
 The mapping below is **proposed from the titles and must be confirmed by the user** ("?" = guess).
 
 | File | State (key in kingdoms-534.json) | Confidence |
@@ -23,5 +23,6 @@ The mapping below is **proposed from the titles and must be confirmed by the use
 | fields-of-old-promise.mp4 | ommelands | ? |
 | rite-of-the-frozen-river.mp4 | suvanto (Sky Faith, lakes) | ? |
 | oaths-of-the-open-sea.mp4 | hvalland (jarls, fjords) | ? |
-| firelight-in-the-hall.mp4 | kholmsk / vellmar / solaria | ? |
-| crown-of-stone.mp4 | kholmsk / vellmar / solaria | ? |
+| firelight-in-the-hall.mp4 | kholmsk (or vellmar) | ? |
+| crown-of-stone.mp4 | vellmar (or kholmsk) | ? |
+| — | solaria | to be made |
