@@ -86,6 +86,12 @@ describe("townTiles (the town on the RPG's 1 m grid)", () => {
     const city = make("river", 30000).t;
     expect(city.landmarks.some((b) => b.kind === "cathedral")).toBe(true);
     expect(city.wards.some((w) => w.church === "friary" || w.church === "abbey")).toBe(true);
+    // The friary and the abbey are built as such (their precinct is kept whole), and can be walked to.
+    const bs = allTileBuildings(city);
+    expect(bs.some((b) => b.kind === "friary")).toBe(true);
+    expect(bs.some((b) => b.kind === "abbey")).toBe(true);
+    const R = Math.ceil(city.radius + 40);
+    expect(tileAccess(city, -R, -R, R, R).unreached.map((b) => `${b.kind}@${b.door}`)).toEqual([]);
   });
 
   it("has a real centre: a square sized to the town with a town hall on it", () => {

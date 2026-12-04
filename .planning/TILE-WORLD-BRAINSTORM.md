@@ -37,6 +37,24 @@ what we could build on it, ranked. Guardrail at the end: the strategy game comes
   - war damage stays on the map.
 - **Street life cues:** market stalls on market day, carts, lamps, smoke from chimneys, mill sails turning.
 
+## More ideas (added after review)
+- **Building catalogue as data:** `BUILDING_TYPES` in `townTiles.ts` is the registry: label, group, stone, door,
+  night light, roof colour. A new type is a row there and a placement rule. Next step: a shape template per type
+  (L-house, U-shaped inn round a yard, courtyard house, hall with porch, round tower) instead of rect + wing. The lab's
+  `view=catalog` shows every type at one scale beside the player's 1 m tile.
+- **Brushes and editor** (roadmap step 3): zone and ward paint, road brush by type, building place, draw, fill and
+  swap, walls and towers, regenerate area, lock, undo. Edits are saved as overrides (foundation step 4), so they
+  survive regeneration.
+- **Regional style from the map's culture and biome:** roofs of thatch, tile, slate or shingle; stone or timber;
+  walls of wood (palisade) or stone. The same town reads differently in the north and the south.
+- **Terrain height:** the castle on the rise, terraces on slopes, streets that follow contours. The map has
+  heights; the tile grid ignores them today.
+- **History layers:** an older wall line becomes a ring street, a ruined tower, an abandoned quarter. The town
+  shows its past and grows outward the way real ones did.
+- **Quarters with identity:** tanners and dyers downstream, a butchers' row, a Jewish or foreign merchants'
+  quarter, a red-light lane by the gate; named streets and districts for quests and NPC addresses.
+- **Heraldry on the ground:** banners on the town hall, keep and guildhalls, using the existing shader heraldry.
+
 ## Hooks into the simulation (why this matters to the game)
 - **Buildings → economy:** the workshops and shops a town has are its production. The tile town's trade mix should
   come from, and feed, `sim` (today it only reads the profile).

@@ -33,17 +33,49 @@ const WAY = new Set<number>([T.ROAD, T.STREET, T.ALLEY, T.PLAZA, T.LANE, T.QUAY,
 /** Ground nobody walks on. */
 export const SOLID = new Set<number>([T.WATER, T.WALL, T.DITCH, T.BUILDING, T.WELL, T.FOUNTAIN]);
 
-export type TileKind =
-  | "house" | "hovel" | "cottage" | "shop" | "workshop" | "tavern" | "warehouse" | "farmhouse" | "barn" | "shed"
-  | "barracks" | "church" | "cathedral" | "friary" | "abbey" | "townhall" | "markethall" | "keep" | "castlehall"
-  | "curtain" | "tower" | "gatehouse" | "windmill" | "guildhall" | "watermill" | "courthouse" | "hospital" | "granary"
-  | "customs" | "mint" | "school" | "bathhouse";
-export const STONE_KINDS = new Set<TileKind>([
-  "church", "cathedral", "friary", "abbey", "townhall", "markethall", "keep", "castlehall", "curtain", "tower", "gatehouse", "guildhall",
-  "courthouse", "hospital", "customs", "mint", "school", "bathhouse",
-]);
+/**
+ * The building catalogue: one row per kind. Adding a kind = a row here (and a rule that places it).
+ * stone: masonry (drawn grey, no lodgers); door: has its own door; lit: chance of a light at night; roof: colour;
+ * group: how the catalogue sorts it.
+ */
+export const BUILDING_TYPES = {
+  house: { label: "Row house", group: "homes", stone: false, door: true, lit: 0.5, roof: 0xa8604a },
+  hovel: { label: "Hovel", group: "homes", stone: false, door: true, lit: 0.3, roof: 0x9a7f60 },
+  cottage: { label: "Cottage", group: "homes", stone: false, door: true, lit: 0.4, roof: 0xb48c58 },
+  farmhouse: { label: "Farmhouse", group: "homes", stone: false, door: true, lit: 0.5, roof: 0xb08a58 },
+  shop: { label: "Shop", group: "trade", stone: false, door: true, lit: 0.45, roof: 0xb4674a },
+  workshop: { label: "Workshop", group: "trade", stone: false, door: true, lit: 0.3, roof: 0x8d5c40 },
+  tavern: { label: "Inn / tavern", group: "trade", stone: false, door: true, lit: 1, roof: 0xbf7f3e },
+  warehouse: { label: "Warehouse", group: "trade", stone: false, door: true, lit: 0.08, roof: 0x7d6a54 },
+  watermill: { label: "Watermill", group: "trade", stone: false, door: true, lit: 0.2, roof: 0x9a7b55 },
+  windmill: { label: "Windmill", group: "trade", stone: false, door: true, lit: 0, roof: 0xd7d0c0 },
+  granary: { label: "Granary", group: "trade", stone: false, door: true, lit: 0.05, roof: 0xa0804e },
+  barn: { label: "Barn", group: "trade", stone: false, door: false, lit: 0, roof: 0x96784c },
+  shed: { label: "Shed", group: "trade", stone: false, door: false, lit: 0, roof: 0x8a7458 },
+  townhall: { label: "Town hall", group: "civic", stone: true, door: true, lit: 0.5, roof: 0x9a8f86 },
+  markethall: { label: "Market hall", group: "civic", stone: true, door: true, lit: 0.15, roof: 0xa98b6a },
+  guildhall: { label: "Guildhall", group: "civic", stone: true, door: true, lit: 0.4, roof: 0x9c8a7a },
+  courthouse: { label: "Courthouse & gaol", group: "civic", stone: true, door: true, lit: 0.3, roof: 0x8f8a84 },
+  hospital: { label: "Hospital", group: "civic", stone: true, door: true, lit: 0.8, roof: 0x9b9890 },
+  customs: { label: "Customs house", group: "civic", stone: true, door: true, lit: 0.3, roof: 0x8a8e86 },
+  mint: { label: "Mint", group: "civic", stone: true, door: true, lit: 0.5, roof: 0x8c8478 },
+  school: { label: "School", group: "civic", stone: true, door: true, lit: 0.3, roof: 0x96908a },
+  bathhouse: { label: "Bathhouse", group: "civic", stone: true, door: true, lit: 0.6, roof: 0x8d9aa0 },
+  church: { label: "Parish church", group: "church", stone: true, door: true, lit: 0.35, roof: 0x8e949c },
+  friary: { label: "Friary", group: "church", stone: true, door: true, lit: 0.5, roof: 0x939aa1 },
+  abbey: { label: "Abbey", group: "church", stone: true, door: true, lit: 0.6, roof: 0x8c939b },
+  cathedral: { label: "Cathedral", group: "church", stone: true, door: true, lit: 0.7, roof: 0x868d97 },
+  keep: { label: "Keep", group: "defence", stone: true, door: true, lit: 0.8, roof: 0x777d85 },
+  castlehall: { label: "Castle hall", group: "defence", stone: true, door: true, lit: 0.9, roof: 0x858b93 },
+  curtain: { label: "Curtain wall", group: "defence", stone: true, door: false, lit: 0, roof: 0x6f757c },
+  tower: { label: "Tower", group: "defence", stone: true, door: false, lit: 0.25, roof: 0x7b8189 },
+  gatehouse: { label: "Gatehouse", group: "defence", stone: true, door: false, lit: 1, roof: 0x737980 },
+  barracks: { label: "Barracks", group: "defence", stone: false, door: true, lit: 0.7, roof: 0x8a4f42 },
+} as const satisfies Record<string, { label: string; group: string; stone: boolean; door: boolean; lit: number; roof: number }>;
+export type TileKind = keyof typeof BUILDING_TYPES;
+export const STONE_KINDS = new Set<TileKind>((Object.keys(BUILDING_TYPES) as TileKind[]).filter((k) => BUILDING_TYPES[k].stone));
 /** Buildings without a door of their own (entered through something else, or not at all). */
-export const NO_DOOR_KINDS = new Set<TileKind>(["curtain", "tower", "gatehouse", "shed", "barn"]);
+export const NO_DOOR_KINDS = new Set<TileKind>((Object.keys(BUILDING_TYPES) as TileKind[]).filter((k) => !BUILDING_TYPES[k].door));
 
 export interface TileBuilding {
   /** Rectangles x, y, w, h (tiles, from the town centre). The first is the main body. */
@@ -1135,6 +1167,49 @@ function buildDistrict(town: TileTown, wi: number): District {
   const rule0 = ZONES[wd.zone];
   const blocks: Int32Array[] = [];
   const free = (c: number) => own[c] === 1 && g[c] === T.GRASS;
+  // A friary or abbey needs its precinct whole: reserve it before the ward is cut into blocks, nearest the middle,
+  // with an alley round it.
+  let precinct: Int32Array | null = null;
+  if (wd.church === "friary" || wd.church === "abbey") {
+    const pw = wd.church === "friary" ? 70 : 84, ph = wd.church === "friary" ? 50 : 60, ring = 3;
+    const sat = new Int32Array((w + 1) * (h + 1));
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) sat[(j + 1) * (w + 1) + i + 1] = (free(j * w + i) ? 1 : 0) + sat[j * (w + 1) + i + 1]! + sat[(j + 1) * (w + 1) + i]! - sat[j * (w + 1) + i]!;
+    const sum = (i: number, j: number, a: number, b: number) => sat[(j + b) * (w + 1) + i + a]! - sat[j * (w + 1) + i + a]! - sat[(j + b) * (w + 1) + i]! + sat[j * (w + 1) + i]!;
+    let best = Infinity, bi = -1, bj = -1, bw = 0, bh = 0;
+    for (const [a, b] of [[pw, ph], [ph, pw]] as const) for (let j = 0; j + b <= h; j += 2) for (let i = 0; i + a <= w; i += 2) {
+      if (sum(i, j, a, b) !== a * b) continue;
+      const d = Math.hypot(x0 + i + a / 2 - wd.cx, y0 + j + b / 2 - wd.cy);
+      if (d < best) [best, bi, bj, bw, bh] = [d, i, j, a, b];
+    }
+    if (bi >= 0) {
+      const cells: number[] = [];
+      for (let j = bj; j < bj + bh; j++) for (let i = bi; i < bi + bw; i++) {
+        const c = j * w + i;
+        if (i < bi + ring || j < bj + ring || i >= bi + bw - ring || j >= bj + bh - ring) g[c] = T.ALLEY;
+        else {
+          g[c] = T.CHURCHYARD;
+          cells.push(c);
+        }
+      }
+      precinct = Int32Array.from(cells);
+      // Lanes from the middle of each side out to the nearest street, so the precinct is never shut in.
+      for (const [di, dj, si, sj] of [[-1, 0, bi, bj + (bh >> 1)], [1, 0, bi + bw - 1, bj + (bh >> 1)], [0, -1, bi + (bw >> 1), bj], [0, 1, bi + (bw >> 1), bj + bh - 1]] as const) {
+        for (let t = 1; t < 400; t++) {
+          const i = si + di * t, j = sj + dj * t;
+          if (i < 1 || j < 1 || i >= w - 1 || j >= h - 1) break;
+          let any = false;
+          for (let o = -1; o <= 1; o++) {
+            const c = (j + (di ? o : 0)) * w + i + (dj ? o : 0);
+            if (free(c)) {
+              g[c] = T.ALLEY;
+              any = true;
+            }
+          }
+          if (!any) break;
+        }
+      }
+    }
+  }
   const seeds: number[] = [];
   for (let c = 0; c < w * h; c++) if (free(c)) seeds.push(c);
   const mark = new Int32Array(w * h).fill(-1);
@@ -1207,7 +1282,10 @@ function buildDistrict(town: TileTown, wi: number): District {
 
   // Which block gets the church: a big one near the ward's middle.
   let churchBlock = -1;
-  if (wd.church) {
+  if (precinct) {
+    churchBlock = blocks.length;
+    blocks.push(precinct);
+  } else if (wd.church) {
     const need = wd.church === "parish" ? 1100 : wd.church === "friary" ? 2400 : 4500;
     let best = Infinity;
     let big = 0;
@@ -1601,6 +1679,18 @@ function streetTrades(R: Raster, zone: Zone, homes: number[], r: () => number): 
   }
 }
 
+/** Do two buildings share a wall at least 3 m long? */
+function touches(a: TileBuilding, b: TileBuilding): boolean {
+  for (let p = 0; p < a.rects.length; p += 4) for (let q = 0; q < b.rects.length; q += 4) {
+    const ax = a.rects[p]!, ay = a.rects[p + 1]!, aw = a.rects[p + 2]!, ah = a.rects[p + 3]!;
+    const bx = b.rects[q]!, by = b.rects[q + 1]!, bw = b.rects[q + 2]!, bh = b.rects[q + 3]!;
+    const oy = Math.min(ay + ah, by + bh) - Math.max(ay, by), ox = Math.min(ax + aw, bx + bw) - Math.max(ax, bx);
+    if ((ax + aw === bx || bx + bw === ax) && oy >= 3) return true;
+    if ((ay + ah === by || by + bh === ay) && ox >= 3) return true;
+  }
+  return false;
+}
+
 /** The ward's public buildings take its biggest homes on a good way (customs on the quay). */
 function civicIn(R: Raster, wd: Ward, homes: number[], r: () => number): void {
   for (const kind of wd.civic) {
@@ -1616,7 +1706,20 @@ function civicIn(R: Raster, wd: Ward, homes: number[], r: () => number): void {
       if (s2 > score) [score, best] = [s2, q];
     }
     if (best < 0) break;
-    const b = R.bs[homes.splice(best, 1)[0]!]!;
+    const id = homes.splice(best, 1)[0]!;
+    const b = R.bs[id]!;
+    // A hall takes in its neighbours on the street: a public building is two to four house plots wide.
+    const more = kind === "hospital" ? 3 : kind === "guildhall" || kind === "courthouse" ? 2 : 1;
+    for (let m = 0; m < more; m++) {
+      const q = homes.findIndex((h2) => {
+        const n = R.bs[h2]!;
+        return (n.kind === "house" || n.kind === "hovel" || n.kind === "cottage") && touches(b, n);
+      });
+      if (q < 0) break;
+      const n = R.bs[homes.splice(q, 1)[0]!]!;
+      for (let k = 0; k < n.rects.length; k += 4) fillRect(R, n.rects[k]!, n.rects[k + 1]!, n.rects[k + 2]!, n.rects[k + 3]!, (c) => (R.b[c] = id));
+      b.rects.push(...n.rects);
+    }
     b.kind = kind;
     b.storeys = Math.max(b.storeys, kind === "granary" ? 3 : 2);
     b.people = kind === "hospital" ? 12 : 2;
@@ -1721,21 +1824,13 @@ export function tileAccess(town: TileTown, x0: number, y0: number, x1: number, y
   return { R, total, unreached };
 }
 
-/** How likely a building shows a light at night, by kind (homes some, inns always, barns never). */
-const LIT: Partial<Record<TileKind, number>> = {
-  house: 0.5, hovel: 0.3, cottage: 0.4, shop: 0.45, workshop: 0.3, tavern: 1, warehouse: 0.08, farmhouse: 0.5, barracks: 0.7,
-  church: 0.35, cathedral: 0.7, friary: 0.5, abbey: 0.6, townhall: 0.5, markethall: 0.15, keep: 0.8, castlehall: 0.9,
-  gatehouse: 1, tower: 0.25, guildhall: 0.4, watermill: 0.2, courthouse: 0.3, hospital: 0.8, granary: 0.05, customs: 0.3,
-  mint: 0.5, school: 0.3, bathhouse: 0.6,
-};
-
 /**
  * Lit windows at night (x, y pairs in metres, on the building's edge): deterministic per building and night
  * (`night` varies which houses are up late). No real light: a cue for the renderer.
  */
 export function buildingLights(b: TileBuilding, night = 0): number[] {
   const x = b.rects[0]!, y = b.rects[1]!, w = b.rects[2]!, h = b.rects[3]!;
-  const p = LIT[b.kind] ?? 0;
+  const p: number = BUILDING_TYPES[b.kind].lit;
   if (!p || hash(x, y, 4099 + night) >= p) return [];
   const out: number[] = [];
   const n = Math.min(b.kind === "tavern" || b.kind === "cathedral" || b.kind === "castlehall" ? 5 : 3, 1 + Math.floor((w + h) / 9));

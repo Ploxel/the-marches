@@ -18,7 +18,7 @@ import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "
 import { settlementTier, tierName, townProfile, worldTownSite } from "../sim/game/towns";
 import { runLab, type LabRun, type LabSettings } from "./run";
 import { accessReport } from "../render/townWalk";
-import { buildingLights, STONE_KINDS, T, tileAccess, tileDry, tileTown, tileWindow, type Raster, type TileBuilding, type TileKind, type TileTown } from "../render/townTiles";
+import { allTileBuildings, BUILDING_TYPES, buildingLights, STONE_KINDS, T, tileAccess, tileDry, tileTown, tileWindow, type Raster, type TileBuilding, type TileKind, type TileTown } from "../render/townTiles";
 import { buildingsOf, fineTown, STONE, type BuildingKind, type FineBuilding, type FineTown, type Zone } from "../render/townFine";
 import { subcellMetres, type PlanStats } from "./stats";
 import { SYNTHETIC, syntheticSite, type Site, type SyntheticKind } from "./terrain";
@@ -36,7 +36,7 @@ interface Config extends LabSettings {
   grid: number;
   roads: number;
   riverWidth: number;
-  view: "plan" | "raster" | "real" | "vector";
+  view: "plan" | "raster" | "real" | "vector" | "catalog";
   zoom: number; // px per tile; 0 = fit
   layers: Layer[];
 }
@@ -233,7 +233,7 @@ function control(): void {
   }
   side.append(Object.assign(document.createElement("h2"), { textContent: "View" }));
   sel("grid", ["1", "4", "9", "16"], "Seeds side by side");
-  sel("view", ["plan", "raster", "real", "vector"], "Map plan (polygons), the subcell grid the game lays it on, the town at real scale on the RPG's 1 m tile grid, or the older vector version");
+  sel("view", ["plan", "raster", "real", "vector", "catalog"], "Map plan (polygons), the subcell grid the game lays it on, the town at real scale on the RPG's 1 m tile grid, the older vector version, or a catalogue of the tile town's building types at one scale");
   num("zoom", 0, 2000, 10, "Pixels per tile (0 = fit). 1 tile = 4 km");
   const layers = document.createElement("div");
   layers.className = "layers";
@@ -440,7 +440,8 @@ function draw(): void {
       im.onload = () => g.drawImage(im, 0, 0, w, h);
       im.src = b.img;
     } else {
-      if (cfg.view === "real") {
+      if (cfg.view === "catalog") paintCatalog(g, tilesOf(r.run, r.seed).town, w, h);
+      else if (cfg.view === "real") {
         const t = tilesOf(r.run, r.seed).town;
         const fit = Math.min(w, h) / (Math.max(60, t.radius) * 2 * 1.12);
         if (focus >= 0 && !view.k) view = { cx: 0, cy: 0, k: fit };
@@ -469,7 +470,7 @@ function draw(): void {
       `<b>seed ${r.seed}</b> <code>${r.run.hash}</code> · plan ${r.run.planMs.toFixed(1)} ms + raster ${r.run.rasterMs.toFixed(1)} ms<br>` +
       `${s.shown}/${s.lots} lots shown · lot ~${s.lotSideM} m (${s.lotAreaM2.toLocaleString()} m²) · span ${s.spanKm} km · built ${s.builtKm2} km² · roads ${s.roadKm} km` +
       `${s.unplaced ? ` · <span class="changed">${s.unplaced} lots unplaced</span>` : ""}${r.run.cells.length > 1 ? ` · ${r.run.cells.length} cells` : ""}${diff ? `<br>${diff}` : ""}`;
-    if (cfg.view === "real") {
+    if (cfg.view === "real" || cfg.view === "catalog") {
       const f = tilesOf(r.run, r.seed);
       const t = f.town;
       cap.innerHTML =
@@ -1088,13 +1089,7 @@ const GROUND_RGB: Record<number, number> = {
   [T.DITCH]: 0x5f8ca8, [T.BRIDGE]: 0xa08058, [T.QUAY]: 0xcbbf9f, [T.BUILDING]: 0x885544, [T.CHURCHYARD]: 0xa1b97b, [T.LANE]: 0xd5c8a4,
   [T.DIRT]: 0xc4ad7f, [T.TRACK]: 0xb9a57a, [T.WELL]: 0x5d7f9c, [T.FOUNTAIN]: 0x7aa6c8, [T.FALLOW]: 0xb7b27a, [T.WOODBRIDGE]: 0x9a7550,
 };
-const ROOF_RGB: Record<TileKind, number> = {
-  house: 0xa8604a, hovel: 0x9a7f60, cottage: 0xb48c58, shop: 0xb4674a, workshop: 0x8d5c40, tavern: 0xbf7f3e, warehouse: 0x7d6a54,
-  farmhouse: 0xb08a58, barn: 0x96784c, shed: 0x8a7458, barracks: 0x8a4f42, church: 0x8e949c, cathedral: 0x868d97, friary: 0x939aa1,
-  abbey: 0x8c939b, townhall: 0x9a8f86, markethall: 0xa98b6a, keep: 0x777d85, castlehall: 0x858b93, curtain: 0x6f757c, tower: 0x7b8189,
-  gatehouse: 0x737980, windmill: 0xd7d0c0, guildhall: 0x9c8a7a, watermill: 0x9a7b55, courthouse: 0x8f8a84, hospital: 0x9b9890,
-  granary: 0xa0804e, customs: 0x8a8e86, mint: 0x8c8478, school: 0x96908a, bathhouse: 0x8d9aa0,
-};
+const ROOF_RGB = Object.fromEntries(Object.entries(BUILDING_TYPES).map(([k, v]) => [k, v.roof])) as Record<TileKind, number>;
 const GROUND_NAME = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])) as Record<number, string>;
 const CHUNK = 128;
 const tileChunks = new WeakMap<TileTown, Map<string, { cv: HTMLCanvasElement; R: Raster }>>();
@@ -1113,11 +1108,19 @@ function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement
   if (c) return c;
   const x0 = cx * CHUNK, y0 = cy * CHUNK;
   const R = tileWindow(t, x0, y0, x0 + CHUNK, y0 + CHUNK);
+  c = { cv: rasterCanvas(R), R };
+  m.set(key, c);
+  return c;
+}
+
+/** Any window of tiles as an image, one pixel per tile: grounds, roofs with a ridge and an outline, trees. */
+function rasterCanvas(R: Raster): HTMLCanvasElement {
+  const x0 = R.x0, y0 = R.y0, CW = R.w, CH = R.h;
   const cv = document.createElement("canvas");
-  cv.width = CHUNK;
-  cv.height = CHUNK;
+  cv.width = CW;
+  cv.height = CH;
   const g = cv.getContext("2d")!;
-  const img = g.createImageData(CHUNK, CHUNK);
+  const img = g.createImageData(CW, CH);
   const px = img.data;
   const put = (i: number, rgb: number) => {
     px[i * 4] = rgb >> 16;
@@ -1125,8 +1128,8 @@ function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement
     px[i * 4 + 2] = rgb & 255;
     px[i * 4 + 3] = 255;
   };
-  for (let j = 0; j < CHUNK; j++) for (let i = 0; i < CHUNK; i++) {
-    const c2 = j * CHUNK + i, gr = R.g[c2]!, bi = R.b[c2]!;
+  for (let j = 0; j < CH; j++) for (let i = 0; i < CW; i++) {
+    const c2 = j * CW + i, gr = R.g[c2]!, bi = R.b[c2]!;
     if (bi >= 0) {
       const b = R.bs[bi]!, x = x0 + i, y = y0 + j;
       let col = ROOF_RGB[b.kind];
@@ -1151,14 +1154,14 @@ function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement
       let col = GROUND_RGB[gr] ?? 0xff00ff;
       // Bridge parapets, and a faint tile texture on paving.
       if (gr === T.BRIDGE || gr === T.WOODBRIDGE) {
-        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CHUNK || b2 >= CHUNK ? gr : R.g[b2 * CHUNK + a]!);
+        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CW || b2 >= CH ? gr : R.g[b2 * CW + a]!);
         const deck = (v: number) => v === gr || v === T.ROAD || v === T.DIRT;
         if ([nb(i - 1, j), nb(i + 1, j), nb(i, j - 1), nb(i, j + 1)].some((v) => !deck(v))) col = gr === T.BRIDGE ? 0x8a8a86 : 0x6e5536;
         else if (gr === T.BRIDGE) col = 0xb3aa98;
         else if ((x0 + i + y0 + j) % 2) col = shadeRGB(col, -8);
       } else if (gr === T.FIELD || gr === T.FIELD2) col = shadeRGB(col, (x0 + i + y0 + j) % 3 === 0 ? -9 : 0);
       else if (gr === T.FOUNTAIN || gr === T.WELL) {
-        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CHUNK || b2 >= CHUNK ? gr : R.g[b2 * CHUNK + a]!);
+        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CW || b2 >= CH ? gr : R.g[b2 * CW + a]!);
         if ([nb(i - 1, j), nb(i + 1, j), nb(i, j - 1), nb(i, j + 1)].some((v) => v !== gr)) col = 0x8f8c84;
       } else if (gr === T.PLAZA || gr === T.ROAD || gr === T.STREET) col = shadeRGB(col, ((x0 + i + y0 + j) & 3) === 0 ? -5 : 0);
       put(c2, col);
@@ -1168,14 +1171,12 @@ function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement
     const i = R.trees[q]! - x0, j = R.trees[q + 1]! - y0;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const a = i + di, b2 = j + dj;
-      if (a < 0 || b2 < 0 || a >= CHUNK || b2 >= CHUNK || R.b[b2 * CHUNK + a]! >= 0) continue;
-      put(b2 * CHUNK + a, di === 0 && dj === 0 ? 0x4f6e35 : Math.abs(di) + Math.abs(dj) === 2 ? GROUND_RGB[R.g[b2 * CHUNK + a]!] ?? 0 : 0x5f8040);
+      if (a < 0 || b2 < 0 || a >= CW || b2 >= CH || R.b[b2 * CW + a]! >= 0) continue;
+      put(b2 * CW + a, di === 0 && dj === 0 ? 0x4f6e35 : Math.abs(di) + Math.abs(dj) === 2 ? GROUND_RGB[R.g[b2 * CW + a]!] ?? 0 : 0x5f8040);
     }
   }
   g.putImageData(img, 0, 0);
-  c = { cv, R };
-  m.set(key, c);
-  return c;
+  return cv;
 }
 
 /**
@@ -1229,6 +1230,102 @@ function drawScale(g: CanvasRenderingContext2D, t: TileTown, k: number): void {
   g.font = `${12 / k}px sans-serif`;
   g.fillStyle = "#1a1208";
   g.fillText("player (1 tile = 1 m)", px - 1, py - 1.2);
+}
+
+/** One example of each building type the town has (the one nearest the median size), drawn in its surroundings. */
+const catalogCache = new WeakMap<TileTown, { kind: TileKind; b: TileBuilding; n: number; cv: HTMLCanvasElement }[]>();
+function catalogOf(t: TileTown) {
+  let c = catalogCache.get(t);
+  if (c) return c;
+  const all = t.complete ? allTileBuildings(t) : [...t.landmarks, ...tileWindow(t, -400, -400, 400, 400).bs];
+  const by = new Map<TileKind, TileBuilding[]>();
+  for (const b of new Set(all)) {
+    const l = by.get(b.kind) ?? [];
+    l.push(b);
+    by.set(b.kind, l);
+  }
+  const area = (b: TileBuilding) => b.rects.reduce((a, _, q) => (q % 4 === 2 ? a + b.rects[q]! * b.rects[q + 1]! : a), 0);
+  c = [];
+  for (const kind of Object.keys(BUILDING_TYPES) as TileKind[]) {
+    const l = by.get(kind);
+    if (!l?.length) continue;
+    const sorted = l.slice().sort((a, b) => area(a) - area(b));
+    const b = sorted[Math.floor(sorted.length / 2)]!;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let q = 0; q < b.rects.length; q += 4) {
+      x0 = Math.min(x0, b.rects[q]!);
+      y0 = Math.min(y0, b.rects[q + 1]!);
+      x1 = Math.max(x1, b.rects[q]! + b.rects[q + 2]!);
+      y1 = Math.max(y1, b.rects[q + 1]! + b.rects[q + 3]!);
+    }
+    const m = 4;
+    c.push({ kind, b, n: l.length, cv: rasterCanvas(tileWindow(t, x0 - m, y0 - m, x1 + m, y1 + m)) });
+  }
+  catalogCache.set(t, c);
+  return c;
+}
+
+/** Every building type side by side at one scale (pixels per metre), with the player's 1 m tile to compare. */
+function paintCatalog(g: CanvasRenderingContext2D, t: TileTown, w: number, h: number): void {
+  const items = catalogOf(t);
+  g.fillStyle = "#2a2219";
+  g.fillRect(0, 0, w, h);
+  const LAB = 30, GAP = 10;
+  const layout = (s: number) => {
+    let x = GAP, y = GAP, row = 0;
+    const at: { x: number; y: number; cw: number }[] = [];
+    for (const it of [null, ...items]) {
+      const iw = it ? it.cv.width * s : 12 * s, ih = it ? it.cv.height * s : 12 * s;
+      const cw = Math.max(iw, 96);
+      if (x + cw > w - GAP && x > GAP) [x, y, row] = [GAP, y + row + LAB + GAP, 0];
+      at.push({ x, y, cw });
+      x += cw + GAP;
+      row = Math.max(row, ih);
+    }
+    return { at, bottom: y + row + LAB };
+  };
+  let s = 8;
+  for (const v of [8, 6, 5, 4, 3, 2.5, 2, 1.5, 1.2, 1]) {
+    s = v;
+    if (layout(v).bottom <= h) break;
+  }
+  const { at } = layout(s);
+  g.imageSmoothingEnabled = false;
+  g.font = "11px sans-serif";
+  // The player: one tile in a 12 × 12 m patch.
+  const p0 = at[0]!;
+  g.fillStyle = "#a9bd7e";
+  g.fillRect(p0.x, p0.y, 12 * s, 12 * s);
+  g.fillStyle = "#2f4f8f";
+  g.fillRect(p0.x + 5.5 * s, p0.y + 5.5 * s, Math.max(1, s), Math.max(1, s));
+  g.strokeStyle = "#e03030";
+  g.lineWidth = 1;
+  g.strokeRect(p0.x + 5.5 * s - 0.5, p0.y + 5.5 * s - 0.5, Math.max(1, s) + 1, Math.max(1, s) + 1);
+  g.fillStyle = "#efe5cf";
+  g.fillText("Player: 1 tile = 1 m", p0.x, p0.y + 12 * s + 13);
+  g.fillText(`${s} px per metre`, p0.x, p0.y + 12 * s + 26);
+  items.forEach((it, i) => {
+    const a = at[i + 1]!, b = it.b;
+    g.drawImage(it.cv, a.x, a.y, it.cv.width * s, it.cv.height * s);
+    const ty = a.y + it.cv.height * s;
+    g.fillStyle = "#efe5cf";
+    g.fillText(`${BUILDING_TYPES[it.kind].label} ×${it.n}`, a.x, ty + 13);
+    g.fillStyle = "#b9ab8e";
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity, ar = 0;
+    for (let q = 0; q < b.rects.length; q += 4) {
+      bx0 = Math.min(bx0, b.rects[q]!);
+      by0 = Math.min(by0, b.rects[q + 1]!);
+      bx1 = Math.max(bx1, b.rects[q]! + b.rects[q + 2]!);
+      by1 = Math.max(by1, b.rects[q + 1]! + b.rects[q + 3]!);
+      ar += b.rects[q + 2]! * b.rects[q + 3]!;
+    }
+    g.fillText(`${bx1 - bx0}×${by1 - by0} m · ${ar} m² · ${b.storeys} st.`, a.x, ty + 26);
+  });
+  const missing = (Object.keys(BUILDING_TYPES) as TileKind[]).filter((k) => !items.some((it) => it.kind === k));
+  if (missing.length) {
+    g.fillStyle = "#b9ab8e";
+    g.fillText(`Not in this town: ${missing.map((k) => BUILDING_TYPES[k].label).join(", ")}`, GAP, h - 8);
+  }
 }
 
 const tileAccessCache = new WeakMap<TileTown, { key: string; rep: ReturnType<typeof tileAccess> }>();
