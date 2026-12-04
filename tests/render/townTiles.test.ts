@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runLab } from "../../src/lab/run";
 import { syntheticSite } from "../../src/lab/terrain";
-import { allTileBuildings, NO_DOOR_KINDS, SOLID, T, tileAccess, tileTown, tileWindow, type TileTown } from "../../src/render/townTiles";
+import { allTileBuildings, buildingLights, NO_DOOR_KINDS, SOLID, T, tileAccess, tileTown, tileWindow, type TileTown } from "../../src/render/townTiles";
 import { townProfile } from "../../src/sim/game/towns";
 import type { SeatKind } from "../../src/sim/world/townDesign";
 
@@ -114,9 +114,9 @@ describe("townTiles (the town on the RPG's 1 m grid)", () => {
     let bridges = 0, stair = 0;
     for (let j = 1; j < W.h - 1; j++) for (let i = 1; i < W.w - 1; i++) {
       const c = j * W.w + i;
-      if (W.g[c] !== T.BRIDGE) continue;
+      if (W.g[c] !== T.BRIDGE && W.g[c] !== T.WOODBRIDGE) continue;
       bridges++;
-      const ok = (d: number) => W.g[c + d] === T.BRIDGE || W.g[c + d] === T.ROAD;
+      const ok = (d: number) => W.g[c + d] === W.g[c] || W.g[c + d] === T.ROAD || W.g[c + d] === T.DIRT;
       if (!(ok(1) && ok(-1)) && !(ok(W.w) && ok(-W.w))) stair++;
     }
     expect(bridges).toBeGreaterThan(50);
@@ -140,5 +140,43 @@ describe("townTiles (the town on the RPG's 1 m grid)", () => {
     expect(performance.now() - t0).toBeLessThan(3000);
     expect(W.bs.length).toBeGreaterThan(100);
     for (const b of W.bs) if (!NO_DOOR_KINDS.has(b.kind)) expect(b.door).not.toBeNull();
+  });
+
+  it("has a working town: shops and workshops, public buildings, wells, a fountain", () => {
+    const { t } = make("river", 30000);
+    const bs = allTileBuildings(t);
+    const n = (k: string) => bs.filter((b) => b.kind === k).length;
+    const homes = n("house") + n("hovel") + n("cottage");
+    const trade = n("shop") + n("workshop") + n("tavern");
+    expect(trade / (trade + homes)).toBeGreaterThan(0.15);
+    expect(trade / (trade + homes)).toBeLessThan(0.5);
+    for (const k of ["guildhall", "courthouse", "hospital", "granary"]) expect(n(k), k).toBeGreaterThan(0);
+    const W = tileWindow(t, -300, -300, 300, 300);
+    expect(W.g.filter((v) => v === T.WELL).length).toBeGreaterThan(20);
+    expect(W.g.filter((v) => v === T.FOUNTAIN).length).toBeGreaterThan(0);
+  });
+
+  it("farms a finite country: furlongs with tracks, windmills and farmsteads in them, woods beyond", () => {
+    const { t } = make("river", 10000);
+    expect(t.fields).toBeGreaterThan(t.radius + 150);
+    expect(t.fields).toBeLessThan(t.radius + 750);
+    expect(t.landmarks.filter((b) => b.kind === "windmill").length).toBeGreaterThanOrEqual(2);
+    expect(t.landmarks.filter((b) => b.kind === "farmhouse").length).toBeGreaterThanOrEqual(5);
+    for (const b of t.landmarks) if (b.kind === "windmill") expect(Math.hypot(b.rects[0]!, b.rects[1]!)).toBeGreaterThan(t.radius);
+    const f = Math.round(t.fields);
+    const near = tileWindow(t, f - 300, -60, f - 100, 60), far = tileWindow(t, f + 150, -60, f + 350, 60);
+    const fieldShare = (W: { g: Uint8Array }) => W.g.filter((v) => v === T.FIELD || v === T.FIELD2 || v === T.FALLOW).length / W.g.length;
+    expect(fieldShare(near)).toBeGreaterThan(fieldShare(far));
+    expect(far.trees.length).toBeGreaterThan(near.trees.length);
+  });
+
+  it("lights some windows at night, the same each time, never in a barn", () => {
+    const { t } = make("river", 10000);
+    const bs = allTileBuildings(t);
+    const lit = bs.filter((b) => buildingLights(b).length > 0);
+    expect(lit.length / bs.length).toBeGreaterThan(0.2);
+    expect(lit.length / bs.length).toBeLessThan(0.8);
+    for (const b of bs) expect(buildingLights(b)).toEqual(buildingLights(b));
+    for (const b of bs) if (b.kind === "barn" || b.kind === "shed" || b.kind === "windmill") expect(buildingLights(b)).toEqual([]);
   });
 });

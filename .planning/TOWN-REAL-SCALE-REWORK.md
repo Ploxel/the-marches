@@ -156,3 +156,16 @@ Still missing (honest):
 - No strategy-map icon/stamp from it yet (planned: the same generator, with lights and windmills).
 - House typology is still rect + wing: no L-shaped corner houses, inns with yards or distinct shops.
 - 45° streets leave stepped forecourts; the parish count is low for real big cities (London had 100+).
+
+## Backlog from the user's review (2026-12-04, after the tile town)
+"Good direction, but vital to improve." In rough order:
+1. **Enterable buildings.** Most buildings must be enterable. Ordinary houses: interior generated procedurally on
+   first entry and then saved in the database (per building, stable id = town seed + footprint). Big buildings
+   (cathedral, castle, guildhall…): procedural or hand-made, later.
+2. **Trade and administrative buildings:** shops and workshops on ground floors, guildhalls, courthouse and gaol,
+   hospital, granary, customs house, mint, school, bathhouse. More entities: wells, fountains, market crosses; more
+   building, bridge (stone, timber) and road (paved, dirt, track) types — enough variety to read on the map.
+3. **Visible from above in strategy mode:** the strategy map must show the town (its own style is fine).
+4. **Fields that make sense:** finite farmland round the town, in furlongs with tracks and hedges, farmsteads,
+   windmills out in the fields, watermills on the river; meadow and woods beyond.
+5. **Night lights** generated from the houses (not every house, no real light needed).

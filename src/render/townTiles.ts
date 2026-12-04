@@ -16,18 +16,32 @@ import type { TradeKind } from "../sim/game/towns";
 export const T = {
   GRASS: 0, WATER: 1, ROAD: 2, STREET: 3, ALLEY: 4, PLAZA: 5, YARD: 6, GARDEN: 7, FIELD: 8, WALL: 9, DITCH: 10,
   BRIDGE: 11, QUAY: 12, BUILDING: 13, CHURCHYARD: 14, LANE: 15, FIELD2: 16, HEDGE: 17,
+  /** Unpaved road out in the country; a farm track between the fields. */
+  DIRT: 18, TRACK: 19,
+  /** A timber bridge (country roads); BRIDGE is stone. */
+  WOODBRIDGE: 23,
+  /** A well (2×2) and a fountain (in squares): street furniture that blocks the way. */
+  WELL: 20, FOUNTAIN: 21,
+  /** Fallow strip and meadow (walkable grass, but read as farmland). */
+  FALLOW: 22,
 } as const;
 export type Ground = (typeof T)[keyof typeof T];
 /** Public ways: a door must open onto one (or a yard reached from one). */
-const WAY = new Set<number>([T.ROAD, T.STREET, T.ALLEY, T.PLAZA, T.LANE, T.QUAY, T.BRIDGE]);
+/** Country ground the town builds over. */
+const OPEN = new Set<number>([T.GRASS, T.FIELD, T.FIELD2, T.HEDGE, T.TRACK, T.FALLOW]);
+const WAY = new Set<number>([T.ROAD, T.STREET, T.ALLEY, T.PLAZA, T.LANE, T.QUAY, T.BRIDGE, T.DIRT, T.TRACK, T.WOODBRIDGE]);
 /** Ground nobody walks on. */
-export const SOLID = new Set<number>([T.WATER, T.WALL, T.DITCH, T.BUILDING]);
+export const SOLID = new Set<number>([T.WATER, T.WALL, T.DITCH, T.BUILDING, T.WELL, T.FOUNTAIN]);
 
 export type TileKind =
   | "house" | "hovel" | "cottage" | "shop" | "workshop" | "tavern" | "warehouse" | "farmhouse" | "barn" | "shed"
   | "barracks" | "church" | "cathedral" | "friary" | "abbey" | "townhall" | "markethall" | "keep" | "castlehall"
-  | "curtain" | "tower" | "gatehouse" | "windmill" | "guildhall";
-export const STONE_KINDS = new Set<TileKind>(["church", "cathedral", "friary", "abbey", "townhall", "markethall", "keep", "castlehall", "curtain", "tower", "gatehouse", "guildhall"]);
+  | "curtain" | "tower" | "gatehouse" | "windmill" | "guildhall" | "watermill" | "courthouse" | "hospital" | "granary"
+  | "customs" | "mint" | "school" | "bathhouse";
+export const STONE_KINDS = new Set<TileKind>([
+  "church", "cathedral", "friary", "abbey", "townhall", "markethall", "keep", "castlehall", "curtain", "tower", "gatehouse", "guildhall",
+  "courthouse", "hospital", "customs", "mint", "school", "bathhouse",
+]);
 /** Buildings without a door of their own (entered through something else, or not at all). */
 export const NO_DOOR_KINDS = new Set<TileKind>(["curtain", "tower", "gatehouse", "shed", "barn"]);
 
@@ -65,6 +79,8 @@ interface Ward {
   /** Holds the square, the cathedral close or the castle (no parish church there). */
   role?: "plaza" | "close" | "castle";
   trades: { name: string; kind: TradeKind }[];
+  /** Public buildings this ward holds (guildhall, courthouse, hospital…). */
+  civic: TileKind[];
 }
 
 export interface TileTown {
@@ -83,6 +99,8 @@ export interface TileTown {
   y1: number;
   /** Radius of the built-up town (m). */
   radius: number;
+  /** How far out the town's farmland reaches (m from the centre); meadow and woods beyond. */
+  fields: number;
   wards: Ward[];
   roads: { pts: number[]; width: number; ring?: boolean }[];
   /** Bridges square to the grid where a 45° road crosses water: the deck, and road links from the road to its ends. */
@@ -93,6 +111,8 @@ export interface TileTown {
   landmarks: TileBuilding[];
   /** Reserved grounds of landmarks (cathedral close, castle bailey…), stamped before the districts. */
   grounds: { r: Rect; g: Ground }[];
+  /** Street furniture on the squares (fountains, wells), stamped over them. */
+  features: { r: Rect; g: Ground }[];
 }
 
 /** A window of tiles: ground, building index per tile (−1 none), the buildings, trees (x, y pairs). */
@@ -349,11 +369,17 @@ export function tileTown(input: FineInput): TileTown {
     town.capacity = count(town);
     town.complete = true;
     // Built whole, so measured: one correction if the zones' densities were off for this town.
-    if (Math.abs(town.capacity / pop - 1) > 0.08 && town.capacity > fixed) {
-      const again = layout(input, standing, zones, Math.max(15, k * Math.sqrt((pop - fixed) / (town.capacity - fixed))), close);
+    // Up to two tries: a small town's layout can jump when k moves (a block more or less).
+    // Once over and once under: split the difference.
+    let kb = k, over = town.capacity > pop ? k : 0, under = town.capacity <= pop ? k : 0;
+    for (let n = 0; n < 2 && Math.abs(town.capacity / pop - 1) > 0.08 && town.capacity > fixed; n++) {
+      const kk = over && under ? Math.sqrt(over * under) : Math.max(15, kb * Math.sqrt((pop - fixed) / (town.capacity - fixed)));
+      const again = layout(input, standing, zones, kk, close);
       again.capacity = count(again);
       again.complete = true;
-      if (Math.abs(again.capacity / pop - 1) < Math.abs(town.capacity / pop - 1)) town = again;
+      if (again.capacity > pop) over = kk;
+      else under = kk;
+      if (Math.abs(again.capacity / pop - 1) < Math.abs(town.capacity / pop - 1)) [town, kb] = [again, kk];
     }
   } else {
     let est = fixed;
@@ -369,8 +395,8 @@ function layout(input: FineInput, standing: number[], zones: Zone[], k: number, 
   const r = rng(input.seed * 977 + 13);
   const dry = (x: number, y: number) => input.isLand(cx + x / k, cy + y / k);
   const town: TileTown = {
-    k, cx, cy, population: pop, capacity: 0, complete: false, x0: 0, y0: 0, x1: 0, y1: 0, radius: 0,
-    wards: [], roads: [], bridges: [], wall: null, plaza: null, squares: [], landmarks: [], grounds: [],
+    k, cx, cy, population: pop, capacity: 0, complete: false, x0: 0, y0: 0, x1: 0, y1: 0, radius: 0, fields: 0,
+    wards: [], roads: [], bridges: [], wall: null, plaza: null, squares: [], landmarks: [], grounds: [], features: [],
   };
   const ctx: Ctx = { input, dry, built: [], shared: new Set(), seed: input.seed };
   CTX.set(town, ctx);
@@ -383,10 +409,12 @@ function layout(input: FineInput, standing: number[], zones: Zone[], k: number, 
     const bb = poly.length >= 6 ? bbox(poly) : { x0: 0, y0: 0, x1: 0, y1: 0 };
     const c = { x: (pt.x - cx) * k, y: (pt.y - cy) * k };
     const role = p === plan.plaza ? "plaza" : p === close ? "close" : pt.ward === "castle" ? "castle" : undefined;
-    town.wards.push({ poly, kind: pt.ward, zone: zones[wi]!, ...bb, cx: c.x, cy: c.y, area: Math.abs(polyArea(poly)), church: null, ...(role ? { role } : {}), trades: [] });
+    town.wards.push({ poly, kind: pt.ward, zone: zones[wi]!, ...bb, cx: c.x, cy: c.y, area: Math.abs(polyArea(poly)), church: null, ...(role ? { role } : {}), trades: [], civic: [] });
   });
   for (const w of town.wards) for (let i = 0; i < w.poly.length; i += 2) town.radius = Math.max(town.radius, Math.hypot(w.poly[i]!, w.poly[i + 1]!));
   const R = town.radius;
+  // The town's own farmland: a few hundred metres of fields, more for a bigger town; meadow and woods beyond.
+  town.fields = R + Math.max(220, Math.min(700, 140 + 2.4 * Math.sqrt(pop)));
 
   // Main roads on the grid, running on into the country.
   const main = Math.round(Math.max(6, Math.min(10, 6 + 1.5 * Math.log10(Math.max(1000, pop) / 1000))));
@@ -461,6 +489,9 @@ function layout(input: FineInput, standing: number[], zones: Zone[], k: number, 
       const hw = Math.min(sw - 8, Math.round(18 + Math.sqrt(pop) / 12)), hh = Math.round(hw * 0.5);
       town.landmarks.push({ rects: [...rect(sq.x + (sw - hw) / 2, sq.y + 1, hw, hh), ...rect(sq.x + (sw - hw) / 2 + hw - 6, sq.y - 1, 6, 6)], kind: "townhall", storeys: 3, people: 0, door: [Math.round(sq.x + sw / 2), sq.y + 1 + hh] });
       if (sh > hh + 22) town.landmarks.push({ rects: rect(sq.x + sw / 2 - 10, sq.y + hh + 10, 20, 9), kind: "markethall", storeys: 1, people: 0, door: [Math.round(sq.x + sw / 2), sq.y + hh + 19] });
+      // The fountain (a well in a small town) in the lower part of the square, clear of the doors.
+      const fs = pop >= 4000 ? 4 : 2, fy = sh > hh + 40 ? sq.y + sh - 12 : sq.y + sh - 6;
+      town.features.push({ r: { x: Math.round(sq.x + sw * 0.3), y: fy, w: fs, h: fs }, g: pop >= 4000 ? T.FOUNTAIN : T.WELL });
     }
   }
 
@@ -537,7 +568,7 @@ function layout(input: FineInput, standing: number[], zones: Zone[], k: number, 
       const bb = bbox(poly);
       let mx = 0, my = 0;
       for (let i = 0; i < poly.length; i += 2) [mx, my] = [mx + poly[i]!, my + poly[i + 1]!];
-      const piece: Ward = { ...w, poly, ...bb, cx: mx / (poly.length / 2), cy: my / (poly.length / 2), area: Math.abs(polyArea(poly)), trades: [] };
+      const piece: Ward = { ...w, poly, ...bb, cx: mx / (poly.length / 2), cy: my / (poly.length / 2), area: Math.abs(polyArea(poly)), trades: [], civic: [] };
       // The square, close and castle stay where they are: only the piece holding the ward's middle keeps the role.
       if (w.role && !insidePoly(poly, w.cx, w.cy)) delete piece.role;
       if (w.role && piece.role) [piece.cx, piece.cy] = [w.cx, w.cy];
@@ -594,16 +625,8 @@ function layout(input: FineInput, standing: number[], zones: Zone[], k: number, 
 
   // Windmills on the rise outside town, cottages along the roads out.
   ribbon(town, r, dry, main);
-  const mills = Math.min(6, 1 + Math.floor(pop / 15000));
-  for (let m = 0, tries = 0; m < mills && tries < 60; tries++) {
-    const a = r() * Math.PI * 2, d = R + 90 + r() * 260;
-    const x = Math.round(Math.cos(a) * d), y = Math.round(Math.sin(a) * d);
-    if (!dry(x, y) || !dry(x + 6, y + 6) || town.roads.some((rd) => nearLine(rd.pts, x + 3, y + 3, rd.width / 2 + 8))) continue;
-    if (town.landmarks.some((b) => Math.hypot(b.rects[0]! - x, b.rects[1]! - y) < 40)) continue;
-    town.landmarks.push({ rects: rect(x, y, 6, 6), kind: "windmill", storeys: 2, people: 0, door: [x + 3, y + 6] });
-    m++;
-  }
-  const ext = R + 820;
+  countryside(town, r, dry, input.seed);
+  const ext = Math.max(R + 820, town.fields + 300);
   [town.x0, town.y0, town.x1, town.y1] = [-ext, -ext, ext, ext].map(Math.round) as [number, number, number, number];
   return town;
 }
@@ -754,6 +777,35 @@ function giveTrades(town: TileTown, input: FineInput, r: () => number): void {
       town.wards[i]!.trades.push({ name: t.name, kind: t.kind });
     }
   }
+  giveCivic(town, wet, r);
+}
+
+/** The town's public buildings, by size (rough medieval thresholds), each to the ward that suits it. */
+function giveCivic(town: TileTown, wet: boolean[], r: () => number): void {
+  const pop = town.population;
+  const n = (from: number, per: number, cap: number) => (pop < from ? 0 : Math.min(cap, 1 + Math.floor(pop / per)));
+  const want: [TileKind, number][] = [
+    ["guildhall", n(5000, 40000, 6)], ["courthouse", n(8000, 200000, 4)], ["hospital", n(2500, 50000, 6)],
+    ["granary", n(4000, 80000, 4)], ["customs", wet.some(Boolean) ? n(8000, 300000, 3) : 0], ["mint", n(40000, 1e9, 1)],
+    ["school", n(15000, 150000, 4)], ["bathhouse", n(10000, 100000, 4)],
+  ];
+  const ok = (w: Ward) => w.zone !== "farm" && w.zone !== "military" && w.role !== "castle" && w.poly.length >= 6;
+  for (const [kind, count] of want) for (let c = 0; c < count; c++) {
+    let best = -1, score = -Infinity;
+    town.wards.forEach((w, i) => {
+      if (!ok(w)) return;
+      const dn = Math.hypot(w.cx, w.cy) / Math.max(1, town.radius);
+      // Halls and courts by the square; the hospital by a gate; granary and customs by the water; baths wherever.
+      const fit = kind === "hospital" ? (dn > 0.5 ? 1.5 - Math.abs(dn - 0.8) : 0.2)
+        : kind === "customs" ? (wet[i] ? 2 - dn : -9)
+        : kind === "granary" ? (wet[i] ? 1.6 : 0.6) - dn * 0.5
+        : kind === "bathhouse" ? (wet[i] ? 1.2 : 0.8) - dn * 0.4
+        : 1.5 - dn * 1.4;
+      const s2 = fit - w.civic.length * 0.6 - w.trades.length * 0.02 + r() * 0.3;
+      if (s2 > score) [score, best] = [s2, i];
+    });
+    if (best >= 0) town.wards[best]!.civic.push(kind);
+  }
 }
 
 // ---------- rasters ----------
@@ -809,23 +861,105 @@ const hash = (x: number, y: number, s: number) => {
  * roads and bridges, the square, landmark grounds and landmarks, ward edge streets. `wid` gets the ward that owns
  * each still-open tile (−1 none). Per tile it does not depend on the window, so districts fit together.
  */
+// ---------- the country ----------
+
+/** Furlongs: blocks of fields 192 × 128 m on a fixed lattice, a track and a hedge along their north and west sides. */
+const FW = 192, FH = 128, FOFF = 1 << 15;
+
+/** What a furlong is: −1 under the town, 0 meadow (past the farmland), 1 pasture, 2 ploughland. */
+function furlongKind(town: TileTown, s: number, fx: number, fy: number): number {
+  const d = Math.hypot(fx * FW - FOFF + FW / 2, fy * FH - FOFF + FH / 2);
+  if (d < town.radius * 0.5) return -1;
+  if (d > town.fields * (0.82 + 0.36 * hash(fx, fy, s + 11))) return 0;
+  return hash(fx, fy, s) < 0.16 ? 1 : 2;
+}
+
+/** The country's ground at (x, y), before the town is laid over it. */
+function countryAt(town: TileTown, s: number, x: number, y: number): number {
+  const fx = Math.floor((x + FOFF) / FW), fy = Math.floor((y + FOFF) / FH);
+  const kind = furlongKind(town, s, fx, fy);
+  if (kind <= 0) return T.GRASS;
+  const lx = (x + FOFF) - fx * FW, ly = (y + FOFF) - fy * FH;
+  if (lx < 3 || ly < 3) return T.TRACK;
+  if (lx === 3 || ly === 3) return T.HEDGE;
+  if (kind === 1) return T.GRASS;
+  // Strips of 10–18 m, one way or the other per furlong; each strip its own crop, some lying fallow.
+  const along = hash(fx, fy, s + 3) < 0.5, sw = 10 + Math.floor(hash(fx, fy, s + 5) * 3) * 4;
+  const strip = Math.floor(((along ? ly : lx) - 4) / sw);
+  const v = hash(fx * 31 + strip, fy * 17 - strip, s + 17);
+  return v < 0.42 ? T.FIELD : v < 0.82 ? T.FIELD2 : T.FALLOW;
+}
+
+/** Woods past the farmland, thicker further out. */
+function woodAt(town: TileTown, s: number, x: number, y: number): boolean {
+  const d = Math.hypot(x, y);
+  if (d < town.fields) return false;
+  return hash(Math.floor((x + FOFF) / 40), Math.floor((y + FOFF) / 40), s + 23) < Math.min(0.6, 0.12 + (d - town.fields) / 500);
+}
+
+/** Windmills out in the ploughland, farmsteads at the furlong corners, watermills on the banks. */
+function countryside(town: TileTown, r: () => number, dry: (x: number, y: number) => boolean, s: number): void {
+  const R = town.radius, pop = town.population;
+  const clear = (x: number, y: number, d: number) =>
+    !town.roads.some((rd) => nearLine(rd.pts, x, y, rd.width / 2 + d)) && !town.landmarks.some((b) => Math.hypot(b.rects[0]! - x, b.rects[1]! - y) < d + 30);
+  // Windmills: on a mound in the middle of a ploughed furlong.
+  const mills = Math.min(10, 1 + Math.floor(pop / 6000));
+  for (let m = 0, tries = 0; m < mills && tries < 200; tries++) {
+    const a = r() * Math.PI * 2, d = R + 80 + r() * Math.max(60, town.fields - R - 100);
+    const fx = Math.floor((Math.cos(a) * d + FOFF) / FW), fy = Math.floor((Math.sin(a) * d + FOFF) / FH);
+    if (furlongKind(town, s, fx, fy) !== 2) continue;
+    const x = fx * FW - FOFF + FW / 2 - 3, y = fy * FH - FOFF + FH / 2 - 3;
+    if (!dry(x, y) || !dry(x + 6, y + 6) || !clear(x + 3, y + 3, 14) || town.landmarks.some((b) => b.kind === "windmill" && Math.hypot(b.rects[0]! - x, b.rects[1]! - y) < 150)) continue;
+    town.grounds.push({ r: { x: x - 5, y: y - 5, w: 16, h: 16 }, g: T.GRASS });
+    town.landmarks.push({ rects: rect(x, y, 6, 6), kind: "windmill", storeys: 2, people: 0, door: [x + 3, y + 6] });
+    m++;
+  }
+  // Farmsteads: house, barn and yard just inside a furlong corner, off the tracks.
+  const farms = Math.min(30, 2 + Math.round(pop / 1000));
+  for (let m = 0, tries = 0; m < farms && tries < 400; tries++) {
+    const a = r() * Math.PI * 2, d = R + 60 + r() * Math.max(60, town.fields - R - 80);
+    const fx = Math.round((Math.cos(a) * d + FOFF) / FW), fy = Math.round((Math.sin(a) * d + FOFF) / FH);
+    if (furlongKind(town, s, fx, fy) <= 0) continue;
+    const cx = fx * FW - FOFF + 4, cy = fy * FH - FOFF + 4;
+    if (!dry(cx, cy) || !dry(cx + 32, cy + 24) || !clear(cx + 16, cy + 12, 22)) continue;
+    town.grounds.push({ r: { x: cx, y: cy, w: 34, h: 26 }, g: T.YARD });
+    town.landmarks.push({ rects: rect(cx + 3, cy + 3, 10, 7), kind: "farmhouse", storeys: 1, people: 6, door: [cx + 8, cy + 10] });
+    town.landmarks.push({ rects: rect(cx + 17, cy + 4, 14, 8), kind: "barn", storeys: 1, people: 0, door: null });
+    m++;
+  }
+  // Watermills: on the bank, out of town, away from the bridges.
+  const wmills = Math.min(4, 1 + Math.floor(pop / 15000));
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+  for (let m = 0, tries = 0; m < wmills && tries < 300; tries++) {
+    const a = r() * Math.PI * 2, d = R + 30 + r() * 400;
+    const x = Math.round(Math.cos(a) * d), y = Math.round(Math.sin(a) * d);
+    if (!dry(x, y)) continue;
+    for (const [dx, dy] of dirs) {
+      let t = 1;
+      while (t < 12 && dry(x + dx * t, y + dy * t)) t++;
+      if (t >= 12) continue;
+      // The bank is t m off: the mill's 6 m run up to it, 8 m wide along it.
+      const bx = x + dx * (t - 1), by = y + dy * (t - 1);
+      const mx = dx > 0 ? bx - 5 : dx < 0 ? bx : bx - 4, my = dy > 0 ? by - 5 : dy < 0 ? by : by - 4;
+      const mw = dx ? 6 : 8, mh = dx ? 8 : 6;
+      let ok = true;
+      for (let q = 0; q <= 4 && ok; q++) ok = dry(mx + (mw * q) / 4, my) && dry(mx + (mw * q) / 4, my + mh - 0.01) && dry(mx, my + (mh * q) / 4);
+      if (!ok || !clear(mx + mw / 2, my + mh / 2, 30)) continue;
+      const door: [number, number] = dx > 0 ? [mx - 1, my + 4] : dx < 0 ? [mx + mw, my + 4] : dy > 0 ? [mx + 4, my - 1] : [mx + 4, my + mh];
+      town.landmarks.push({ rects: rect(mx, my, mw, mh), kind: "watermill", storeys: 2, people: 3, door });
+      m++;
+      break;
+    }
+  }
+}
+
 function stampGlobal(town: TileTown, x0: number, y0: number, w: number, h: number): { R: Raster; wid: Int16Array; inWall: Uint8Array | null } {
   const ctx = CTX.get(town)!;
   const R = newRaster(x0, y0, w, h);
   const g = R.g;
-  // Country: fields in strips with hedges round them, grass near the town and the roads.
   const Rt = town.radius;
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const x = x0 + i, y = y0 + j;
-    const fx = Math.floor((x + 10000) / 64), fy = Math.floor((y + 10000) / 40);
-    // Whole fields: one is ploughed if its middle is out of the town's heart (the wards cover the rest).
-    const d = Math.hypot(fx * 64 - 10000 + 32, fy * 40 - 10000 + 20);
-    if (d < Rt * 0.5 || d > Rt + 800) continue;
-    const lx = (x + 10000) % 64, ly = (y + 10000) % 40;
-    const v = hash(fx, fy, ctx.seed);
-    if (v < 0.25) continue; // pasture
-    g[j * w + i] = lx === 0 || ly === 0 ? T.HEDGE : v < 0.62 ? T.FIELD : T.FIELD2;
-  }
+  // Country: the furlongs of fields, tracks and hedges; meadow beyond.
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) g[j * w + i] = countryAt(town, ctx.seed, x0 + i, y0 + j);
   // Water, sampled every 2 m on a fixed lattice (the map's water is far coarser).
   const sx0 = Math.floor(x0 / 2), sy0 = Math.floor(y0 / 2), sw = Math.floor((x0 + w - 1) / 2) - sx0 + 1, sh = Math.floor((y0 + h - 1) / 2) - sy0 + 1;
   const wet = new Uint8Array(sw * sh);
@@ -865,11 +999,11 @@ function stampGlobal(town: TileTown, x0: number, y0: number, w: number, h: numbe
       const b = (a + 1) % n;
       const sh2 = ctx.shared.has(`${p[a * 2]},${p[a * 2 + 1]}|${p[b * 2]},${p[b * 2 + 1]}`);
       stampSeg(R, p[a * 2]!, p[a * 2 + 1]!, p[b * 2]!, p[b * 2 + 1]!, sh2 ? S / 2 : 1.5, (c) => {
-        if (g[c] === T.GRASS || g[c] === T.FIELD || g[c] === T.FIELD2 || g[c] === T.HEDGE) g[c] = sh2 ? T.STREET : T.ALLEY;
+        if (OPEN.has(g[c]!)) g[c] = sh2 ? T.STREET : T.ALLEY;
       });
     }
     fillPoly(R, p, (c) => {
-      if (g[c] === T.GRASS || g[c] === T.FIELD || g[c] === T.FIELD2 || g[c] === T.HEDGE) {
+      if (OPEN.has(g[c]!)) {
         g[c] = T.GRASS;
         wid[c] = wi;
       }
@@ -883,19 +1017,23 @@ function stampGlobal(town: TileTown, x0: number, y0: number, w: number, h: numbe
       const diag = ax !== bx && ay !== by;
       stampSeg(R, ax, ay, bx, by, rd.width / 2, (c) => {
         if (diag && g[c] === T.WATER) return;
-        g[c] = g[c] === T.WATER || g[c] === T.DITCH || g[c] === T.BRIDGE ? T.BRIDGE : T.ROAD;
+        // Paved in town and within a stone's throw of it; a dirt road out in the country.
+        const paved = (inWall && inWall[c]) || Math.hypot(x0 + (c % w), y0 + ((c / w) | 0)) < Rt + 40;
+        // Stone bridges in and by the town; timber ones out in the country.
+        g[c] = g[c] === T.WATER || g[c] === T.DITCH || g[c] === T.BRIDGE || g[c] === T.WOODBRIDGE ? (paved ? T.BRIDGE : T.WOODBRIDGE) : paved ? T.ROAD : T.DIRT;
         wid[c] = -1;
       });
     }
   }
   for (const br of town.bridges) {
     fillRect(R, br.r.x, br.r.y, br.r.w, br.r.h, (c) => {
-      g[c] = g[c] === T.WATER || g[c] === T.DITCH || g[c] === T.BRIDGE ? T.BRIDGE : T.ROAD;
+      const paved = Math.hypot(x0 + (c % w), y0 + ((c / w) | 0)) < Rt + 40;
+      g[c] = g[c] === T.WATER || g[c] === T.DITCH || g[c] === T.BRIDGE || g[c] === T.WOODBRIDGE ? (paved ? T.BRIDGE : T.WOODBRIDGE) : paved ? T.ROAD : T.DIRT;
       wid[c] = -1;
     });
     for (let q = 0; q + 3 < br.links.length; q += 4) stampSeg(R, br.links[q]!, br.links[q + 1]!, br.links[q + 2]!, br.links[q + 3]!, br.width / 2, (c) => {
-      if (g[c] === T.WATER || g[c] === T.BRIDGE) return;
-      g[c] = T.ROAD;
+      if (g[c] === T.WATER || g[c] === T.BRIDGE || g[c] === T.WOODBRIDGE) return;
+      g[c] = Math.hypot(x0 + (c % w), y0 + ((c / w) | 0)) < Rt + 40 ? T.ROAD : T.DIRT;
       wid[c] = -1;
     });
   }
@@ -912,13 +1050,14 @@ function stampGlobal(town: TileTown, x0: number, y0: number, w: number, h: numbe
   }
   // Landmark grounds, squares, landmarks.
   const ground = (r: Rect, v: Ground) => fillRect(R, r.x, r.y, r.w, r.h, (c) => {
-    if (g[c] === T.WATER || g[c] === T.WALL || g[c] === T.DITCH || g[c] === T.BRIDGE) return;
+    if (g[c] === T.WATER || g[c] === T.WALL || g[c] === T.DITCH || g[c] === T.BRIDGE || g[c] === T.WOODBRIDGE) return;
     g[c] = v;
     wid[c] = -1;
   });
   for (const gr of town.grounds) ground(gr.r, gr.g);
   if (town.plaza) ground(town.plaza, T.PLAZA);
   for (const s of town.squares) ground(s, T.PLAZA);
+  for (const f of town.features) ground(f.r, f.g);
   for (const b of town.landmarks) {
     const bb = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
     for (let q = 0; q < b.rects.length; q += 4) {
@@ -936,6 +1075,14 @@ function stampGlobal(town: TileTown, x0: number, y0: number, w: number, h: numbe
       R.b[c] = id;
       wid[c] = -1;
     });
+  }
+  // Trees: woods past the farmland, a few along the hedges and in the meadows.
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const c = j * w + i, v = g[c]!;
+    if (wid[c] !== -1 || (v !== T.GRASS && v !== T.HEDGE)) continue;
+    const x = x0 + i, y = y0 + j;
+    const p = v === T.HEDGE ? 0.035 : woodAt(town, ctx.seed, x, y) ? ((x + FOFF) % 5 === (Math.floor((y + FOFF) / 5) * 2) % 5 && (y + FOFF) % 5 === 0 ? 0.85 : 0) : 0.0015;
+    if (p && hash(x, y, ctx.seed + 29) < p) R.trees.push(x, y);
   }
   return { R, wid, inWall };
 }
@@ -1089,10 +1236,24 @@ function buildDistrict(town: TileTown, wi: number): District {
     if (bi === churchBlock) church(R, cells, wd.church!, r);
     else infill(R, cells, ZONES[zone], r, homes);
   });
-  // Trades take homes: shops and inns on the busiest ways, docks on the quay.
+  // Public buildings, then trades take homes: shops and inns on the busiest ways, docks on the quay.
+  civicIn(R, wd, homes, r);
   tradesIn(R, wd, homes, r);
-  let people = 0;
+  streetTrades(R, wd.zone, homes, r);
   for (let c = 0; c < w * h; c++) if (own[c] && g[c] === T.GRASS) g[c] = T.YARD;
+  // Wells in the yards: one in most courtyards of the town, fewer out in the suburbs.
+  const pWell = wd.zone === "outer" ? 0.25 : wd.zone === "farm" || wd.zone === "military" ? 0.15 : 0.6;
+  for (const cells of blocks) {
+    if (cells.length < 400 || r() > pWell) continue;
+    let sx = 0, sy = 0, n = 0;
+    for (const c of cells) if (g[c] === T.YARD) [sx, sy, n] = [sx + (c % w), sy + ((c / w) | 0), n + 1];
+    if (n < 120) continue;
+    const ci = Math.round(sx / n) - 1, cj = Math.round(sy / n) - 1;
+    let clear = ci > 1 && cj > 1 && ci < w - 4 && cj < h - 4;
+    for (let dj = -2; dj < 4 && clear; dj++) for (let di = -2; di < 4 && clear; di++) clear = own[(cj + dj) * w + ci + di] === 1 && g[(cj + dj) * w + ci + di] === T.YARD;
+    if (clear) for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) g[(cj + dj) * w + ci + di] = T.WELL;
+  }
+  let people = 0;
   const seen = new Set<number>();
   for (let c = 0; c < w * h; c++) if (own[c] && R.b[c]! >= 0 && !seen.has(R.b[c]!)) {
     seen.add(R.b[c]!);
@@ -1412,6 +1573,56 @@ function tradesIn(R: Raster, wd: Ward, homes: number[], r: () => number): void {
   }
 }
 
+const TRADE_NAMES: Record<"shop" | "workshop" | "tavern", string[]> = {
+  shop: ["baker", "butcher", "draper", "mercer", "chandler", "apothecary", "spicer", "fishmonger", "cordwainer", "goldsmith", "haberdasher", "grocer"],
+  workshop: ["smith", "cooper", "carpenter", "weaver", "dyer", "potter", "wheelwright", "saddler", "fuller", "joiner", "glover", "cutler"],
+  tavern: ["inn", "alehouse", "tavern"],
+};
+/** Share of homes with a shop or workshop on the ground floor, by zone, and the mix (shop, workshop, tavern). */
+const STREET_TRADE: Record<Zone, [number, number, number, number]> = {
+  core: [0.4, 0.5, 0.4, 0.1], inner: [0.28, 0.25, 0.65, 0.1], close: [0.12, 0.6, 0.3, 0.1], castle: [0.1, 0.3, 0.6, 0.1],
+  dense: [0.2, 0.15, 0.7, 0.15], outer: [0.09, 0.05, 0.8, 0.15], farm: [0, 0, 0, 0], military: [0, 0, 0, 0],
+};
+
+/** Ground-floor shops, workshops and alehouses: the family lives above, so the people stay. */
+function streetTrades(R: Raster, zone: Zone, homes: number[], r: () => number): void {
+  const [share, ps, pw] = STREET_TRADE[zone];
+  if (!share) return;
+  for (const id of homes) {
+    const b = R.bs[id]!;
+    if (b.kind !== "house" && b.kind !== "hovel" && b.kind !== "cottage") continue;
+    const on = b.door ? R.g[(b.door[1] - R.y0) * R.w + b.door[0] - R.x0] : T.GRASS;
+    const busy = on === T.ROAD || on === T.PLAZA ? 1.7 : on === T.STREET || on === T.DIRT ? 1 : 0.45;
+    if (r() > share * busy) continue;
+    const v = r(), kind = v < ps ? "shop" : v < ps + pw ? "workshop" : "tavern";
+    const names = TRADE_NAMES[kind];
+    b.kind = kind;
+    b.trade = names[Math.floor(r() * names.length)]!;
+  }
+}
+
+/** The ward's public buildings take its biggest homes on a good way (customs on the quay). */
+function civicIn(R: Raster, wd: Ward, homes: number[], r: () => number): void {
+  for (const kind of wd.civic) {
+    let best = -1, score = -Infinity;
+    for (let q = 0; q < homes.length; q++) {
+      const b = R.bs[homes[q]!]!;
+      if (b.kind !== "house" && b.kind !== "hovel" && b.kind !== "cottage") continue;
+      const on = b.door ? R.g[(b.door[1] - R.y0) * R.w + b.door[0] - R.x0] : T.GRASS;
+      let area = 0;
+      for (let k = 0; k < b.rects.length; k += 4) area += b.rects[k + 2]! * b.rects[k + 3]!;
+      const way = kind === "customs" ? (on === T.QUAY ? 200 : 0) : on === T.PLAZA ? 120 : on === T.ROAD ? 90 : on === T.STREET ? 40 : 0;
+      const s2 = area + way + r() * 20;
+      if (s2 > score) [score, best] = [s2, q];
+    }
+    if (best < 0) break;
+    const b = R.bs[homes.splice(best, 1)[0]!]!;
+    b.kind = kind;
+    b.storeys = Math.max(b.storeys, kind === "granary" ? 3 : 2);
+    b.people = kind === "hospital" ? 12 : 2;
+  }
+}
+
 // ---------- reading the town ----------
 
 /**
@@ -1500,13 +1711,44 @@ export function tileAccess(town: TileTown, x0: number, y0: number, x1: number, y
     for (let q2 = 0; q2 < b.rects.length && inside; q2 += 4) {
       if (b.rects[q2]! < x0 + inset || b.rects[q2 + 1]! < y0 + inset || b.rects[q2]! + b.rects[q2 + 2]! > x1 - inset || b.rects[q2 + 1]! + b.rects[q2 + 3]! > y1 - inset) inside = false;
     }
-    if (!inside) continue;
-    total++;
     const d = b.door;
     const i = d ? d[0] - x0 : -1, j = d ? d[1] - y0 : -1;
-    if (!d || i < 0 || j < 0 || i >= w || j >= h || !reach[j * w + i]) unreached.push(b);
+    // A door just past the window's edge is judged by a window that holds it.
+    if (!inside || (d && (i < 0 || j < 0 || i >= w || j >= h))) continue;
+    total++;
+    if (!d || !reach[j * w + i]) unreached.push(b);
   }
   return { R, total, unreached };
+}
+
+/** How likely a building shows a light at night, by kind (homes some, inns always, barns never). */
+const LIT: Partial<Record<TileKind, number>> = {
+  house: 0.5, hovel: 0.3, cottage: 0.4, shop: 0.45, workshop: 0.3, tavern: 1, warehouse: 0.08, farmhouse: 0.5, barracks: 0.7,
+  church: 0.35, cathedral: 0.7, friary: 0.5, abbey: 0.6, townhall: 0.5, markethall: 0.15, keep: 0.8, castlehall: 0.9,
+  gatehouse: 1, tower: 0.25, guildhall: 0.4, watermill: 0.2, courthouse: 0.3, hospital: 0.8, granary: 0.05, customs: 0.3,
+  mint: 0.5, school: 0.3, bathhouse: 0.6,
+};
+
+/**
+ * Lit windows at night (x, y pairs in metres, on the building's edge): deterministic per building and night
+ * (`night` varies which houses are up late). No real light: a cue for the renderer.
+ */
+export function buildingLights(b: TileBuilding, night = 0): number[] {
+  const x = b.rects[0]!, y = b.rects[1]!, w = b.rects[2]!, h = b.rects[3]!;
+  const p = LIT[b.kind] ?? 0;
+  if (!p || hash(x, y, 4099 + night) >= p) return [];
+  const out: number[] = [];
+  const n = Math.min(b.kind === "tavern" || b.kind === "cathedral" || b.kind === "castlehall" ? 5 : 3, 1 + Math.floor((w + h) / 9));
+  const per = 2 * (w + h);
+  for (let i = 0; i < n; i++) {
+    // A point round the perimeter, just inside the wall.
+    let t = Math.floor(hash(x + i * 7, y - i * 13, 4111 + night) * per);
+    if (t < w) out.push(x + t + 0.5, y + 0.6);
+    else if ((t -= w) < h) out.push(x + w - 0.6, y + t + 0.5);
+    else if ((t -= h) < w) out.push(x + w - t - 0.5, y + h - 0.6);
+    else out.push(x + 0.6, y + h - (t - w) - 0.5);
+  }
+  return out;
 }
 
 /** Is a ward's district already built (for drawing far views cheaply)? */

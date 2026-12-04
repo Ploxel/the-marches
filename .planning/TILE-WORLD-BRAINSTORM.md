@@ -1,0 +1,54 @@
+# Tile world — brainstorm (2026-12-04)
+
+The tile town (`src/render/townTiles.ts`) is the first generator on the RPG's 1 m grid. The same foundation has to
+carry villages, forests, dungeons and anything else the world grows. This lists what that foundation needs and
+what we could build on it, ranked. Guardrail at the end: the strategy game comes first.
+
+## Foundation: the render path every tile generator shares
+1. **One chunk format.** 128×128 tiles: ground (u8), object id (i32), flags (walkable, solid, door, lit, indoor),
+   and an entity list (trees, wells, lamps, NPC spawns). Towns, villages, forests and dungeons all emit it, and one
+   renderer and one pathfinder read it. Today `Raster` is most of this; make it the API.
+2. **Fixed pixel size.** 32 px per tile shows 40 × 22 m in a 1280×720 camera; 16 px shows 80 × 45 m. Pick one
+   before drawing a tileset (the lab's `scale` layer shows both).
+3. **Tileset atlas and autotiling** (blob or Wang tiles per ground code) to replace flat colours: grass, field
+   strips, paving, cobbles, dirt, water, wall, roofs by kind. Buildings drawn as roof sprites built from rects.
+4. **Stable ids.** Building id = hash(town seed, footprint). The world stores only overrides (owner, damage,
+   player edits, interiors once generated) over the procedural base: "generate, then override", as in the
+   roadmap.
+5. **LOD chain from one source:** 1 m tiles → 4 m minimap → 125 m strategy subcell → map tile, each derived from the
+   level below. The strategy map then shows the real town (user ask), with lights and mills.
+6. **Streaming.** Generate chunks in a Web Worker; cache them in IndexedDB. Districts are already lazy.
+7. **Navigation.** A walk mask per chunk, doors as nodes, hierarchical A* with portals between chunks, and flow
+   fields for crowds.
+
+## Content on that foundation
+- **Interiors** (user ask): a floor-plan generator per kind, generated on first entry and saved.
+  - Kinds: house (hall, chamber, shop front), tavern (taproom, rooms upstairs), workshop with yard, church.
+  - Storeys linked by stairs; the entrance is the door tile.
+- **Villages and hamlets** (100–1,500 people): church, green, crofts along a street, open fields. The countryside
+  code already does most of it.
+- **Forests:** species by biome, clearings, paths, charcoal burners, hunting lodges, density from the map biome.
+- **Dungeons on the same chunks:** BSP rooms or cellular caves.
+  - Kinds: crypts under churches, sewers and cisterns under cities, castle cellars, mines.
+  - Entrances placed on the surface (a well leads to the cistern, the cathedral to the crypt).
+- **Between settlements:** inns, toll bridges, milestones, gallows, shrines, waystations on the roads.
+- **State layers that persist (the core value):**
+  - burnt or ruined buildings, a breached wall, siege works, fields in season, snow;
+  - war damage stays on the map.
+- **Street life cues:** market stalls on market day, carts, lamps, smoke from chimneys, mill sails turning.
+
+## Hooks into the simulation (why this matters to the game)
+- **Buildings → economy:** the workshops and shops a town has are its production. The tile town's trade mix should
+  come from, and feed, `sim` (today it only reads the profile).
+- **Fields → food:** farmland area should match the population the town feeds.
+- **Growth and decline:** a growing town adds suburb blocks; a sacked one shows ruins. Tiles follow sim state.
+- **Offline players:** Home Anchoring has a real house tile. Their NPC routine is home, work, church, tavern on
+  the walk graph.
+- **Battles:** a siege uses the town's actual wall, gates and ditch.
+
+## Guardrail: don't lose the game
+- **Next, only what the strategy game needs:**
+  - the strategy-map stamp from the tile town (LOD chain, step 5);
+  - the chunk API and stable ids (steps 1 and 4), so saves and overrides are settled early.
+- **Then back to game features.**
+- **RPG-only items wait until the RPG milestone:** tileset, interiors, navigation, dungeons, forests.

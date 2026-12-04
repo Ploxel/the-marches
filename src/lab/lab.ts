@@ -18,7 +18,7 @@ import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "
 import { settlementTier, tierName, townProfile, worldTownSite } from "../sim/game/towns";
 import { runLab, type LabRun, type LabSettings } from "./run";
 import { accessReport } from "../render/townWalk";
-import { STONE_KINDS, T, tileAccess, tileDry, tileTown, tileWindow, type Raster, type TileBuilding, type TileKind, type TileTown } from "../render/townTiles";
+import { buildingLights, STONE_KINDS, T, tileAccess, tileDry, tileTown, tileWindow, type Raster, type TileBuilding, type TileKind, type TileTown } from "../render/townTiles";
 import { buildingsOf, fineTown, STONE, type BuildingKind, type FineBuilding, type FineTown, type Zone } from "../render/townFine";
 import { subcellMetres, type PlanStats } from "./stats";
 import { SYNTHETIC, syntheticSite, type Site, type SyntheticKind } from "./terrain";
@@ -28,7 +28,7 @@ const WARD_COLOR: Record<WardKind, string> = {
   market: "#e8c560", castle: "#8d8f9e", cathedral: "#b6a6dd", merchant: "#d8843e", patriciate: "#5c83cc",
   craft: "#a8653a", common: "#c9b98e", military: "#c8423e", slum: "#7f6450", farm: "#93b45e",
 };
-const LAYERS = ["wards", "lots", "unshown", "roads", "wall", "water", "cells", "tiles", "subcells", "marks", "access"] as const;
+const LAYERS = ["wards", "lots", "unshown", "roads", "wall", "water", "cells", "tiles", "subcells", "marks", "access", "scale", "night"] as const;
 type Layer = (typeof LAYERS)[number];
 
 interface Config extends LabSettings {
@@ -1086,12 +1086,14 @@ const GROUND_RGB: Record<number, number> = {
   [T.GRASS]: 0xa9bd7e, [T.WATER]: 0x6f9dc0, [T.ROAD]: 0xd9c9a1, [T.STREET]: 0xded1ae, [T.ALLEY]: 0xcbbd98, [T.PLAZA]: 0xe6dabb,
   [T.YARD]: 0xbfb886, [T.GARDEN]: 0x98b46c, [T.FIELD]: 0xcdc27c, [T.FIELD2]: 0xb5c070, [T.HEDGE]: 0x6b8748, [T.WALL]: 0x80838a,
   [T.DITCH]: 0x5f8ca8, [T.BRIDGE]: 0xa08058, [T.QUAY]: 0xcbbf9f, [T.BUILDING]: 0x885544, [T.CHURCHYARD]: 0xa1b97b, [T.LANE]: 0xd5c8a4,
+  [T.DIRT]: 0xc4ad7f, [T.TRACK]: 0xb9a57a, [T.WELL]: 0x5d7f9c, [T.FOUNTAIN]: 0x7aa6c8, [T.FALLOW]: 0xb7b27a, [T.WOODBRIDGE]: 0x9a7550,
 };
 const ROOF_RGB: Record<TileKind, number> = {
   house: 0xa8604a, hovel: 0x9a7f60, cottage: 0xb48c58, shop: 0xb4674a, workshop: 0x8d5c40, tavern: 0xbf7f3e, warehouse: 0x7d6a54,
   farmhouse: 0xb08a58, barn: 0x96784c, shed: 0x8a7458, barracks: 0x8a4f42, church: 0x8e949c, cathedral: 0x868d97, friary: 0x939aa1,
   abbey: 0x8c939b, townhall: 0x9a8f86, markethall: 0xa98b6a, keep: 0x777d85, castlehall: 0x858b93, curtain: 0x6f757c, tower: 0x7b8189,
-  gatehouse: 0x737980, windmill: 0xd7d0c0, guildhall: 0x9c8a7a,
+  gatehouse: 0x737980, windmill: 0xd7d0c0, guildhall: 0x9c8a7a, watermill: 0x9a7b55, courthouse: 0x8f8a84, hospital: 0x9b9890,
+  granary: 0xa0804e, customs: 0x8a8e86, mint: 0x8c8478, school: 0x96908a, bathhouse: 0x8d9aa0,
 };
 const GROUND_NAME = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])) as Record<number, string>;
 const CHUNK = 128;
@@ -1148,9 +1150,16 @@ function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement
     } else {
       let col = GROUND_RGB[gr] ?? 0xff00ff;
       // Bridge parapets, and a faint tile texture on paving.
-      if (gr === T.BRIDGE) {
-        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CHUNK || b2 >= CHUNK ? T.BRIDGE : R.g[b2 * CHUNK + a]!);
-        if ([nb(i - 1, j), nb(i + 1, j), nb(i, j - 1), nb(i, j + 1)].some((v) => v !== T.BRIDGE && v !== T.ROAD)) col = 0x6e5536;
+      if (gr === T.BRIDGE || gr === T.WOODBRIDGE) {
+        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CHUNK || b2 >= CHUNK ? gr : R.g[b2 * CHUNK + a]!);
+        const deck = (v: number) => v === gr || v === T.ROAD || v === T.DIRT;
+        if ([nb(i - 1, j), nb(i + 1, j), nb(i, j - 1), nb(i, j + 1)].some((v) => !deck(v))) col = gr === T.BRIDGE ? 0x8a8a86 : 0x6e5536;
+        else if (gr === T.BRIDGE) col = 0xb3aa98;
+        else if ((x0 + i + y0 + j) % 2) col = shadeRGB(col, -8);
+      } else if (gr === T.FIELD || gr === T.FIELD2) col = shadeRGB(col, (x0 + i + y0 + j) % 3 === 0 ? -9 : 0);
+      else if (gr === T.FOUNTAIN || gr === T.WELL) {
+        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CHUNK || b2 >= CHUNK ? gr : R.g[b2 * CHUNK + a]!);
+        if ([nb(i - 1, j), nb(i + 1, j), nb(i, j - 1), nb(i, j + 1)].some((v) => v !== gr)) col = 0x8f8c84;
       } else if (gr === T.PLAZA || gr === T.ROAD || gr === T.STREET) col = shadeRGB(col, ((x0 + i + y0 + j) & 3) === 0 ? -5 : 0);
       put(c2, col);
     }
@@ -1167,6 +1176,59 @@ function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement
   c = { cv, R };
   m.set(key, c);
   return c;
+}
+
+/**
+ * Scale reference on the square: the player (one 1 m tile), a horse and cart, a 1 m grid round them, and what the
+ * RPG camera would hold at 1280×720 with 32 px tiles (40 × 22.5 tiles) and with 16 px tiles (80 × 45).
+ */
+function drawScale(g: CanvasRenderingContext2D, t: TileTown, k: number): void {
+  const p = t.plaza ?? { x: 0, y: 0, w: 0, h: 0 };
+  const px = Math.round(p.x + p.w * 0.62), py = Math.round(p.y + p.h * 0.55);
+  // 1 m grid, 16 × 16 tiles round the player.
+  if (k >= 4) {
+    g.strokeStyle = "rgba(40,30,20,0.35)";
+    g.lineWidth = 1 / k;
+    g.beginPath();
+    for (let d = -8; d <= 8; d++) {
+      g.moveTo(px + d, py - 8);
+      g.lineTo(px + d, py + 8);
+      g.moveTo(px - 8, py + d);
+      g.lineTo(px + 8, py + d);
+    }
+    g.stroke();
+  }
+  // The player: one tile, seen from above (shoulders and head), the tile outlined.
+  g.fillStyle = "rgba(255,240,120,0.55)";
+  g.fillRect(px, py, 1, 1);
+  g.fillStyle = "#2f4f8f";
+  g.beginPath();
+  g.ellipse(px + 0.5, py + 0.55, 0.32, 0.2, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#e0b48c";
+  g.beginPath();
+  g.arc(px + 0.5, py + 0.5, 0.13, 0, Math.PI * 2);
+  g.fill();
+  // Horse (2.4 × 0.7 m) and cart (2.2 × 1.6 m), three tiles to the right.
+  g.fillStyle = "#6b4a2e";
+  g.fillRect(px + 3, py + 0.15, 2.4, 0.7);
+  g.fillStyle = "#9a7a4c";
+  g.fillRect(px + 5.6, py - 0.3, 2.2, 1.6);
+  g.fillStyle = "#3a2a1a";
+  g.fillRect(px + 6.2, py - 0.45, 0.9, 0.15);
+  g.fillRect(px + 6.2, py + 1.3, 0.9, 0.15);
+  // RPG camera frames, centred on the player.
+  for (const [fw, fh, label] of [[40, 22.5, "RPG camera · 32 px tiles (40×22 m)"], [80, 45, "RPG camera · 16 px tiles (80×45 m)"]] as const) {
+    g.strokeStyle = "#e03030";
+    g.lineWidth = 2 / k;
+    g.strokeRect(px + 0.5 - fw / 2, py + 0.5 - fh / 2, fw, fh);
+    g.font = `${12 / k}px sans-serif`;
+    g.fillStyle = "#e03030";
+    g.fillText(label, px + 0.5 - fw / 2 + 3 / k, py + 0.5 - fh / 2 - 4 / k);
+  }
+  g.font = `${12 / k}px sans-serif`;
+  g.fillStyle = "#1a1208";
+  g.fillText("player (1 tile = 1 m)", px - 1, py - 1.2);
 }
 
 const tileAccessCache = new WeakMap<TileTown, { key: string; rep: ReturnType<typeof tileAccess> }>();
@@ -1201,6 +1263,40 @@ function paintTiles(g: CanvasRenderingContext2D, t: TileTown, w: number, h: numb
       }
       g.stroke();
     }
+    if (L.has("night")) {
+      g.fillStyle = "rgba(8,12,34,0.68)";
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g.globalCompositeOperation = "lighter";
+      const seen = new Set<TileBuilding>();
+      const r0 = Math.max(1.6, 2.5 / k);
+      for (let cy = Math.floor(y0 / CHUNK); cy * CHUNK < y1; cy++) for (let cx = Math.floor(x0 / CHUNK); cx * CHUNK < x1; cx++) {
+        const ch = tileChunks.get(t)?.get(`${cx},${cy}`);
+        if (!ch) continue;
+        for (const b of ch.R.bs) {
+          if (seen.has(b)) continue;
+          seen.add(b);
+          const L2 = buildingLights(b);
+          for (let q = 0; q < L2.length; q += 2) {
+            const gr = g.createRadialGradient(L2[q]!, L2[q + 1]!, 0, L2[q]!, L2[q + 1]!, r0);
+            gr.addColorStop(0, "rgba(255,200,110,0.9)");
+            gr.addColorStop(0.35, "rgba(255,160,60,0.35)");
+            gr.addColorStop(1, "rgba(255,140,40,0)");
+            g.fillStyle = gr;
+            g.fillRect(L2[q]! - r0, L2[q + 1]! - r0, r0 * 2, r0 * 2);
+          }
+        }
+      }
+      // Torches at the gates.
+      for (const gt of t.wall?.gates ?? []) {
+        const gr = g.createRadialGradient(gt.x, gt.y, 0, gt.x, gt.y, 6);
+        gr.addColorStop(0, "rgba(255,180,80,0.8)");
+        gr.addColorStop(1, "rgba(255,140,40,0)");
+        g.fillStyle = gr;
+        g.fillRect(gt.x - 6, gt.y - 6, 12, 12);
+      }
+      g.globalCompositeOperation = "source-over";
+    }
+    if (L.has("scale")) drawScale(g, t, k);
     if (L.has("access")) {
       const s = 64;
       const wx0 = Math.floor(x0 / s) * s - 64, wy0 = Math.floor(y0 / s) * s - 64, wx1 = Math.ceil(x1 / s) * s + 64, wy1 = Math.ceil(y1 / s) * s + 64;
@@ -1263,6 +1359,23 @@ function paintTiles(g: CanvasRenderingContext2D, t: TileTown, w: number, h: numb
     for (const b of t.landmarks) if (b.kind === "cathedral" || b.kind === "keep" || b.kind === "townhall") {
       g.fillStyle = "#80868e";
       for (let q = 0; q < b.rects.length; q += 4) g.fillRect(b.rects[q]!, b.rects[q + 1]!, b.rects[q + 2]!, b.rects[q + 3]!);
+    }
+    if (L.has("night")) {
+      // From afar the town is a glow, brightest where people are thickest.
+      g.fillStyle = "rgba(8,12,34,0.7)";
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g.globalCompositeOperation = "lighter";
+      for (const wd of t.wards) {
+        if (wd.poly.length < 6) continue;
+        const dens = wd.zone === "farm" ? 0.1 : wd.zone === "outer" ? 0.3 : wd.zone === "military" ? 0.4 : 0.75;
+        const rr = Math.sqrt(wd.area) * 0.75;
+        const gr = g.createRadialGradient(wd.cx, wd.cy, 0, wd.cx, wd.cy, rr);
+        gr.addColorStop(0, `rgba(255,180,90,${0.35 * dens})`);
+        gr.addColorStop(1, "rgba(255,150,60,0)");
+        g.fillStyle = gr;
+        g.fillRect(wd.cx - rr, wd.cy - rr, rr * 2, rr * 2);
+      }
+      g.globalCompositeOperation = "source-over";
     }
   }
   g.restore();
