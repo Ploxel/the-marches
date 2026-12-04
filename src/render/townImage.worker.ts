@@ -14,7 +14,12 @@ self.onmessage = (e: MessageEvent<TownJob>) => {
   };
   try {
     const t = tileTown({ ...j.input, isLand });
-    const im = townImage(t, j.maxPx, 1, j.land);
+    const rv = j.rivers;
+    const clearAt = (x: number, y: number) => {
+      const tx = Math.floor(t.cx + x / t.k) - rv.x0, ty = Math.floor(t.cy + y / t.k) - rv.y0;
+      return tx >= 0 && ty >= 0 && tx < rv.w && ty < rv.h && rv.bits[ty * rv.w + tx] === 1;
+    };
+    const im = townImage(t, j.maxPx, 1, j.land, clearAt);
     if (!im) {
       (self as unknown as Worker).postMessage({ id: j.id, ok: false } satisfies TownJobResult);
       return;

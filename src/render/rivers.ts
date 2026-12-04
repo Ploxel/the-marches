@@ -7,7 +7,8 @@ import { SUB, type SubGrid } from "../sim/world/subcells";
 import type { World, WorldTiles } from "../sim/world/world";
 
 /** Depth colour code by river size class: 1 shallow (wadeable), 2 medium, 3 deep. */
-const RIVER = [0, 0x6e96ac, 0x5b84a6, 0x41698c];
+// v0.8: the lakes' own blues (terrainTexture LAKE bands), so a river runs into a lake in the same water.
+const RIVER = [0, 0x7096aa, 0x6488a0, 0x587a94];
 const BANK = 0x3d5f7c;
 /** From this zoom (px per tile) the subcell strips replace the tile pixels. */
 export const RIVER_NEAR = 24;

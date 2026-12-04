@@ -8,6 +8,8 @@ export interface TownJob {
   input: Omit<TileInput, "isLand">;
   /** Water subcells round the town: 1 = water; outside the box is land. */
   water: { x0: number; y0: number; w: number; h: number; sub: number; bits: Uint8Array };
+  /** Map tiles round the town that hold a river or lake: 1 = wet. */
+  rivers: { x0: number; y0: number; w: number; h: number; bits: Uint8Array };
   maxPx: number;
   /** The map's land colour round the town (its ground is tinted toward it). */
   land: number;
@@ -68,6 +70,6 @@ export class TownImageJobs {
     }
     const job = q.job();
     this.busy = job.id;
-    this.worker.postMessage(job, [job.water.bits.buffer]);
+    this.worker.postMessage(job, [job.water.bits.buffer, job.rivers.bits.buffer]);
   }
 }

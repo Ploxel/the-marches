@@ -384,11 +384,21 @@ export function styleOf(seed: number): TownStyle {
 
 /** The town on the tile grid, sized for `population`. */
 /** What the tile town is made from: the map plan's input, and optionally its regional style. */
-export type TileInput = FineInput & { style?: TownStyle };
+/** Metres per map tile for a hamlet when none is given (about what a small town's density gives). */
+export const HAMLET_K = 140;
+const isHamlet = (input: FineInput) => !input.profile && input.population < 250;
+
+export type TileInput = FineInput & {
+  style?: TownStyle;
+  /** Metres per map tile, fixed (hamlets: their plans are too small to size them by); otherwise from the density. */
+  k?: number;
+};
 
 export function tileTown(input: TileInput): TileTown {
   const { plan } = input;
-  const standing = standingWards(input);
+  // A hamlet (no trades, a few hundred people at most) is a cluster of farmsteads on its road: no wards, no square.
+  const hamlet = isHamlet(input);
+  const standing = hamlet ? [] : standingWards(input);
   const pop = input.population;
   const close = closeWard(input, standing);
   let far = 0;
@@ -402,12 +412,13 @@ export function tileTown(input: TileInput): TileTown {
     need += Math.abs(polyArea(pt.poly)) * DENSITY[z];
     return z;
   });
-  let k = standing.length ? Math.max(15, Math.sqrt(pop / Math.max(1e-9, need))) : 250;
+  let k = input.k ?? (hamlet ? HAMLET_K : standing.length ? Math.max(15, Math.sqrt(pop / Math.max(1e-9, need))) : 250);
   let town = layout(input, standing, zones, k, close);
+  const fixedK = input.k !== undefined;
   // The cottages along the roads and the landmarks house people too: the wards make up the rest.
   let fixed0 = 0;
   for (const b of town.landmarks) fixed0 += b.people;
-  if (fixed0 > pop * 0.02 && fixed0 < pop * 0.6) {
+  if (!fixedK && fixed0 > pop * 0.02 && fixed0 < pop * 0.6) {
     k = Math.max(15, k * Math.sqrt((pop - fixed0) / pop));
     town = layout(input, standing, zones, k, close);
   }
@@ -428,7 +439,7 @@ export function tileTown(input: TileInput): TileTown {
     // Up to two tries: a small town's layout can jump when k moves (a block more or less).
     // Once over and once under: split the difference.
     let kb = k, over = town.capacity > pop ? k : 0, under = town.capacity <= pop ? k : 0;
-    for (let n = 0; n < 2 && Math.abs(town.capacity / pop - 1) > 0.08 && town.capacity > fixed && pop > fixed; n++) {
+    for (let n = 0; n < 2 && !fixedK && Math.abs(town.capacity / pop - 1) > 0.08 && town.capacity > fixed && pop > fixed; n++) {
       const kk = over && under ? Math.sqrt(over * under) : Math.max(15, kb * Math.sqrt((pop - fixed) / (town.capacity - fixed)));
       const again = layout(input, standing, zones, kk, close);
       again.capacity = count(again);
@@ -468,6 +479,7 @@ function layout(input: TileInput, standing: number[], zones: Zone[], k: number, 
     town.wards.push({ poly, kind: pt.ward, zone: zones[wi]!, ...bb, cx: c.x, cy: c.y, area: Math.abs(polyArea(poly)), church: null, ...(role ? { role } : {}), trades: [], civic: [] });
   });
   for (const w of town.wards) for (let i = 0; i < w.poly.length; i += 2) town.radius = Math.max(town.radius, Math.hypot(w.poly[i]!, w.poly[i + 1]!));
+  if (isHamlet(input)) town.radius = 30 + 5 * Math.sqrt(pop);
   const R = town.radius;
   // The town's own farmland: a few hundred metres of fields, more for a bigger town; meadow and woods beyond.
   town.fields = R + Math.max(220, Math.min(700, 140 + 2.4 * Math.sqrt(pop)));
@@ -690,8 +702,8 @@ function layout(input: TileInput, standing: number[], zones: Zone[], k: number, 
   giveTrades(town, input, r);
 
   // Windmills on the rise outside town, cottages along the roads out.
-  ribbon(town, r, dry, main);
-  countryside(town, r, dry, input.seed);
+  if (!isHamlet(input)) ribbon(town, r, dry, main);
+  countryside(town, r, dry, input.seed, isHamlet(input));
   const ext = Math.max(R + 820, town.fields + 300);
   [town.x0, town.y0, town.x1, town.y1] = [-ext, -ext, ext, ext].map(Math.round) as [number, number, number, number];
   return town;
@@ -931,10 +943,20 @@ const hash = (x: number, y: number, s: number) => {
 
 /** Furlongs: blocks of fields 192 × 128 m on a fixed lattice, a track and a hedge along their north and west sides. */
 const FW = 192, FH = 128, FOFF = 1 << 15;
+/** Each row of furlongs is shifted by its own amount (like brickwork), so tracks do not run straight across the land. */
+const rowOff = (fy: number) => Math.floor(hash(fy, 7, 991) * FW);
+/** The furlong at (x, y) and where (x, y) lies in it (m from its north-west corner). */
+function furlongOf(x: number, y: number): { fx: number; fy: number; lx: number; ly: number } {
+  const fy = Math.floor((y + FOFF) / FH), xx = x + FOFF + rowOff(fy), fx = Math.floor(xx / FW);
+  return { fx, fy, lx: xx - fx * FW, ly: y + FOFF - fy * FH };
+}
+/** A furlong's north-west corner (m). */
+const furlongX0 = (fx: number, fy: number) => fx * FW - FOFF - rowOff(fy);
+const furlongY0 = (fy: number) => fy * FH - FOFF;
 
 /** What a furlong is: −1 under the town, 0 meadow (past the farmland), 1 pasture, 2 ploughland. */
 function furlongKind(town: TileTown, s: number, fx: number, fy: number): number {
-  const d = Math.hypot(fx * FW - FOFF + FW / 2, fy * FH - FOFF + FH / 2);
+  const d = Math.hypot(furlongX0(fx, fy) + FW / 2, furlongY0(fy) + FH / 2);
   if (d < town.radius * 0.5) return -1;
   if (d > town.fields * (0.82 + 0.36 * hash(fx, fy, s + 11))) return 0;
   return hash(fx, fy, s) < 0.16 ? 1 : 2;
@@ -943,23 +965,25 @@ function furlongKind(town: TileTown, s: number, fx: number, fy: number): number 
 /** Is the furlong at (x, y) farmed (pasture or ploughland), and how far is its middle from the town's centre (m)? */
 export function farmedAt(town: TileTown, x: number, y: number): { farmed: boolean; d: number } {
   const seed = CTX.get(town)!.seed;
-  const fx = Math.floor((x + FOFF) / FW), fy = Math.floor((y + FOFF) / FH);
-  return { farmed: furlongKind(town, seed, fx, fy) > 0, d: Math.hypot(fx * FW - FOFF + FW / 2, fy * FH - FOFF + FH / 2) };
+  const { fx, fy } = furlongOf(x, y);
+  return { farmed: furlongKind(town, seed, fx, fy) > 0, d: Math.hypot(furlongX0(fx, fy) + FW / 2, furlongY0(fy) + FH / 2) };
 }
 
 /** The country's ground at (x, y), before the town is laid over it. */
 function countryAt(town: TileTown, s: number, x: number, y: number): number {
-  const fx = Math.floor((x + FOFF) / FW), fy = Math.floor((y + FOFF) / FH);
+  const { fx, fy, lx, ly } = furlongOf(x, y);
   const kind = furlongKind(town, s, fx, fy);
   if (kind <= 0) return T.GRASS;
-  const lx = (x + FOFF) - fx * FW, ly = (y + FOFF) - fy * FH;
   if (lx < 3 || ly < 3) return T.TRACK;
   if (lx === 3 || ly === 3) return T.HEDGE;
   if (kind === 1) return T.GRASS;
+  // Some furlongs are two, side by side, a hedge between, their strips running different ways.
+  const split = hash(fx, fy, s + 29) < 0.45, half = split && lx >= FW / 2 ? 1 : 0;
+  if (split && lx === FW / 2) return T.HEDGE;
   // Strips of 10–18 m, one way or the other per furlong; each strip its own crop, some lying fallow.
-  const along = hash(fx, fy, s + 3) < 0.5, sw = 10 + Math.floor(hash(fx, fy, s + 5) * 3) * 4;
-  const strip = Math.floor(((along ? ly : lx) - 4) / sw);
-  const v = hash(fx * 31 + strip, fy * 17 - strip, s + 17);
+  const along = hash(fx * 2 + half, fy, s + 3) < (split ? (half ? 0.8 : 0.2) : 0.5), sw = 10 + Math.floor(hash(fx * 2 + half, fy, s + 5) * 3) * 4;
+  const strip = Math.floor(((along ? ly : lx - half * (FW / 2)) - 4) / sw);
+  const v = hash(fx * 62 + half * 31 + strip, fy * 17 - strip, s + 17);
   return v < 0.42 ? T.FIELD : v < 0.82 ? T.FIELD2 : T.FALLOW;
 }
 
@@ -971,29 +995,63 @@ function woodAt(town: TileTown, s: number, x: number, y: number): boolean {
 }
 
 /** Windmills out in the ploughland, farmsteads at the furlong corners, watermills on the banks. */
-function countryside(town: TileTown, r: () => number, dry: (x: number, y: number) => boolean, s: number): void {
+function countryside(town: TileTown, r: () => number, dry: (x: number, y: number) => boolean, s: number, hamlet = false): void {
   const R = town.radius, pop = town.population;
   const clear = (x: number, y: number, d: number) =>
     !town.roads.some((rd) => nearLine(rd.pts, x, y, rd.width / 2 + d)) && !town.landmarks.some((b) => Math.hypot(b.rects[0]! - x, b.rects[1]! - y) < d + 30);
   // Windmills: on a mound in the middle of a ploughed furlong.
-  const mills = Math.min(10, 1 + Math.floor(pop / 6000));
+  const mills = hamlet ? 0 : Math.min(10, 1 + Math.floor(pop / 6000));
   for (let m = 0, tries = 0; m < mills && tries < 200; tries++) {
     const a = r() * Math.PI * 2, d = R + 80 + r() * Math.max(60, town.fields - R - 100);
-    const fx = Math.floor((Math.cos(a) * d + FOFF) / FW), fy = Math.floor((Math.sin(a) * d + FOFF) / FH);
+    const { fx, fy } = furlongOf(Math.cos(a) * d, Math.sin(a) * d);
     if (furlongKind(town, s, fx, fy) !== 2) continue;
-    const x = fx * FW - FOFF + FW / 2 - 3, y = fy * FH - FOFF + FH / 2 - 3;
+    // Off the middle hedge of a split furlong.
+    const x = furlongX0(fx, fy) + FW / 4 - 3, y = furlongY0(fy) + FH / 2 - 3;
     if (!dry(x, y) || !dry(x + 6, y + 6) || !clear(x + 3, y + 3, 14) || town.landmarks.some((b) => b.kind === "windmill" && Math.hypot(b.rects[0]! - x, b.rects[1]! - y) < 150)) continue;
     town.grounds.push({ r: { x: x - 5, y: y - 5, w: 16, h: 16 }, g: T.GRASS });
     town.landmarks.push({ rects: rect(x, y, 6, 6), kind: "windmill", storeys: 2, people: 0, door: [x + 3, y + 6] });
     m++;
   }
+  // A hamlet: its farmsteads gathered round the middle, either side of the road, yards facing it.
+  if (hamlet) {
+    const n = Math.max(1, Math.min(14, Math.round(pop / 6)));
+    const homes: number[] = [];
+    for (let m = 0, tries = 0; m < n && tries < 400; tries++) {
+      const a = r() * Math.PI * 2, d = 16 + r() * (24 + 9 * Math.sqrt(n)) + tries / 8;
+      const turn = r() < 0.5;
+      const yw = turn ? 26 : 34, yh = turn ? 34 : 26;
+      const cx = Math.round(Math.cos(a) * d - yw / 2), cy = Math.round(Math.sin(a) * d - yh / 2);
+      if (!dry(cx, cy) || !dry(cx + yw, cy + yh) || !dry(cx + yw, cy) || !dry(cx, cy + yh)) continue;
+      if (town.roads.some((rd) => nearLine(rd.pts, cx + yw / 2, cy + yh / 2, rd.width / 2 + Math.max(yw, yh) / 2 + 1))) continue;
+      if (homes.some((_, q) => q % 2 === 0 && Math.abs(homes[q]! - cx) < 36 && Math.abs(homes[q + 1]! - cy) < 36)) continue;
+      homes.push(cx, cy);
+      town.grounds.push({ r: { x: cx, y: cy, w: yw, h: yh }, g: T.YARD });
+      if (turn) {
+        town.landmarks.push({ rects: rect(cx + 3, cy + 3, 7, 10), kind: "farmhouse", storeys: 1, people: 6, door: [cx + 10, cy + 8] });
+        town.landmarks.push({ rects: rect(cx + 4, cy + 17, 8, 14), kind: "barn", storeys: 1, people: 0, door: null });
+      } else {
+        town.landmarks.push({ rects: rect(cx + 3, cy + 3, 10, 7), kind: "farmhouse", storeys: 1, people: 6, door: [cx + 8, cy + 10] });
+        town.landmarks.push({ rects: rect(cx + 17, cy + 4, 14, 8), kind: "barn", storeys: 1, people: 0, door: null });
+      }
+      m++;
+    }
+    // The well, by the road in the middle.
+    for (let t = 0; t < 40; t++) {
+      const x = Math.round((r() - 0.5) * 30), y = Math.round((r() - 0.5) * 30);
+      if (!dry(x, y) || town.roads.some((rd) => nearLine(rd.pts, x + 1, y + 1, rd.width / 2 + 1.5))) continue;
+      if (homes.some((_, q) => q % 2 === 0 && x > homes[q]! - 3 && x < homes[q]! + 37 && y > homes[q + 1]! - 3 && y < homes[q + 1]! + 37)) continue;
+      town.features.push({ r: { x, y, w: 2, h: 2 }, g: T.WELL });
+      break;
+    }
+    return;
+  }
   // Farmsteads: house, barn and yard just inside a furlong corner, off the tracks.
   const farms = Math.min(30, 2 + Math.round(pop / 1000));
   for (let m = 0, tries = 0; m < farms && tries < 400; tries++) {
     const a = r() * Math.PI * 2, d = R + 60 + r() * Math.max(60, town.fields - R - 80);
-    const fx = Math.round((Math.cos(a) * d + FOFF) / FW), fy = Math.round((Math.sin(a) * d + FOFF) / FH);
+    const { fx, fy } = furlongOf(Math.cos(a) * d, Math.sin(a) * d);
     if (furlongKind(town, s, fx, fy) <= 0) continue;
-    const cx = fx * FW - FOFF + 4, cy = fy * FH - FOFF + 4;
+    const cx = furlongX0(fx, fy) + 4, cy = furlongY0(fy) + 4;
     if (!dry(cx, cy) || !dry(cx + 32, cy + 24) || !clear(cx + 16, cy + 12, 22)) continue;
     town.grounds.push({ r: { x: cx, y: cy, w: 34, h: 26 }, g: T.YARD });
     town.landmarks.push({ rects: rect(cx + 3, cy + 3, 10, 7), kind: "farmhouse", storeys: 1, people: 6, door: [cx + 8, cy + 10] });

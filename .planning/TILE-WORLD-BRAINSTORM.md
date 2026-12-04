@@ -79,6 +79,18 @@ what we could build on it, ranked. Guardrail at the end: the strategy game comes
   and waste that stay empty. Holding spacing (`HOLDING_MIN_SPACING`) and the scenario's town placement are where to
   start. Not done yet.
 
+## Map review (user, 2026-12-04, after the strategy-map towns)
+Done: farmland translucent and tinted to the biome, furlongs offset like brickwork and some split (strips two
+ways), nothing farmed on the map's river tiles, map trees kept off rivers and lakes, hamlets are a few farmsteads
+round a well on one road (no wards, halls or shops; `HAMLET_K` = 140 m per map tile), rivers in the lakes' blues.
+Open:
+- Roads between towns read as spiders: tie to the settlement-density work (fewer seats, a road hierarchy).
+- Winter snow (weather layer, sampled every few tiles and blurred) bleeds over lakes and whitens them while rivers
+  stay blue: freeze both or neither.
+- Terrain is one texel per 4 km tile, drawn nearest: blocky next to 1 m towns. Proposal: bake it finer (4–8 texels
+  per tile) with noise-warped biome edges and smooth blending, water edges kept crisp. Decide before the biome update.
+- All 1,199 unnamed hamlets have 0 people at game start (worked land, no holding): drawn at 20.
+
 ## Order agreed (2026-12-04)
 1. Shape templates — done: U inns round a stable yard, L corner houses, merchants' houses round a court, halls with
    a tower, the hospital's chapel, sheds behind workshops, round or square towers, roof by region (tile, thatch,

@@ -414,7 +414,7 @@ export class Markers {
     const fcx = Math.floor(plan.x * SUB), fcy = Math.floor(plan.y * SUB);
     const inFort = (b: { x: number; y: number }) => !!fort && Math.max(Math.abs(b.x * SUB - fcx), Math.abs(b.y * SUB - fcy)) <= fortR + 3;
     const n = Math.floor(Math.min(bs.length, roofsOf(profile)) * (fort === "castle" ? 0.4 : fort === "temple" ? 0.55 : 1));
-    if (this.tileTowns && !t.rural && pxPerTile >= TILE_LOD && this.tileJobs.available && this.drawTileTown(t, L, kind, seed, fort, has("walls"), pxPerTile, view)) return;
+    if (this.tileTowns && pxPerTile >= TILE_LOD && this.tileJobs.available && this.drawTileTown(t, L, kind, seed, fort, has("walls"), pxPerTile, view)) return;
     // Night: about a third of the houses have a lit window; the square keeps a lantern glow.
     {
       const w = Math.max(0.045, 1.6 / pxPerTile);
@@ -676,7 +676,17 @@ export class Markers {
     const x0 = Math.floor((t.x - R) * SUB), y0 = Math.floor((t.y - R) * SUB), w = 2 * R * SUB, h = 2 * R * SUB;
     const bits = new Uint8Array(w * h);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.grid.isWaterSub(x0 + i, y0 + j)) bits[j * w + i] = 1;
-    return { id, input: { plan, shown, population: pop, seed, wall, profile: t.rural ? undefined : profile }, water: { x0, y0, w, h, sub: SUB, bits }, maxPx: 2048, land: landColour(this.state.world, this.tiles, t.x, t.y) };
+    // A hamlet lies along one road (to its nearest neighbour and on through): its other ways are field tracks.
+    const hplan = t.rural ? { ...plan, roads: plan.roads.filter((r) => r.road <= 1 && !r.minor) } : plan;
+    return { id, input: { plan: hplan, shown, population: pop, seed, wall, profile: t.rural ? undefined : profile }, water: { x0, y0, w, h, sub: SUB, bits }, rivers: this.riverTiles(t.x, t.y, R), maxPx: 2048, land: landColour(this.state.world, this.tiles, t.x, t.y) };
+  }
+
+  /** Map tiles within `R` of a point that hold a river, a lake or the sea (1 = wet). */
+  private riverTiles(x: number, y: number, R: number): TownJob["rivers"] {
+    const x0 = Math.floor(x) - R, y0 = Math.floor(y) - R, w = 2 * R + 1, h = 2 * R + 1;
+    const bits = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.grid.isRiverTile(x0 + i, y0 + j) || this.grid.isWaterTile(x0 + i, y0 + j)) bits[j * w + i] = 1;
+    return { x0, y0, w, h, bits };
   }
 
   /** A tile town came back from the worker: its image replaces the town's last one. */

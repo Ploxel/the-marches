@@ -134,7 +134,10 @@ export function tintGround(rgb: number, g: number, land: number): number {
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
-export function townImage(t: TileTown, maxPx = 2048, minF = 1, land?: number): TownImage | null {
+/** Farmland past the town is drawn this opaque (0..255): the map's own ground shows through, so it sits in the land. */
+const FARM_ALPHA = 185;
+
+export function townImage(t: TileTown, maxPx = 2048, minF = 1, land?: number, clearAt?: (x: number, y: number) => boolean): TownImage | null {
   if (!Number.isFinite(t.k) || !Number.isFinite(t.fields)) return null;
   // The farmland reaches at most two map tiles past the town (a hamlet's plan is small, so its metres per tile are
   // few: its fields would otherwise spread over many map tiles).
@@ -150,9 +153,12 @@ export function townImage(t: TileTown, maxPx = 2048, minF = 1, land?: number): T
   // unbroken. Past the town, the farmed furlongs show whole (their tracks and hedges too), up to the reach.
   const alpha = (g: number, x: number, y: number) => {
     if (g === T.WATER || g === T.GRASS) return 0;
-    if (x * x + y * y <= (R0 + 40) ** 2) return 255;
+    const farm = g === T.FIELD || g === T.FIELD2 || g === T.FALLOW || g === T.HEDGE || g === T.TRACK;
+    if (x * x + y * y <= (R0 + 40) ** 2) return farm ? FARM_ALPHA : 255;
+    // Out of town, nothing is drawn on the map's river tiles (the map shows a river as whole tiles from afar).
+    if (clearAt?.(x, y)) return 0;
     const f = farmedAt(t, x, y);
-    return f.farmed && f.d <= F0 ? 255 : 0;
+    return f.farmed && f.d <= F0 ? FARM_ALPHA : 0;
   };
   const C = 256;
   const buf = new Uint8ClampedArray(C * C * 4);

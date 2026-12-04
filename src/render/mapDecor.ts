@@ -75,7 +75,7 @@ export class MapDecor {
   private mapNames: MapName[] = [];
   private zoomKey = NaN;
 
-  constructor(private world: World, tiles: WorldTiles) {
+  constructor(private world: World, private tiles: WorldTiles) {
     for (const c of [this.under, this.over]) c.eventMode = "none";
     this.under.addChild(this.relief, this.trees);
     this.over.addChild(this.coast, this.names);
@@ -161,6 +161,7 @@ export class MapDecor {
         for (let k = 0; k < n; k++) {
           const tx = x + (hash(c * 31 + k) - 0.5) * 3;
           const ty = y + (hash(c * 37 + k) - 0.5) * 2.4;
+          if (this.wetNear(tx, ty)) continue; // no tree standing in (or leaning over) a river or lake
           const shadow = new Sprite(spriteTexture(kind));
           shadow.anchor.set(0.5, 0.9);
           shadow.position.set(tx + 0.12, ty + 0.1);
@@ -175,6 +176,18 @@ export class MapDecor {
         }
       }
     }
+  }
+
+  /** River or open water under a tree's footprint (its base tile, the tiles beside it and the one its crown covers). */
+  private wetNear(x: number, y: number): boolean {
+    const W = this.world.width, H = this.world.height;
+    for (const [dx, dy] of [[0, 0], [-0.6, 0], [0.6, 0], [0, -1]] as const) {
+      const tx = Math.floor(x + dx), ty = Math.floor(y + dy);
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+      const i = ty * W + tx;
+      if (this.tiles.river[i]! > 0 || this.world.water[this.tiles.cell[i]!]) return true;
+    }
+    return false;
   }
 
   /** Island, lake and sea names. Seas are placed at the most open water. */
