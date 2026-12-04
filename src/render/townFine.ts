@@ -40,7 +40,12 @@ export interface FineBuilding {
   people: number;
   /** The trade worked here (a name from the town's profile: "Shoemakers", "Taverns"…). */
   trade?: string;
+  /** Where the door opens: a point just outside it, on a street, alley, square or courtyard (x, y). */
+  door?: number[];
 }
+
+/** Kinds that are not entered (parts of the fortifications): no door. */
+export const NO_DOOR = new Set<BuildingKind>(["curtain", "tower", "gatehouse"]);
 
 export type Zone = "core" | "inner" | "dense" | "outer" | "farm" | "military" | "close" | "castle";
 
@@ -81,8 +86,8 @@ export interface FineTown {
   roads: { pts: number[]; width: number; main: boolean; bridge?: boolean }[];
   /** The market square, paved. */
   plaza: number[] | null;
-  /** Town wall pieces (convex quads) on dry ground, with gaps at the gates. */
-  wall: { pieces: number[][]; thickness: number } | null;
+  /** The town wall: pieces (convex quads) on dry ground with gaps at the gates, its line (closed), the ditch outside. */
+  wall: { pieces: number[][]; thickness: number; line: number[]; ditch: { pts: number[]; width: number } } | null;
   /** Open ground of special places (castle bailey, cathedral close): drawn paved. */
   grounds: number[][];
   /** Trees outside blocks (x, y pairs). */
@@ -110,9 +115,17 @@ export interface FineInput {
 
 // ---------- real measures (metres) ----------
 
-const MAIN_ROAD = 10;
-const WARD_STREET = 6;
 const WALL_THICKNESS = 3;
+/** The lane inside the town wall, and the no-build ditch outside it (CITY-MORPHOLOGY W2). */
+const WALL_LANE = 6;
+const DITCH = 14;
+
+/** Street widths for a town of `pop` (A3): big cities have wider roads. */
+function widths(pop: number): { main: number; street: number; avenue: number; ring: number } {
+  const l = Math.log10(Math.max(100, pop) / 3000);
+  const c = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+  return { main: c(8 + 3 * l, 8, 18), street: c(5 + 1.5 * l, 5, 9), avenue: c(10 + 4 * l, 10, 20), ring: c(16 + 4 * l, 16, 26) };
+}
 /** Square metres of floor per person (households of ~5). */
 const FLOOR_PER_PERSON = 18;
 /** Towns with more blocks than this get their buildings on demand. */
@@ -126,7 +139,7 @@ interface ZoneRule {
   depth: [number, number];
   storeys: [number, number];
   /** Terraced (touching) or packed, detached with gaps, farmsteads, barrack ranges. */
-  style: "terrace" | "solid" | "detached" | "farm" | "barracks";
+  style: "terrace" | "alleys" | "detached" | "farm" | "barracks";
   /** Chance a terrace slot stays open (a yard gate, a gap). */
   gap: number;
   home: BuildingKind;
@@ -135,7 +148,7 @@ interface ZoneRule {
 const ZONES: Record<Zone, ZoneRule> = {
   core: { block: [2600, 6500], front: [5, 8], depth: [10, 14], storeys: [2, 4], style: "terrace", gap: 0.02, home: "house" },
   inner: { block: [1800, 5000], front: [5, 8], depth: [8, 12], storeys: [1, 3], style: "terrace", gap: 0.08, home: "house" },
-  dense: { block: [700, 1600], front: [4, 6], depth: [5, 7], storeys: [1, 2], style: "terrace", gap: 0, home: "hovel" },
+  dense: { block: [900, 2600], front: [4, 6], depth: [5, 8], storeys: [1, 2], style: "alleys", gap: 0, home: "hovel" },
   outer: { block: [3500, 9000], front: [6, 9], depth: [6, 9], storeys: [1, 2], style: "detached", gap: 0, home: "cottage" },
   farm: { block: [9000, 22000], front: [10, 16], depth: [8, 12], storeys: [1, 1], style: "farm", gap: 0, home: "farmhouse" },
   military: { block: [3000, 7000], front: [20, 34], depth: [9, 12], storeys: [1, 2], style: "barracks", gap: 0, home: "barracks" },
@@ -197,6 +210,11 @@ export function buildingsOf(town: FineTown, i: number): FineBuilding[] {
     ctx.built[i] = b;
   }
   return b;
+}
+
+/** Dry ground at a point (metres from the town's centre). */
+export function townDry(town: FineTown): (x: number, y: number) => boolean {
+  return CTX.get(town)!.dry;
 }
 
 /** Every building of the town (builds every block: fine for a town, slow for a metropolis). */
@@ -307,36 +325,74 @@ function layout(input: FineInput, standing: number[], k: number, close: number):
   const ctx: Ctx = { input, dry, wallSegs: [], roadSegs: [], built: [] };
   CTX.set(town, ctx);
 
+  const pop = input.population;
+  const W = widths(pop);
   // Main roads in metres (in town they run along ward edges).
   const roadLines = plan.roads.map((rd) => {
     const all = [...rd.pts, rd.out.x, rd.out.y];
     const pts: number[] = [];
     for (let i = 0; i < all.length; i += 2) pts.push((all[i]! - cx) * k, (all[i + 1]! - cy) * k);
-    return { pts, width: rd.minor ? WARD_STREET : MAIN_ROAD, main: !rd.minor };
+    return { pts, width: rd.minor ? W.street : W.main, main: !rd.minor };
   });
   const wardPolys = standing.map((p) => M(plan.patches[p]!.poly));
-  // The wall: the map's wall only says which wards are walled (their centres inside it); at 1:1 the wall
-  // follows the outer boundary of those wards, kept off the main roads that run along it.
-  const wallMap = input.wall ?? plan.wall?.pts ?? null;
-  let wallRing: number[] | null = null;
-  if (wallMap && wallMap.length >= 6) {
-    const walled = wardPolys.filter((_, wi) => {
-      const pt = plan.patches[standing[wi]!]!;
-      return inRing(wallMap, pt.x, pt.y);
-    });
-    const loop = walled.length ? outline(walled) : null;
-    if (loop) {
-      const onRoad = (ax: number, ay: number, bx: number, by: number) => roadLines.some((rl) => rl.main && distToLine(rl.pts, (ax + bx) / 2, (ay + by) / 2) < 1.5);
-      wallRing = offsetLoop(loop, (ax, ay, bx, by) => (onRoad(ax, ay, bx, by) ? MAIN_ROAD / 2 + 3 : 0));
-      wallRing.push(wallRing[0]!, wallRing[1]!);
-      ctx.wallSegs = toSegs(wallRing);
-    }
-  }
   let far = 0;
   for (const w of wardPolys) for (let i = 0; i < w.length; i += 2) far = Math.max(far, Math.hypot(w[i]!, w[i + 1]!));
-  const pop = input.population;
+  // A main road leaves the map plan where the plan stops; at 1:1 it runs on out of town, through the wall (a gate)
+  // and the suburbs, into the country.
+  for (const rl of roadLines) {
+    const n = rl.pts.length;
+    if (!rl.main || n < 4) continue;
+    const ex = rl.pts[n - 2]!, ey = rl.pts[n - 1]!, d = Math.hypot(ex, ey), want = far + 300;
+    if (d >= want) continue;
+    let dx = ex - rl.pts[n - 4]!, dy = ey - rl.pts[n - 3]!;
+    const l = Math.hypot(dx, dy);
+    // Straight on, bent away from the centre if the last leg runs sideways.
+    [dx, dy] = l > 1 ? [dx / l, dy / l] : [ex / (d || 1), ey / (d || 1)];
+    if (dx * ex + dy * ey < 0.5 * d) [dx, dy] = [(dx + ex / (d || 1)) / 2, (dy + ey / (d || 1)) / 2];
+    const m = Math.hypot(dx, dy) || 1;
+    rl.pts.push(ex + (dx / m) * (want - d), ey + (dy / m) * (want - d));
+  }
 
-  // Districts: each ward shrunk by half its streets (wider on a main road, room for the wall, little on open country).
+  // The wall (CITY-MORPHOLOGY W1–W4): the map's wall only says which wards are walled (their centres inside it);
+  // at 1:1 the wall is a smooth convex line round them, a lane inside it, a ditch outside.
+  const wallMap = input.wall ?? plan.wall?.pts ?? null;
+  let wallG: Ring | null = null, ringG: Ring | null = null;
+  if (wallMap && wallMap.length >= 6) {
+    const pts: number[] = [];
+    wardPolys.forEach((w, wi) => {
+      const pt = plan.patches[standing[wi]!]!;
+      if (inRing(wallMap, pt.x, pt.y)) pts.push(...w);
+    });
+    if (pts.length >= 6) {
+      const line = smoothHull(pts);
+      wallG = { line, inner: insetConvex(line, () => WALL_THICKNESS / 2 + WALL_LANE), outer: coarse(offsetLoop(line, () => WALL_THICKNESS / 2 + DITCH)) };
+      ctx.wallSegs = toSegs(closed(line));
+      // W6: a big walled city keeps an older wall line inside the new one, now a ring boulevard.
+      if (pop >= 50000) {
+        const c = centroid(line);
+        const rl = line.map((v, i) => (i % 2 ? c.y + (v - c.y) * 0.5 : c.x + (v - c.x) * 0.5));
+        ringG = { line: rl, inner: insetConvex(rl, () => W.ring / 2), outer: coarse(offsetLoop(rl, () => W.ring / 2)) };
+      }
+    }
+  }
+  // A piece of a district split by the wall and the ring: inside (between them) and outside (the suburbs).
+  const regions = (piece: number[]): { poly: number[]; outside: boolean }[] => {
+    if (!wallG) return [{ poly: piece, outside: false }];
+    const out: { poly: number[]; outside: boolean }[] = [];
+    const ins = wallG.inner ? clipConvex(piece, wallG.inner) : null;
+    if (ins) {
+      if (ringG?.inner) {
+        const a = clipConvex(ins, ringG.inner);
+        if (a) out.push({ poly: a, outside: false });
+        for (const q of around(ins, ringG.outer, 1.25)) out.push({ poly: q, outside: false });
+      } else out.push({ poly: ins, outside: false });
+    }
+    for (const q of around(piece, wallG.outer, 1.25)) out.push({ poly: q, outside: true });
+    return out;
+  };
+  const nearMain = (x: number, y: number, rr: number) => roadLines.some((rl) => rl.main && distToLine(rl.pts, x, y) < rr + 20);
+
+  // Districts: each ward shrunk by half its streets (wider on a main road, little on open country).
   standing.forEach((p, wi) => {
     const patch = plan.patches[p]!;
     const poly = wardPolys[wi]!;
@@ -345,12 +401,11 @@ function layout(input: FineInput, standing: number[], k: number, close: number):
     const inset = insetConvex(poly, (e) => {
       const ax = poly[e * 2]!, ay = poly[e * 2 + 1]!, bx = poly[((e + 1) % n) * 2]!, by = poly[((e + 1) % n) * 2 + 1]!;
       const mx = (ax + bx) / 2, my = (ay + by) / 2;
-      for (const rl of roadLines) if (rl.main && distToLine(rl.pts, mx, my) < 1.5) return MAIN_ROAD / 2 + 1;
-      if (ctx.wallSegs.length && distToSegs(ctx.wallSegs, mx, my) < 4) return WALL_THICKNESS / 2 + 5;
+      for (const rl of roadLines) if (rl.main && distToLine(rl.pts, mx, my) < 1.5) return W.main / 2 + 1;
       const len = Math.hypot(bx - ax, by - ay) || 1;
       const ox = mx + ((by - ay) / len) * 3, oy = my - ((bx - ax) / len) * 3; // 3 m outward
       const inside = wardPolys.some((q, qi) => qi !== wi && pointInConvex(q, ox, oy));
-      return inside ? WARD_STREET / 2 : 1;
+      return inside ? W.street / 2 : 1;
     });
     if (!inset) return;
     const c = centroid(poly);
@@ -362,24 +417,38 @@ function layout(input: FineInput, standing: number[], k: number, close: number):
       // The square at a real size (a market town's is ~70 m across, a capital's ~170 m); the rest of the ward is built.
       const sq = scaleTo(inset, 700 * Math.pow(Math.max(100, pop), 0.25));
       town.plaza = sq;
-      pieces = sq === inset ? [] : around(inset, sq, WARD_STREET / 2);
+      pieces = sq === inset ? [] : around(inset, sq, W.street / 2);
     } else if (zone === "castle") {
       const bailey = castle(town, inset, dry);
       pieces = bailey ? around(inset, bailey, 14) : [];
     } else if (zone === "close") pieces = cathedral(town, inset, r, dry);
     const z0: Zone = zone === "close" || zone === "castle" ? "inner" : zone;
-    for (const piece of pieces) subdivide(piece, ZONES[z0], r, 0, (blk) => {
+    for (const piece of pieces) for (const reg of regions(piece)) subdivide(reg.poly, ZONES[z0], r, 0, W.avenue, (blk) => {
       const bc = centroid(blk);
       let rr = 0;
       for (let i = 0; i < blk.length; i += 2) rr = Math.max(rr, Math.hypot(blk[i]! - bc.x, blk[i + 1]! - bc.y));
       const bdn = Math.min(1, Math.hypot(bc.x, bc.y) / Math.max(1, far));
-      // Terraced blocks at the town's very edge thin out to cottages.
-      const z: Zone = z0 === "inner" && bdn > 0.85 ? "outer" : z0;
+      let z: Zone = z0;
+      // Outside the wall, suburbs (W5): rows of houses along the roads out, cottages with gardens elsewhere.
+      if (reg.outside) z = z0 === "farm" || z0 === "military" ? z0 : nearMain(bc.x, bc.y, rr) ? "inner" : "outer";
+      // An open town thins out to cottages at its edge.
+      else if (!wallG && bdn > 0.85 && (z0 === "inner" || z0 === "core" || z0 === "dense")) z = "outer";
       town.blocks.push({ poly: blk, ward: patch.ward, zone: z, district: wi, x: bc.x, y: bc.y, r: rr, area: Math.abs(polyArea(blk)), trades: [] });
     });
   });
   for (const b of town.blocks) town.radius = Math.max(town.radius, Math.hypot(b.x, b.y) + b.r);
 
+  // The ring boulevard on the old wall line, with an avenue of trees.
+  if (ringG) {
+    const ring = closed(ringG.line);
+    for (const run of runs(ring, dry)) town.roads.push({ pts: run.pts, width: W.ring, main: true, ...(run.wet ? { bridge: true } : {}) });
+    for (const off of [W.ring / 2 - 2.5, -(W.ring / 2 - 2.5)]) {
+      const side = closed(offsetLoop(ringG.line, () => off));
+      alongLine(side, 12, (x, y) => {
+        if (dry(x, y)) town.trees.push(x, y);
+      });
+    }
+  }
   // Roads at real width, out a little past the town; over water, bridges.
   for (const rl of roadLines) {
     const pts = clipLine(rl.pts, town.radius * 1.35 + 80);
@@ -396,8 +465,9 @@ function layout(input: FineInput, standing: number[], k: number, close: number):
     if (pointsIn(hall, town.plaza) && allDry(hall, dry)) town.landmarks.push({ parts: [hall], kind: "markethall", storeys: 1, people: 0 });
   }
 
-  if (wallRing) wall(town, wallRing, roadLines, dry);
+  if (wallG) wall(town, wallG.line, roadLines, dry);
   ribbon(town, ctx, roadLines, rng(input.seed * 31 + 7), dry);
+  town.landmarks = giveDoors(town.landmarks, null, (x, y) => dry(x, y) && !onWall(town, ctx, x, y));
   placeTrades(town);
   return town;
 }
@@ -418,7 +488,7 @@ function zoneOf(ward: WardKind, dn: number, pop: number): Zone {
 }
 
 /** Cut a convex piece into blocks of the zone's size, streets between; big cuts get wide streets. */
-function subdivide(p: number[], rule: ZoneRule, r: () => number, depth: number, out: (b: number[]) => void): void {
+function subdivide(p: number[], rule: ZoneRule, r: () => number, depth: number, maxW: number, out: (b: number[]) => void): void {
   const area = Math.abs(polyArea(p));
   if (area < 60) return;
   const target = lerp(r, rule.block);
@@ -434,12 +504,12 @@ function subdivide(p: number[], rule: ZoneRule, r: () => number, depth: number, 
   // Direction of the cut line: across the edge (the edge's normal), turned by a.
   const nx = -e.dy * Math.cos(a) - e.dx * Math.sin(a), ny = e.dx * Math.cos(a) - e.dy * Math.sin(a);
   // Street width by the size of the piece cut: avenues through big districts, lanes and alleys in small ones.
-  const w = Math.max(2.5, Math.min(10, Math.sqrt(area) / 22));
+  const w = Math.max(2.5, Math.min(maxW, Math.sqrt(area) / 26));
   const half = depth > 4 && area < target * 2.2 ? 1.25 : w / 2;
   const lx = -ny, ly = nx; // left of the cut line
   const [left] = splitConvex(p, px + lx * half, py + ly * half, nx, ny);
   const [, right] = splitConvex(p, px - lx * half, py - ly * half, nx, ny);
-  for (const q of [left, right]) if (q.length >= 6 && Math.abs(polyArea(q)) > 30) subdivide(ccw(q), rule, r, depth + 1, out);
+  for (const q of [left, right]) if (q.length >= 6 && Math.abs(polyArea(q)) > 30) subdivide(ccw(q), rule, r, depth + 1, maxW, out);
 }
 
 // ---------- buildings of a block ----------
@@ -454,7 +524,7 @@ function makeBlock(town: FineTown, ctx: Ctx, i: number): FineBuilding[] {
   blk.trees = [];
   if (blk.church) churchyard(blk, out, r);
   else if (rule.style === "terrace") terrace(blk, rule, r, storeys, out);
-  else if (rule.style === "solid") solid(blk.poly, rule, r, storeys, out);
+  else if (rule.style === "alleys") fillOpen(blk.poly, rule, r, storeys, out, 0);
   else if (rule.style === "detached") detached(blk, rule, r, out);
   else if (rule.style === "farm") farmstead(blk, rule, r, out);
   else barracks(blk, rule, r, out);
@@ -463,8 +533,21 @@ function makeBlock(town: FineTown, ctx: Ctx, i: number): FineBuilding[] {
   const keep = out.filter((b) => (wholeDry || b.parts.every((p) => allDry(p, ctx.dry))) && !blocked(b, ctx));
   if (!wholeDry) blk.trees = blk.trees.filter((_, j, t) => (j % 2 ? true : ctx.dry(t[j]!, t[j + 1]!)));
   if (blk.trades.length) giveTrades(blk, keep, r, wholeDry ? null : ctx.dry);
-  for (const b of keep) if (!b.people) b.people = peopleOf(b);
-  return keep;
+  // Every building opens onto a way (A1): a street, an alley, or a courtyard with a gateway. One that cannot is not built.
+  const nearWall = ctx.wallSegs.length > 0 && distToSegs(ctx.wallSegs, blk.x, blk.y) < blk.r + 12;
+  const open = (x: number, y: number) => (wholeDry || ctx.dry(x, y)) && !(nearWall && onWall(town, ctx, x, y));
+  // Detached houses and farmsteads stand apart on open ground: only built-up blocks can seal a door in.
+  const tight = !blk.church && (rule.style === "terrace" || rule.style === "alleys" || rule.style === "barracks");
+  // The street round the block is open ground; only a door onto the block's own inside needs the flood (made once, if ever).
+  let reach: ((x: number, y: number) => boolean) | null = null;
+  const inward = (x: number, y: number) => {
+    if (!tight || !pointInConvex(blk.poly, x, y)) return true;
+    reach ??= blockReach(blk.poly, keep, wholeDry && !nearWall ? null : open);
+    return reach(x, y);
+  };
+  const done = giveDoors(keep, blk.poly, (x, y) => open(x, y) && inward(x, y));
+  for (const b of done) if (!b.people) b.people = peopleOf(b);
+  return done;
 }
 
 /** Terraced houses round the block's edge, touching, a shared courtyard inside. */
@@ -474,10 +557,12 @@ function terrace(blk: FineBlock, rule: ZoneRule, r: () => number, storeys: () =>
   const inner = insetConvex(p, () => d);
   const n = p.length / 2;
   if (!inner || inner.length !== p.length || !sameWay(p, inner) || Math.abs(polyArea(inner)) < 40) {
-    // Too small for a courtyard: built solid.
-    solid(p, rule, r, storeys, out);
+    // Too small for a courtyard: rows and alleys, every house still on a way.
+    fillOpen(p, rule, r, storeys, out, 0);
     return;
   }
+  // The courtyard's gateway: one slot in the middle of the longest side stays open (A2).
+  const gate = longestEdge(p).i;
   for (let e = 0; e < n; e++) {
     const ax = p[e * 2]!, ay = p[e * 2 + 1]!, bx = p[((e + 1) % n) * 2]!, by = p[((e + 1) % n) * 2 + 1]!;
     const qx = inner[e * 2]!, qy = inner[e * 2 + 1]!, sx = inner[((e + 1) % n) * 2]!, sy = inner[((e + 1) % n) * 2 + 1]!;
@@ -492,9 +577,10 @@ function terrace(blk: FineBlock, rule: ZoneRule, r: () => number, storeys: () =>
       cuts.push(t);
     }
     cuts.push(len);
+    const mid = (cuts.length - 2) >> 1;
     for (let c = 0; c + 1 < cuts.length; c++) {
       const u0 = cuts[c]! / len, u1 = cuts[c + 1]! / len;
-      if (r() < rule.gap) continue;
+      if (r() < rule.gap || (e === gate && c === mid && cuts.length > 3)) continue;
       // Some houses are shallower (a yard behind them, inside the courtyard).
       const f = r() < 0.25 ? 0.65 + r() * 0.25 : 1;
       const o0x = ax + (bx - ax) * u0, o0y = ay + (by - ay) * u0, o1x = ax + (bx - ax) * u1, o1y = ay + (by - ay) * u1;
@@ -508,27 +594,50 @@ function terrace(blk: FineBlock, rule: ZoneRule, r: () => number, storeys: () =>
   if (court > 250) scatter(inner, Math.min(6, Math.floor(court / 300)), r, blk.trees!);
 }
 
-/** A block packed with small houses (a slum, or a block too small for a courtyard). */
-function solid(p: number[], rule: ZoneRule, r: () => number, storeys: () => number, out: FineBuilding[]): void {
-  const cell = rule.front[1] * rule.depth[1] * (0.8 + r() * 0.6);
-  const pieces: number[][] = [];
-  const cut = (q: number[], depth: number) => {
-    const a = Math.abs(polyArea(q));
-    if (a < 6) return;
-    if (a <= cell || depth > 12) {
-      pieces.push(q);
-      return;
-    }
-    const e = longestEdge(q);
-    const t = 0.35 + r() * 0.3;
-    const px = q[e.i * 2]! + e.dx * e.len * t, py = q[e.i * 2 + 1]! + e.dy * e.len * t;
-    const [a1, b1] = splitConvex(q, px, py, -e.dy, e.dx);
-    for (const s of [a1, b1]) if (s.length >= 6) cut(ccw(s), depth + 1);
+/**
+ * Houses packed into an open piece (every side of it a way), each still on a way (A1–A2): a deep piece is cut by an
+ * alley through it (Fez, Venice), a long one by a cross alley, the rest built as one row or two back-to-back rows
+ * cut into frontages across the long side — every frontage reaches the edge.
+ */
+function fillOpen(p: number[], rule: ZoneRule, r: () => number, storeys: () => number, out: FineBuilding[], depth: number): void {
+  const area = Math.abs(polyArea(p));
+  if (area < 10) return;
+  const e = longestEdge(p);
+  const across = area / Math.max(1, e.len);
+  const dmax = rule.depth[1];
+  const c = centroid(p);
+  const alley = (along: boolean) => {
+    const dx = along ? e.dx : -e.dy, dy = along ? e.dy : e.dx; // the alley's direction
+    const lx = -dy, ly = dx; // across it
+    const half = 0.8 + r() * 0.4; // alleys 1.6–2.4 m
+    const t = (r() - 0.5) * 0.2 * (along ? across : e.len);
+    const px = c.x + lx * t, py = c.y + ly * t;
+    const [left] = splitConvex(p, px + lx * half, py + ly * half, dx, dy);
+    const [, right] = splitConvex(p, px - lx * half, py - ly * half, dx, dy);
+    for (const q of [left, right]) if (q.length >= 6) fillOpen(ccw(cleanPoly(q)), rule, r, storeys, out, depth + 1);
   };
-  cut(p, 0);
-  for (const q of pieces) {
-    const h = insetConvex(q, () => 0.2);
-    if (h && Math.abs(polyArea(h)) > 6) out.push({ parts: [h], kind: rule.home, storeys: storeys(), people: 0 });
+  if (depth < 12 && across > dmax * 2.4) return alley(true); // along the long side: halves the depth
+  if (depth < 12 && e.len > 70) return alley(false); // across it: a cross alley every ~35–70 m
+  const rows = across > dmax * 1.25 ? splitConvex(p, c.x, c.y, e.dx, e.dy).filter((q) => q.length >= 6).map((q) => ccw(q)) : [p];
+  for (const row of rows) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < row.length; i += 2) {
+      const t = row[i]! * e.dx + row[i + 1]! * e.dy;
+      lo = Math.min(lo, t);
+      hi = Math.max(hi, t);
+    }
+    let rest = row;
+    for (let t = lo + lerp(r, rule.front); t < hi - rule.front[0] * 0.6 && rest.length >= 6; t += lerp(r, rule.front)) {
+      // The line across the row at t: its left side holds what lies before t.
+      const [before, after] = splitConvex(rest, e.dx * t, e.dy * t, -e.dy, e.dx);
+      if (before.length >= 6) house(ccw(before));
+      rest = after;
+    }
+    if (rest.length >= 6) house(ccw(rest));
+  }
+  function house(q: number[]): void {
+    const h = insetConvex(cleanPoly(q), () => 0.15);
+    if (h && Math.abs(polyArea(h)) > 8) out.push({ parts: [h], kind: rule.home, storeys: storeys(), people: 0 });
   }
 }
 
@@ -550,7 +659,7 @@ function detached(blk: FineBlock, rule: ZoneRule, r: () => number, out: FineBuil
       const hx = ax + ux * c0 + nx * (set + d / 2), hy = ay + uy * c0 + ny * (set + d / 2);
       const a = (r() - 0.5) * 0.12;
       const h = rect(hx, hy, ux * Math.cos(a) - uy * Math.sin(a), uy * Math.cos(a) + ux * Math.sin(a), w, d);
-      if (pointsIn(h, inner)) {
+      if (pointsIn(h, inner) && !out.some((o) => o.parts.some((q) => overlaps(q, h)))) {
         if (r() < 0.3) {
           const s = rect(hx + nx * (d / 2 + 3), hy + ny * (d / 2 + 3), ux, uy, w * 0.5, 3.5);
           if (pointsIn(s, inner)) out.push({ parts: [s], kind: "shed", storeys: 1, people: 0 });
@@ -599,9 +708,11 @@ function barracks(blk: FineBlock, rule: ZoneRule, r: () => number, out: FineBuil
     if (pointsIn(h, p)) out.push({ parts: [h], kind: "barracks", storeys: 2, people: 0 });
     return;
   }
+  // The drill yard's way in: the longest side stays open, and others now and then.
+  const open = longestEdge(p).i;
   for (let e = 0; e < n; e++) {
     const ax = p[e * 2]!, ay = p[e * 2 + 1]!, bx = p[((e + 1) % n) * 2]!, by = p[((e + 1) % n) * 2 + 1]!;
-    if (Math.hypot(bx - ax, by - ay) < 12 || r() < 0.25) continue;
+    if (e === open || Math.hypot(bx - ax, by - ay) < 12 || r() < 0.25) continue;
     const q = ccw([ax, ay, bx, by, inner[((e + 1) % n) * 2]!, inner[((e + 1) % n) * 2 + 1]!, inner[e * 2]!, inner[e * 2 + 1]!]);
     const h = insetConvex(q, () => 0.3);
     if (h) out.push({ parts: [h], kind: "barracks", storeys: 2, people: 0 });
@@ -764,20 +875,21 @@ function castle(town: FineTown, ward: number[], dry: (x: number, y: number) => b
   return bailey;
 }
 
-/** The town wall: pieces on dry ground, gaps and gatehouses where roads pass, towers along it. */
-function wall(town: FineTown, ring: number[], roadLines: { pts: number[] }[], dry: (x: number, y: number) => boolean): void {
-  const gates: { x: number; y: number; ux: number; uy: number }[] = [];
+/** The town wall on `line` (closed, convex): pieces on dry ground, gaps and gatehouses where main roads cross (W3), towers every ~48 m projecting outward (W4), the ditch outside. */
+function wall(town: FineTown, line: number[], roadLines: { pts: number[]; width: number; main: boolean }[], dry: (x: number, y: number) => boolean): void {
+  const ring = closed(line);
+  const gates: { x: number; y: number; ux: number; uy: number; half: number }[] = [];
   for (const rl of roadLines) {
+    if (!rl.main) continue;
     for (let i = 0; i + 3 < rl.pts.length; i += 2) for (let j = 0; j + 3 < ring.length; j += 2) {
       const x = segX(rl.pts[i]!, rl.pts[i + 1]!, rl.pts[i + 2]!, rl.pts[i + 3]!, ring[j]!, ring[j + 1]!, ring[j + 2]!, ring[j + 3]!);
-      if (!x || gates.some((g) => Math.hypot(g.x - x.x, g.y - x.y) < 20)) continue;
+      if (!x || gates.some((g) => Math.hypot(g.x - x.x, g.y - x.y) < 25)) continue;
       const l = Math.hypot(ring[j + 2]! - ring[j]!, ring[j + 3]! - ring[j + 1]!) || 1;
-      gates.push({ ...x, ux: (ring[j + 2]! - ring[j]!) / l, uy: (ring[j + 3]! - ring[j + 1]!) / l });
+      gates.push({ ...x, ux: (ring[j + 2]! - ring[j]!) / l, uy: (ring[j + 3]! - ring[j + 1]!) / l, half: rl.width / 2 + 2 });
     }
   }
   const pieces: number[][] = [];
   const towers: number[][] = [];
-  const GAP = 5;
   for (const run of runs(ring, dry)) {
     if (run.wet) continue;
     const pts = run.pts;
@@ -789,27 +901,28 @@ function wall(town: FineTown, ring: number[], roadLines: { pts: number[] }[], dr
       let cuts: [number, number][] = [[0, len]];
       for (const g of gates) {
         const t = (g.x - ax) * ux + (g.y - ay) * uy;
-        if (Math.abs((g.x - ax) * -uy + (g.y - ay) * ux) > 2 || t < -GAP || t > len + GAP) continue;
-        cuts = cuts.flatMap(([s, e]): [number, number][] => (t + GAP <= s || t - GAP >= e ? [[s, e]] : ([[s, t - GAP], [t + GAP, e]] as [number, number][]).filter(([a, b]) => b - a > 0.5)));
+        if (Math.abs((g.x - ax) * -uy + (g.y - ay) * ux) > 2 || t < -g.half || t > len + g.half) continue;
+        cuts = cuts.flatMap(([s0, e0]): [number, number][] => (t + g.half <= s0 || t - g.half >= e0 ? [[s0, e0]] : ([[s0, t - g.half], [t + g.half, e0]] as [number, number][]).filter(([a, b]) => b - a > 0.5)));
       }
-      // Each piece overlaps the next corner by half the thickness so the corners close.
-      for (const [s, e] of cuts) {
-        const s2 = s === 0 ? -WALL_THICKNESS / 2 : s, e2 = e === len ? e + WALL_THICKNESS / 2 : e;
+      // Each piece runs half the thickness past its ends so the corners close.
+      for (const [s0, e0] of cuts) {
+        const s2 = s0 === 0 ? -WALL_THICKNESS / 2 : s0, e2 = e0 === len ? e0 + WALL_THICKNESS / 2 : e0;
         pieces.push(rect(ax + (ux * (s2 + e2)) / 2, ay + (uy * (s2 + e2)) / 2, ux, uy, e2 - s2, WALL_THICKNESS));
-      }
-      for (let t = 0; t < len; t += 45) {
-        const tx = ax + ux * t, ty = ay + uy * t;
-        if (gates.some((g) => Math.hypot(g.x - tx, g.y - ty) < 14)) continue;
-        const o = octagon(tx, ty, 3.8);
-        if (allDry(o, dry)) towers.push(o);
       }
     }
   }
-  town.wall = { pieces, thickness: WALL_THICKNESS };
+  // Towers at even spacing along the line, half outside it.
+  alongLine(ring, 48, (x, y, ux, uy) => {
+    if (gates.some((g) => Math.hypot(g.x - x, g.y - y) < g.half + 10)) return;
+    const o = octagon(x + uy * 1.8, y - ux * 1.8, 3.8);
+    if (allDry(o, dry)) towers.push(o);
+  });
+  town.wall = { pieces, thickness: WALL_THICKNESS, line: ring, ditch: { pts: closed(offsetLoop(line, () => WALL_THICKNESS / 2 + DITCH / 2)), width: DITCH - 4 } };
   if (towers.length) town.landmarks.push({ parts: towers, kind: "tower", storeys: 3, people: 0 });
+  // Gatehouses: a tower each side of the passage, standing out from the wall.
   for (const g of gates) {
-    const parts = [-1, 1].map((s) => rect(g.x + g.ux * s * (GAP + 3), g.y + g.uy * s * (GAP + 3), g.ux, g.uy, 6, 9));
-    if (parts.every((q) => allDry(q, dry))) town.landmarks.push({ parts, kind: "gatehouse", storeys: 3, people: 2 });
+    const parts = [-1, 1].map((s0) => rect(g.x + g.ux * s0 * (g.half + 3) + g.uy * 1.5, g.y + g.uy * s0 * (g.half + 3) - g.ux * 1.5, g.ux, g.uy, 6, 9));
+    if (parts.every((q) => allDry(q, dry))) town.landmarks.push({ parts, kind: "gatehouse", storeys: 3, people: 0 });
   }
 }
 
@@ -977,12 +1090,19 @@ function giveTrades(blk: FineBlock, out: FineBuilding[], r: () => number, dry: (
       const q = b.parts[0]!;
       const fx = (q[0]! + q[2]!) / 2, fy = (q[1]! + q[3]!) / 2, bx = (q[4]! + q[6]!) / 2, by = (q[5]! + q[7]!) / 2;
       const dl = Math.hypot(bx - fx, by - fy);
-      if (dl > 3) {
-        const ux = (bx - fx) / dl, uy = (by - fy) / dl;
+      if (dl > 3 && r() < 0.8) {
         const w = Math.hypot(q[2]! - q[0]!, q[3]! - q[1]!) * 0.5;
         const ln = t.kind === "tavern" ? 8 : 5;
-        const wing = rect(bx + ux * (ln / 2 - 0.3), by + uy * (ln / 2 - 0.3), ux, uy, ln, Math.max(3, w));
-        if (r() < 0.8 && (!dry || allDry(wing, dry))) b.parts.push(wing);
+        // Behind the house is whichever end stays in the block, off the street, clear of the neighbours.
+        for (const sg of [1, -1]) {
+          const ux = (sg * (bx - fx)) / dl, uy = (sg * (by - fy)) / dl;
+          const ox = sg > 0 ? bx : fx, oy = sg > 0 ? by : fy;
+          const wing = rect(ox + ux * (ln / 2 - 0.3), oy + uy * (ln / 2 - 0.3), ux, uy, ln, Math.max(3, w));
+          const probe = rect(ox + ux * (ln / 2 + 0.2), oy + uy * (ln / 2 + 0.2), ux, uy, ln - 0.6, Math.max(3, w) - 0.6);
+          if (!pointsIn(wing, blk.poly) || (dry && !allDry(wing, dry)) || out.some((o) => o !== b && o.parts.some((op) => overlaps(op, probe)))) continue;
+          b.parts.push(wing);
+          break;
+        }
       }
     }
   }
@@ -1048,41 +1168,6 @@ function inRing(r: number[], x: number, y: number): boolean {
   return inside;
 }
 
-/** The outer boundary of a set of polygons that share edges (a Voronoi patchwork): the largest loop of unshared edges. */
-function outline(polys: number[][]): number[] | null {
-  const key = (x: number, y: number) => `${Math.round(x * 20)},${Math.round(y * 20)}`;
-  const edges = new Map<string, { ax: number; ay: number; bx: number; by: number; a: string; b: string }>();
-  for (const p of polys) {
-    const n = p.length / 2;
-    for (let i = 0; i < n; i++) {
-      const ax = p[i * 2]!, ay = p[i * 2 + 1]!, bx = p[((i + 1) % n) * 2]!, by = p[((i + 1) % n) * 2 + 1]!;
-      const a = key(ax, ay), b = key(bx, by);
-      if (a === b) continue;
-      if (edges.delete(`${b}>${a}`)) continue; // shared with a neighbour: inside the union
-      edges.set(`${a}>${b}`, { ax, ay, bx, by, a, b });
-    }
-  }
-  const from = new Map<string, { ax: number; ay: number; bx: number; by: number; a: string; b: string }>();
-  for (const e of edges.values()) from.set(e.a, e);
-  let best: number[] | null = null, bestArea = 0;
-  const used = new Set<string>();
-  for (const e0 of edges.values()) {
-    if (used.has(e0.a)) continue;
-    const loop: number[] = [];
-    let e: typeof e0 | undefined = e0;
-    while (e && !used.has(e.a)) {
-      used.add(e.a);
-      loop.push(e.ax, e.ay);
-      e = from.get(e.b);
-    }
-    if (loop.length >= 6) {
-      const a = Math.abs(polyArea(loop));
-      if (a > bestArea) [best, bestArea] = [loop, a];
-    }
-  }
-  return best;
-}
-
 /** A closed loop moved outward by a distance per edge (mitred, the mitre capped). */
 function offsetLoop(p: number[], dist: (ax: number, ay: number, bx: number, by: number) => number): number[] {
   const n = p.length / 2;
@@ -1111,6 +1196,220 @@ function offsetLoop(p: number[], dist: (ax: number, ay: number, bx: number, by: 
     out.push(x, y);
   }
   return out;
+}
+
+/** The wall or ring line, with what lies within it (the lane inside) and a coarse hull of what lies outside it. */
+interface Ring {
+  line: number[];
+  inner: number[] | null;
+  outer: number[];
+}
+
+/** A loop with its first point repeated at the end. */
+function closed(p: number[]): number[] {
+  return p.length >= 2 ? [...p, p[0]!, p[1]!] : p;
+}
+
+/** Call `f` every `step` metres along a polyline, with the direction there. */
+function alongLine(pts: number[], step: number, f: (x: number, y: number, ux: number, uy: number) => void): void {
+  let carry = step / 2;
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const ax = pts[i]!, ay = pts[i + 1]!, bx = pts[i + 2]!, by = pts[i + 3]!;
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 1e-6) continue;
+    const ux = (bx - ax) / len, uy = (by - ay) / len;
+    let t = carry;
+    for (; t < len; t += step) f(ax + ux * t, ay + uy * t, ux, uy);
+    carry = t - len;
+  }
+}
+
+/** Convex hull (ccw), rounded (Chaikin) and thinned to segments of 25+ m: the line of a town wall (W1). */
+function smoothHull(pts: number[]): number[] {
+  const ps: [number, number][] = [];
+  for (let i = 0; i < pts.length; i += 2) ps.push([pts[i]!, pts[i + 1]!]);
+  ps.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = [], upper: [number, number][] = [];
+  for (const p of ps) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  for (let i = ps.length - 1; i >= 0; i--) {
+    const p = ps[i]!;
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  let h = [...lower.slice(0, -1), ...upper.slice(0, -1)].flat();
+  for (let it = 0; it < 3; it++) {
+    const n = h.length / 2, next: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const ax = h[i * 2]!, ay = h[i * 2 + 1]!, bx = h[((i + 1) % n) * 2]!, by = h[((i + 1) % n) * 2 + 1]!;
+      next.push(ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25, ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75);
+    }
+    h = next;
+  }
+  const minSeg = Math.max(25, perimeter(h) / 160);
+  const out: number[] = [h[0]!, h[1]!];
+  for (let i = 2; i < h.length; i += 2) if (Math.hypot(h[i]! - out[out.length - 2]!, h[i + 1]! - out[out.length - 1]!) >= minSeg) out.push(h[i]!, h[i + 1]!);
+  return ccw(out.length >= 6 ? out : h);
+}
+
+/** A convex polygon with a few vertices (one per ~120 m) that contains `p` (convex): cheap to cut blocks with. */
+function coarse(p: number[]): number[] {
+  const n = p.length / 2;
+  const m = Math.max(8, Math.min(64, Math.round(perimeter(p) / 120)));
+  if (m >= n) return p;
+  const lines: { px: number; py: number; dx: number; dy: number }[] = [];
+  for (let j = 0; j < m; j++) {
+    const a = Math.floor((j * n) / m), b = Math.floor(((j + 1) * n) / m);
+    const ax = p[a * 2]!, ay = p[a * 2 + 1]!, bx = p[(b % n) * 2]!, by = p[(b % n) * 2 + 1]!;
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const dx = (bx - ax) / len, dy = (by - ay) / len, ox = dy, oy = -dx; // outward
+    let push = 0;
+    for (let i = a; i <= b; i++) push = Math.max(push, (p[(i % n) * 2]! - ax) * ox + (p[(i % n) * 2 + 1]! - ay) * oy);
+    lines.push({ px: ax + ox * push, py: ay + oy * push, dx, dy });
+  }
+  const out: number[] = [];
+  for (let j = 0; j < m; j++) {
+    const a = lines[(j + m - 1) % m]!, b = lines[j]!;
+    const den = a.dx * b.dy - a.dy * b.dx;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((b.px - a.px) * b.dy - (b.py - a.py) * b.dx) / den;
+    out.push(a.px + a.dx * t, a.py + a.dy * t);
+  }
+  return ccw(out);
+}
+
+/** The part of convex `p` inside convex `c` (null if none worth keeping). */
+function clipConvex(p: number[], c: number[]): number[] | null {
+  let rest = p;
+  const n = c.length / 2;
+  for (let i = 0; i < n; i++) {
+    const ax = c[i * 2]!, ay = c[i * 2 + 1]!, bx = c[((i + 1) % n) * 2]!, by = c[((i + 1) % n) * 2 + 1]!;
+    rest = splitConvex(rest, ax, ay, bx - ax, by - ay)[0];
+    if (rest.length < 6) return null;
+  }
+  const q = cleanPoly(rest);
+  return q.length >= 6 && Math.abs(polyArea(q)) > 30 ? ccw(q) : null;
+}
+
+/** On (or in the ditch beside) the town wall's line. */
+function onWall(town: FineTown, ctx: Ctx, x: number, y: number): boolean {
+  void town;
+  return ctx.wallSegs.length > 0 && distToSegs(ctx.wallSegs, x, y) < WALL_THICKNESS / 2 + 0.4;
+}
+
+/**
+ * A door for each building (A1): just outside the longest free side of it, the street side first (outside `block`),
+ * then a courtyard. Free: `open` there and no other building. Buildings that get none are left out (but not
+ * fortifications, which have none).
+ */
+/**
+ * Ground of a block that can be walked to from the street round it (A1): the block and a margin rastered at
+ * 0.5 m, its buildings and `open`-failing cells blocked, flooded from outside the block. A door opens only onto
+ * reached ground, so no house faces a sealed courtyard or a gap between back-to-back rows.
+ */
+function blockReach(poly: number[], bs: FineBuilding[], open: ((x: number, y: number) => boolean) | null): (x: number, y: number) => boolean {
+  const C = 0.5, M = 2;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < poly.length; i += 2) {
+    x0 = Math.min(x0, poly[i]!);
+    x1 = Math.max(x1, poly[i]!);
+    y0 = Math.min(y0, poly[i + 1]!);
+    y1 = Math.max(y1, poly[i + 1]!);
+  }
+  x0 -= M;
+  y0 -= M;
+  const w = Math.ceil((x1 + M - x0) / C), h = Math.ceil((y1 + M - y0) / C);
+  const cells = new Uint8Array(w * h).fill(1);
+  for (const b of bs) for (const p of b.parts) {
+    let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+    for (let i = 0; i < p.length; i += 2) {
+      a0 = Math.min(a0, p[i]!);
+      a1 = Math.max(a1, p[i]!);
+      b0 = Math.min(b0, p[i + 1]!);
+      b1 = Math.max(b1, p[i + 1]!);
+    }
+    const i0 = Math.max(0, Math.floor((a0 - x0) / C)), i1 = Math.min(w - 1, Math.floor((a1 - x0) / C));
+    const j0 = Math.max(0, Math.floor((b0 - y0) / C)), j1 = Math.min(h - 1, Math.floor((b1 - y0) / C));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (pointInConvex(p, x0 + (i + 0.5) * C, y0 + (j + 0.5) * C)) cells[j * w + i] = 0;
+  }
+  // A way must be wide enough to walk (about a metre): grow the buildings by a cell.
+  const solid = cells.slice();
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const c = j * w + i;
+    if (solid[c] && ((i > 0 && !solid[c - 1]) || (i < w - 1 && !solid[c + 1]) || (j > 0 && !solid[c - w]) || (j < h - 1 && !solid[c + w]))) cells[c] = 0;
+  }
+  const queue = new Int32Array(w * h);
+  let qn = 0;
+  // Water or wall inside the block, sampled every 2 m (the map's water is far coarser than that).
+  const G = 4, gw = Math.ceil(w / G), shut = open ? new Int8Array(gw * Math.ceil(h / G)).fill(-1) : null;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const c = j * w + i;
+    if (!cells[c]) continue;
+    const x = x0 + (i + 0.5) * C, y = y0 + (j + 0.5) * C;
+    if (!pointInConvex(poly, x, y)) {
+      cells[c] = 2;
+      queue[qn++] = c;
+    } else if (shut) {
+      const g = ((j / G) | 0) * gw + ((i / G) | 0);
+      if (shut[g] === -1) shut[g] = open!(x0 + (((i / G) | 0) + 0.5) * G * C, y0 + (((j / G) | 0) + 0.5) * G * C) ? 0 : 1;
+      if (shut[g]) cells[c] = 0;
+    }
+  }
+  const n = w * h;
+  const visit = (d: number) => {
+    if (cells[d] === 1) {
+      cells[d] = 2;
+      queue[qn++] = d;
+    }
+  };
+  for (let q = 0; q < qn; q++) {
+    const c = queue[q]!, i = c % w;
+    if (i > 0) visit(c - 1);
+    if (i < w - 1) visit(c + 1);
+    if (c >= w) visit(c - w);
+    if (c + w < n) visit(c + w);
+  }
+  return (x, y) => {
+    const i = Math.floor((x - x0) / C), j = Math.floor((y - y0) / C);
+    return i < 0 || j < 0 || i >= w || j >= h || cells[j * w + i] === 2;
+  };
+}
+
+function giveDoors(bs: FineBuilding[], block: number[] | null, open: (x: number, y: number) => boolean): FineBuilding[] {
+  const disc = bs.map((b) => radiusOf(b.parts[0]!));
+  const blocked = (x: number, y: number) => {
+    for (let j = 0; j < bs.length; j++) {
+      const d = disc[j]!;
+      if ((x - d.x) ** 2 + (y - d.y) ** 2 > (d.rad + 12) ** 2 && bs[j]!.parts.length === 1) continue;
+      for (const q of bs[j]!.parts) if (pointInConvex(q, x, y)) return true;
+    }
+    return false;
+  };
+  return bs.filter((b) => {
+    if (NO_DOOR.has(b.kind)) return true;
+    // Candidate doors, best first: onto the street, on the main part, on a long wall.
+    const cand: { x: number; y: number; nx: number; ny: number; s: number }[] = [];
+    b.parts.forEach((q, pi) => {
+      const n = q.length / 2;
+      for (let i = 0; i < n; i++) {
+        const ax = q[i * 2]!, ay = q[i * 2 + 1]!, bx = q[((i + 1) % n) * 2]!, by = q[((i + 1) % n) * 2 + 1]!;
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len < 1.2) continue;
+        const nx = (by - ay) / len, ny = -(bx - ax) / len;
+        const x = (ax + bx) / 2 + nx * 0.7, y = (ay + by) / 2 + ny * 0.7;
+        cand.push({ x, y, nx, ny, s: (block && !pointInConvex(block, x, y) ? 1000 : 0) + (pi === 0 ? 100 : 0) + len });
+      }
+    });
+    cand.sort((a, c) => c.s - a.s);
+    // Room to step out: free ground 0.7 m and 1.4 m from the wall (not a seam between two houses).
+    const d = cand.find((c) => !blocked(c.x, c.y) && !blocked(c.x + c.nx * 0.7, c.y + c.ny * 0.7) && open(c.x + c.nx * 0.5, c.y + c.ny * 0.5));
+    if (!d) return false;
+    b.door = [d.x, d.y];
+    return true;
+  });
 }
 
 /** Drop vertices closer than 1 m to the previous one (short edges break insets). */

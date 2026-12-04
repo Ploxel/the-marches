@@ -118,3 +118,15 @@ Still wrong or missing:
 - No stamps on the strategy map (item 5) and no editor (item 6).
 - Bridges come only where a main road crosses; inner streets stop at the river.
 - 50k in < 150 ms is met in node; the lab's first build of 4 panels is still ~1.5 s at 80k+.
+
+## Status (2026-12-04): walls and access (see `CITY-MORPHOLOGY.md`)
+- **Walls:**
+  - The wall is a smooth convex circuit round the walled wards, with a lane inside and a wet ditch outside.
+  - Towers stand every ~48 m. There is a gatehouse at every main road, since the roads now run on out of town.
+  - Big cities (50k+) get a ring boulevard on an older wall line.
+  - Blocks outside the wall are suburbs.
+- **Access:**
+  - Every door is walkable from the country, checked by `townWalk.ts`: 100% in all probes.
+  - Mechanisms: alleys through deep blocks, courtyard gateways, doors with room to step out, a per-block flood for
+    inward doors, and wings kept inside their block.
+- **Cost:** about 2× the build time (see the morphology status).

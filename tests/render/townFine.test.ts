@@ -3,6 +3,7 @@ import { runLab } from "../../src/lab/run";
 import { syntheticSite } from "../../src/lab/terrain";
 import { allBuildings, buildingsOf, fineTown, type FineTown } from "../../src/render/townFine";
 import { polyArea } from "../../src/render/townPlan";
+import { accessReport } from "../../src/render/townWalk";
 import { townProfile } from "../../src/sim/game/towns";
 import type { SeatKind } from "../../src/sim/world/townDesign";
 
@@ -40,7 +41,8 @@ describe("townFine (real-scale town)", () => {
       const median = homes[homes.length >> 1]!;
       expect(median, `${pop}`).toBeGreaterThan(20);
       expect(median, `${pop}`).toBeLessThan(150);
-      for (const r of f.roads) expect(r.width).toBeLessThanOrEqual(10);
+      // Streets a few metres wide; the widest is a big city's ring boulevard (on its old wall line).
+      for (const r of f.roads) expect(r.width).toBeLessThanOrEqual(26);
       // Blocks are city blocks, not map lots.
       const blocks = f.blocks.map((b) => b.area).sort((a, b) => a - b);
       expect(blocks[blocks.length >> 1]!).toBeLessThan(10000);
@@ -149,6 +151,63 @@ describe("townFine (real-scale town)", () => {
       let wet = false;
       for (let a = 0; a < 12; a++) wet ||= !isLand(f.cx + (x + Math.cos(a * Math.PI / 6) * 400) / f.k, f.cy + (y + Math.sin(a * Math.PI / 6) * 400) / f.k);
       expect(wet).toBe(true);
+    }
+  });
+
+  it("lets people walk to every door: alleys, courtyard gateways, gates in the wall (A1–A3)", () => {
+    for (const kind of ["flat", "river", "coast"] as const) for (const pop of [3000, 10000]) {
+      const { f } = make(kind, pop, 3, true);
+      const rep = accessReport(f);
+      expect(rep.total, `${kind} ${pop}`).toBeGreaterThan(pop / 10);
+      expect(rep.unreached.map((b) => `${b.kind}@${b.door}`), `${kind} ${pop}`).toEqual([]);
+    }
+    // Cities: a window of the centre (the walk grid of a whole city is too big for a test).
+    for (const pop of [30000, 300000, 3_000_000]) {
+      const { f } = make("river", pop, 3, true);
+      const rep = accessReport(f, 0.5, { x0: -350, y0: -350, x1: 350, y1: 350 }, 60);
+      expect(rep.total, `${pop}`).toBeGreaterThan(500);
+      expect(rep.unreached.length, `${pop}`).toBe(0);
+    }
+  });
+
+  it("walls a city with a smooth convex circuit, gates where the roads cross, suburbs outside (W1–W5)", () => {
+    const { f } = make("river", 30000, 3, true);
+    const w = f.wall!;
+    expect(w).not.toBeNull();
+    // Convex: every turn the same way.
+    const L = w.line, n = L.length / 2 - 1; // closed: last point repeats the first
+    let sign = 0;
+    for (let i = 0; i < n; i++) {
+      const a = i, b = (i + 1) % n, c = (i + 2) % n;
+      const cr = (L[b * 2]! - L[a * 2]!) * (L[c * 2 + 1]! - L[b * 2 + 1]!) - (L[b * 2 + 1]! - L[a * 2 + 1]!) * (L[c * 2]! - L[b * 2]!);
+      if (Math.abs(cr) < 1e-6) continue;
+      if (!sign) sign = Math.sign(cr);
+      expect(Math.sign(cr)).toBe(sign);
+    }
+    // A gatehouse for (nearly) every main road out of town.
+    const gates = f.landmarks.filter((b) => b.kind === "gatehouse").length;
+    expect(gates).toBeGreaterThanOrEqual(3);
+    // Suburbs: built blocks outside the wall, not only inside.
+    const inWall = (x: number, y: number) => {
+      let c = false;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const xi = L[i * 2]!, yi = L[i * 2 + 1]!, xj = L[j * 2]!, yj = L[j * 2 + 1]!;
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    const outside = f.blocks.filter((b) => !inWall(b.x, b.y) && b.zone !== "farm");
+    expect(outside.length).toBeGreaterThan(10);
+    // Nothing but the wall stands on the wall's line.
+    for (const b of f.blocks) for (let i = 0; i < b.poly.length; i += 2) {
+      let d = Infinity;
+      for (let q = 0; q + 3 < L.length; q += 2) {
+        const ax = L[q]!, ay = L[q + 1]!, bx = L[q + 2]!, by = L[q + 3]!;
+        const l2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+        const t = Math.max(0, Math.min(1, ((b.poly[i]! - ax) * (bx - ax) + (b.poly[i + 1]! - ay) * (by - ay)) / l2));
+        d = Math.min(d, Math.hypot(b.poly[i]! - ax - t * (bx - ax), b.poly[i + 1]! - ay - t * (by - ay)));
+      }
+      expect(d).toBeGreaterThan(w.thickness / 2);
     }
   });
 });

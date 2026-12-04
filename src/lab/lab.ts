@@ -17,6 +17,7 @@ import type { World, WorldTiles } from "../sim/world/world";
 import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "../sim/world/townDesign";
 import { settlementTier, tierName, townProfile, worldTownSite } from "../sim/game/towns";
 import { runLab, type LabRun, type LabSettings } from "./run";
+import { accessReport } from "../render/townWalk";
 import { buildingsOf, fineTown, STONE, type BuildingKind, type FineBuilding, type FineTown, type Zone } from "../render/townFine";
 import { subcellMetres, type PlanStats } from "./stats";
 import { SYNTHETIC, syntheticSite, type Site, type SyntheticKind } from "./terrain";
@@ -26,7 +27,7 @@ const WARD_COLOR: Record<WardKind, string> = {
   market: "#e8c560", castle: "#8d8f9e", cathedral: "#b6a6dd", merchant: "#d8843e", patriciate: "#5c83cc",
   craft: "#a8653a", common: "#c9b98e", military: "#c8423e", slum: "#7f6450", farm: "#93b45e",
 };
-const LAYERS = ["wards", "lots", "unshown", "roads", "wall", "water", "cells", "tiles", "subcells", "marks"] as const;
+const LAYERS = ["wards", "lots", "unshown", "roads", "wall", "water", "cells", "tiles", "subcells", "marks", "access"] as const;
 type Layer = (typeof LAYERS)[number];
 
 interface Config extends LabSettings {
@@ -626,6 +627,19 @@ const GROUND: Record<Zone, string> = {
   core: "#cfc9a4", inner: "#c9c79c", dense: "#c2b796", outer: "#bcc58e", farm: "#c6c27f", military: "#cdc3a6", close: "#c9c79c", castle: "#d4ccb6",
 };
 
+/** The access check over a window (whole metres, with a margin so ways leaving the view count), cached per town. */
+const ACCESS = new WeakMap<FineTown, { key: string; rep: ReturnType<typeof accessReport> }>();
+function accessOf(t: FineTown, x0: number, y0: number, x1: number, y1: number): ReturnType<typeof accessReport> {
+  const m = 80, s = 50;
+  const win = { x0: Math.floor((x0 - m) / s) * s, y0: Math.floor((y0 - m) / s) * s, x1: Math.ceil((x1 + m) / s) * s, y1: Math.ceil((y1 + m) / s) * s };
+  const key = `${win.x0},${win.y0},${win.x1},${win.y1}`;
+  const c = ACCESS.get(t);
+  if (c?.key === key) return c.rep;
+  const rep = accessReport(t, 0.5, win, m - 20);
+  ACCESS.set(t, { key, rep });
+  return rep;
+}
+
 /** The town at real scale: metres from the centre, `v.k` px per metre. */
 function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: number, h: number, v: { cx: number; cy: number; k: number }): void {
   const L = new Set(cfg.layers);
@@ -666,7 +680,7 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
     g.fillStyle = b.church ? "#b9c48e" : GROUND[b.zone];
     g.fill();
   }
-  if (L.has("water")) {
+  const water = () => {
     // The map's water mapped back (subcell-coarse on the map: steps of 125 m / scale).
     const step = Math.max(1, 3 / k);
     g.fillStyle = "#7ea7c9";
@@ -674,8 +688,23 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
     for (let y = Math.floor(y0 / step) * step; y < y1; y += step) for (let x = Math.floor(x0 / step) * step; x < x1; x += step) {
       if (!isLand(t.cx + (x + step / 2) / t.k, t.cy + (y + step / 2) / t.k)) g.fillRect(x, y, step + px, step + px);
     }
-  }
+  };
+  if (L.has("water")) water();
   if (L.has("tiles")) grid(g, x0, x1, y0, y1, k >= 2 ? 10 : k >= 0.2 ? 100 : 1000, "rgba(0,0,0,0.06)", px);
+  if (L.has("wall") && t.wall) {
+    // The ditch outside the wall: a wet trench with grassy banks.
+    const d = t.wall.ditch.pts;
+    g.beginPath();
+    g.moveTo(d[0]!, d[1]!);
+    for (let q = 2; q < d.length; q += 2) g.lineTo(d[q]!, d[q + 1]!);
+    g.lineJoin = "round";
+    g.strokeStyle = "#9db08a";
+    g.lineWidth = t.wall.ditch.width + 3;
+    g.stroke();
+    g.strokeStyle = "#86a3a8";
+    g.lineWidth = t.wall.ditch.width;
+    g.stroke();
+  }
   if (L.has("roads")) {
     const line = (pts: number[]) => {
       g.beginPath();
@@ -707,6 +736,8 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
         g.fillStyle = b.zone === "outer" ? "#a8a274" : "#a5765a";
         g.fill();
       }
+      // A block mass reaches over its bank (its houses do not): the water on top.
+      if (L.has("water")) water();
     } else {
       for (const i of vis) buildingsDraw(g, buildingsOf(t, i), i, px);
     }
@@ -735,8 +766,34 @@ function paintReal(g: CanvasRenderingContext2D, run: LabRun, t: FineTown, w: num
       g.fill();
     }
   }
+  // Access (CITY-MORPHOLOGY A1): every door walkable from the country? Unreached buildings in magenta, doors as dots.
+  let accessNote = "";
+  if (L.has("access") && !far) {
+    const area = (x1 - x0) * (y1 - y0);
+    if (area > 2.5e6) accessNote = "access: zoom in";
+    else {
+      const rep = accessOf(t, x0, y0, x1, y1);
+      accessNote = `access: ${rep.total - rep.unreached.length}/${rep.total} doors reachable in view`;
+      g.fillStyle = "#e030c0";
+      for (const b of rep.unreached) for (const p of b.parts) {
+        poly(g, p);
+        g.fill();
+      }
+      if (k >= 1.5) {
+        g.fillStyle = "#2a8a3a";
+        for (const i of vis) for (const b of buildingsOf(t, i)) if (b.door) g.fillRect(b.door[0]! - 0.4, b.door[1]! - 0.4, 0.8, 0.8);
+      }
+    }
+  }
   g.restore();
   scaleBar(g, k, h, true);
+  if (accessNote) {
+    g.font = "12px sans-serif";
+    g.fillStyle = "rgba(20,16,12,0.85)";
+    g.fillRect(8, 8, g.measureText(accessNote).width + 16, 22);
+    g.fillStyle = "#efe5cf";
+    g.fillText(accessNote, 16, 23);
+  }
   if (focus >= 0 && hover) {
     const mx = v.cx + (hover.x - w / 2) / k, my = v.cy + (hover.y - h / 2) / k;
     const lines = [`${Math.round(mx)} m E, ${Math.round(my)} m S of the centre · map tile ${(t.cx + mx / t.k).toFixed(3)}, ${(t.cy + my / t.k).toFixed(3)}`];
