@@ -130,3 +130,29 @@ Still wrong or missing:
   - Mechanisms: alleys through deep blocks, courtyard gateways, doors with room to step out, a per-block flood for
     inward doors, and wings kept inside their block.
 - **Cost:** about 2× the build time (see the morphology status).
+
+## Status (2026-12-04): the tile town (`src/render/townTiles.ts`)
+User review: too many churches, the centre vanishes, tiny senseless buildings, odd bridges, street widths all over
+the place, not walkable for the RPG. Decision (user): **1 m per tile, buildings axis-aligned, streets at 0/45/90°**.
+The Voronoi plan is only the skeleton; everything is cut on an integer tile raster, the same grid the RPG walks.
+- **Ground:** 18 tile kinds (grass, water, road, street, alley, lane, plaza, quay, bridge, yard, garden, field,
+  hedge, wall, ditch, churchyard, building…). Wards are snapped to 8-direction polygons; shared edges are 5 m
+  streets, outer edges 3 m alleys. Blocks are cut recursively on the raster; slivers become streets, small squares
+  or gardens (or join the square they touch).
+- **Buildings:** whole-tile rectangles, 4–12 m frontage, depth by zone (row houses 9–13 m deep in the core,
+  cottages 6–8 m outside), back wings, gateways into courtyards, a door one tile out onto a way.
+- **Landmarks:** a square sized 30·√pop + 1500 m² with the town hall on its north side and a market hall; cathedral
+  in its close (cities), parish churches ≈ √pop/28, friaries from 8,000, an abbey from 20,000 — 3k: 2 churches,
+  30k: 8, 300k: 28. Castle, gatehouses, towers, windmills outside.
+- **Roads and water:** main roads 6–10 m by population, straightened (no cell-to-cell zigzag), running on into the
+  country; bridges are rectangles square to the grid with road links; quays along the banks.
+- **Scale:** capacity within ±5% (1.5k–30k built whole); big towns build each district lazily when looked at
+  (3M: macro 0.2 s, a 256 m window < 1 s). Wards over 20 ha are split with avenues.
+- **Walkable:** every door reachable from the country in all probes (tested 3k–3M), no 1-tile streets.
+- Tests: `tests/render/townTiles.test.ts`. Lab: `view=real` draws the tile town, `view=vector` the old one.
+
+Still missing (honest):
+- Not wired into the game yet (lab only). No RPG export format.
+- No strategy-map icon/stamp from it yet (planned: the same generator, with lights and windmills).
+- House typology is still rect + wing: no L-shaped corner houses, inns with yards or distinct shops.
+- 45° streets leave stepped forecourts; the parish count is low for real big cities (London had 100+).

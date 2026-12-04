@@ -256,7 +256,7 @@ function emptyTown(input: FineInput): FineTown {
 }
 
 /** The ward that holds the cathedral: the plan's own, or in a city (8,000+) the largest ward near the centre. */
-function closeWard(input: FineInput, standing: number[]): number {
+export function closeWard(input: FineInput, standing: number[]): number {
   const { plan } = input;
   const own = standing.find((p) => plan.patches[p]!.ward === "cathedral");
   if (own !== undefined) return own;
@@ -276,7 +276,7 @@ function closeWard(input: FineInput, standing: number[]): number {
 }
 
 /** Wards that hold a standing lot (and the square). */
-function standingWards(input: FineInput): number[] {
+export function standingWards(input: FineInput): number[] {
   const { plan } = input;
   const set = new Set<number>();
   const n = Math.min(input.shown, plan.buildings.length);
@@ -472,7 +472,7 @@ function layout(input: FineInput, standing: number[], k: number, close: number):
   return town;
 }
 
-function zoneOf(ward: WardKind, dn: number, pop: number): Zone {
+export function zoneOf(ward: WardKind, dn: number, pop: number): Zone {
   switch (ward) {
     case "castle": return "castle";
     case "cathedral": return "close";
@@ -1159,7 +1159,7 @@ function chamfer(p: number[]): number[] {
 }
 
 /** Point in a (possibly concave) ring. */
-function inRing(r: number[], x: number, y: number): boolean {
+export function inRing(r: number[], x: number, y: number): boolean {
   let inside = false;
   for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
     const xi = r[i]!, yi = r[i + 1]!, xj = r[j]!, yj = r[j + 1]!;
@@ -1225,7 +1225,7 @@ function alongLine(pts: number[], step: number, f: (x: number, y: number, ux: nu
 }
 
 /** Convex hull (ccw), rounded (Chaikin) and thinned to segments of 25+ m: the line of a town wall (W1). */
-function smoothHull(pts: number[]): number[] {
+export function smoothHull(pts: number[]): number[] {
   const ps: [number, number][] = [];
   for (let i = 0; i < pts.length; i += 2) ps.push([pts[i]!, pts[i + 1]!]);
   ps.sort((a, b) => a[0] - b[0] || a[1] - b[1]);

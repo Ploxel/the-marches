@@ -18,6 +18,7 @@ import { LAYOUT_VARIANTS, parseTownFile, type SeatKind, type TownDesign } from "
 import { settlementTier, tierName, townProfile, worldTownSite } from "../sim/game/towns";
 import { runLab, type LabRun, type LabSettings } from "./run";
 import { accessReport } from "../render/townWalk";
+import { STONE_KINDS, T, tileAccess, tileDry, tileTown, tileWindow, type Raster, type TileBuilding, type TileKind, type TileTown } from "../render/townTiles";
 import { buildingsOf, fineTown, STONE, type BuildingKind, type FineBuilding, type FineTown, type Zone } from "../render/townFine";
 import { subcellMetres, type PlanStats } from "./stats";
 import { SYNTHETIC, syntheticSite, type Site, type SyntheticKind } from "./terrain";
@@ -35,7 +36,7 @@ interface Config extends LabSettings {
   grid: number;
   roads: number;
   riverWidth: number;
-  view: "plan" | "raster" | "real";
+  view: "plan" | "raster" | "real" | "vector";
   zoom: number; // px per tile; 0 = fit
   layers: Layer[];
 }
@@ -232,7 +233,7 @@ function control(): void {
   }
   side.append(Object.assign(document.createElement("h2"), { textContent: "View" }));
   sel("grid", ["1", "4", "9", "16"], "Seeds side by side");
-  sel("view", ["plan", "raster", "real"], "Map plan (polygons), the subcell grid the game lays it on, or the town at real scale (metres)");
+  sel("view", ["plan", "raster", "real", "vector"], "Map plan (polygons), the subcell grid the game lays it on, the town at real scale on the RPG's 1 m tile grid, or the older vector version");
   num("zoom", 0, 2000, 10, "Pixels per tile (0 = fit). 1 tile = 4 km");
   const layers = document.createElement("div");
   layers.className = "layers";
@@ -382,6 +383,20 @@ function fineOf(run: LabRun, seed: number) {
   return f;
 }
 
+const tileTowns = new WeakMap<LabRun, { town: TileTown; ms: number }>();
+function tilesOf(run: LabRun, seed: number) {
+  let f = tileTowns.get(run);
+  if (!f) {
+    const t0 = performance.now();
+    const d = ctx!.design;
+    const profile = townProfile(cfg.pop, seed, d ? d.holding : cfg.seat, ctx!.site.town);
+    const town = tileTown({ plan: run.plan, shown: run.shown, population: cfg.pop, seed, isLand: ctx!.site.geo.isLand, wall: run.wall, profile: (d ? d.rural : cfg.rural) ? undefined : profile });
+    f = { town, ms: performance.now() - t0 };
+    tileTowns.set(run, f);
+  }
+  return f;
+}
+
 function fitReal(t: FineTown, w: number, h: number): number {
   if (cfg.zoom > 0) return cfg.zoom / ((kmPerTile * 1000) / t.k); // the same px per tile, at real scale
   return Math.min(w, h) / (Math.max(60, t.radius) * 2 * 1.12);
@@ -426,6 +441,11 @@ function draw(): void {
       im.src = b.img;
     } else {
       if (cfg.view === "real") {
+        const t = tilesOf(r.run, r.seed).town;
+        const fit = Math.min(w, h) / (Math.max(60, t.radius) * 2 * 1.12);
+        if (focus >= 0 && !view.k) view = { cx: 0, cy: 0, k: fit };
+        paintTiles(g, t, w, h, focus >= 0 ? view : { cx: 0, cy: 0, k: fit });
+      } else if (cfg.view === "vector") {
         const f = fineOf(r.run, r.seed).town;
         if (focus >= 0 && !view.k) view = { cx: 0, cy: 0, k: fitReal(f, w, h) };
         paintReal(g, r.run, f, w, h, focus >= 0 ? view : { cx: 0, cy: 0, k: fitReal(f, w, h) });
@@ -450,6 +470,15 @@ function draw(): void {
       `${s.shown}/${s.lots} lots shown · lot ~${s.lotSideM} m (${s.lotAreaM2.toLocaleString()} m²) · span ${s.spanKm} km · built ${s.builtKm2} km² · roads ${s.roadKm} km` +
       `${s.unplaced ? ` · <span class="changed">${s.unplaced} lots unplaced</span>` : ""}${r.run.cells.length > 1 ? ` · ${r.run.cells.length} cells` : ""}${diff ? `<br>${diff}` : ""}`;
     if (cfg.view === "real") {
+      const f = tilesOf(r.run, r.seed);
+      const t = f.town;
+      cap.innerHTML =
+        `<b>seed ${r.seed}</b> real scale, 1 m tiles · ${f.ms.toFixed(1)} ms · 1 map tile → ${t.k.toFixed(0)} m<br>` +
+        `${t.capacity.toLocaleString()} people${t.complete ? "" : " (est.)"} (sized for ${t.population.toLocaleString()}) · ${t.wards.length} districts · ~${t.radius * 2 >= 2000 ? `${(t.radius / 500).toFixed(1)} km` : `${Math.round(t.radius * 2)} m`} across · ` +
+        `${t.wards.filter((x) => x.church).length + t.landmarks.filter((b) => b.kind === "cathedral").length} churches (${t.landmarks.some((b) => b.kind === "cathedral") ? "cathedral, " : ""}${t.wards.filter((x) => x.church === "friary").length} friary, ${t.wards.filter((x) => x.church === "abbey").length} abbey)` +
+        `${t.wall ? ` · wall with ${t.wall.gates.length} gates` : ""}`;
+    }
+    if (cfg.view === "vector") {
       const f = fineOf(r.run, r.seed);
       const t = f.town;
       const built = t.complete ? `${countBuildings(t).toLocaleString()} buildings` : `buildings made on view (${t.blocks.length.toLocaleString()} blocks)`;
@@ -1050,3 +1079,220 @@ window.addEventListener("hashchange", () => {
 
 control();
 void rebuild();
+
+// ---------- the tile town (1 m tiles, drawn as pixels) ----------
+
+const GROUND_RGB: Record<number, number> = {
+  [T.GRASS]: 0xa9bd7e, [T.WATER]: 0x6f9dc0, [T.ROAD]: 0xd9c9a1, [T.STREET]: 0xded1ae, [T.ALLEY]: 0xcbbd98, [T.PLAZA]: 0xe6dabb,
+  [T.YARD]: 0xbfb886, [T.GARDEN]: 0x98b46c, [T.FIELD]: 0xcdc27c, [T.FIELD2]: 0xb5c070, [T.HEDGE]: 0x6b8748, [T.WALL]: 0x80838a,
+  [T.DITCH]: 0x5f8ca8, [T.BRIDGE]: 0xa08058, [T.QUAY]: 0xcbbf9f, [T.BUILDING]: 0x885544, [T.CHURCHYARD]: 0xa1b97b, [T.LANE]: 0xd5c8a4,
+};
+const ROOF_RGB: Record<TileKind, number> = {
+  house: 0xa8604a, hovel: 0x9a7f60, cottage: 0xb48c58, shop: 0xb4674a, workshop: 0x8d5c40, tavern: 0xbf7f3e, warehouse: 0x7d6a54,
+  farmhouse: 0xb08a58, barn: 0x96784c, shed: 0x8a7458, barracks: 0x8a4f42, church: 0x8e949c, cathedral: 0x868d97, friary: 0x939aa1,
+  abbey: 0x8c939b, townhall: 0x9a8f86, markethall: 0xa98b6a, keep: 0x777d85, castlehall: 0x858b93, curtain: 0x6f757c, tower: 0x7b8189,
+  gatehouse: 0x737980, windmill: 0xd7d0c0, guildhall: 0x9c8a7a,
+};
+const GROUND_NAME = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])) as Record<number, string>;
+const CHUNK = 128;
+const tileChunks = new WeakMap<TileTown, Map<string, { cv: HTMLCanvasElement; R: Raster }>>();
+
+function shadeRGB(c: number, d: number): number {
+  const f = (x: number) => Math.max(0, Math.min(255, x + d));
+  return (f(c >> 16) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
+}
+
+/** One chunk of the town as an image, one pixel per tile: grounds, roofs with a ridge and an outline, trees. */
+function tileChunk(t: TileTown, cx: number, cy: number): { cv: HTMLCanvasElement; R: Raster } {
+  let m = tileChunks.get(t);
+  if (!m) tileChunks.set(t, (m = new Map()));
+  const key = `${cx},${cy}`;
+  let c = m.get(key);
+  if (c) return c;
+  const x0 = cx * CHUNK, y0 = cy * CHUNK;
+  const R = tileWindow(t, x0, y0, x0 + CHUNK, y0 + CHUNK);
+  const cv = document.createElement("canvas");
+  cv.width = CHUNK;
+  cv.height = CHUNK;
+  const g = cv.getContext("2d")!;
+  const img = g.createImageData(CHUNK, CHUNK);
+  const px = img.data;
+  const put = (i: number, rgb: number) => {
+    px[i * 4] = rgb >> 16;
+    px[i * 4 + 1] = (rgb >> 8) & 255;
+    px[i * 4 + 2] = rgb & 255;
+    px[i * 4 + 3] = 255;
+  };
+  for (let j = 0; j < CHUNK; j++) for (let i = 0; i < CHUNK; i++) {
+    const c2 = j * CHUNK + i, gr = R.g[c2]!, bi = R.b[c2]!;
+    if (bi >= 0) {
+      const b = R.bs[bi]!, x = x0 + i, y = y0 + j;
+      let col = ROOF_RGB[b.kind];
+      const of = (a: number, b2: number) => {
+        for (let q = 0; q < b.rects.length; q += 4) if (a >= b.rects[q]! && b2 >= b.rects[q + 1]! && a < b.rects[q]! + b.rects[q + 2]! && b2 < b.rects[q + 1]! + b.rects[q + 3]!) return true;
+        return false;
+      };
+      // Outline only round the whole building, not between its parts.
+      const edge = !of(x - 1, y) || !of(x + 1, y) || !of(x, y - 1) || !of(x, y + 1);
+      for (let q = 0; q < b.rects.length; q += 4) {
+        const rx = b.rects[q]!, ry = b.rects[q + 1]!, rw = b.rects[q + 2]!, rh = b.rects[q + 3]!;
+        if (x < rx || y < ry || x >= rx + rw || y >= ry + rh) continue;
+        // Ridge along the long side; light from the north-west.
+        const along = rw >= rh;
+        const p = along ? y - ry : x - rx, n = along ? rh : rw, mid = (n - 1) / 2;
+        const d = Math.abs(p - mid) < 0.6 ? 18 : p < mid ? 6 : -14;
+        col = edge ? shadeRGB(col, -42) : shadeRGB(col, d + (STONE_KINDS.has(b.kind) ? 0 : ((rx * 7 + ry * 13) % 5) * 3 - 6));
+        break;
+      }
+      put(c2, col);
+    } else {
+      let col = GROUND_RGB[gr] ?? 0xff00ff;
+      // Bridge parapets, and a faint tile texture on paving.
+      if (gr === T.BRIDGE) {
+        const nb = (a: number, b2: number) => (a < 0 || b2 < 0 || a >= CHUNK || b2 >= CHUNK ? T.BRIDGE : R.g[b2 * CHUNK + a]!);
+        if ([nb(i - 1, j), nb(i + 1, j), nb(i, j - 1), nb(i, j + 1)].some((v) => v !== T.BRIDGE && v !== T.ROAD)) col = 0x6e5536;
+      } else if (gr === T.PLAZA || gr === T.ROAD || gr === T.STREET) col = shadeRGB(col, ((x0 + i + y0 + j) & 3) === 0 ? -5 : 0);
+      put(c2, col);
+    }
+  }
+  for (let q = 0; q < R.trees.length; q += 2) {
+    const i = R.trees[q]! - x0, j = R.trees[q + 1]! - y0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const a = i + di, b2 = j + dj;
+      if (a < 0 || b2 < 0 || a >= CHUNK || b2 >= CHUNK || R.b[b2 * CHUNK + a]! >= 0) continue;
+      put(b2 * CHUNK + a, di === 0 && dj === 0 ? 0x4f6e35 : Math.abs(di) + Math.abs(dj) === 2 ? GROUND_RGB[R.g[b2 * CHUNK + a]!] ?? 0 : 0x5f8040);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  c = { cv, R };
+  m.set(key, c);
+  return c;
+}
+
+const tileAccessCache = new WeakMap<TileTown, { key: string; rep: ReturnType<typeof tileAccess> }>();
+
+function paintTiles(g: CanvasRenderingContext2D, t: TileTown, w: number, h: number, v: { cx: number; cy: number; k: number }): void {
+  const L = new Set(cfg.layers);
+  const k = v.k;
+  g.fillStyle = "#a9bd7e";
+  g.fillRect(0, 0, w, h);
+  g.save();
+  g.translate(w / 2 - v.cx * k, h / 2 - v.cy * k);
+  g.scale(k, k);
+  const x0 = v.cx - w / 2 / k, x1 = v.cx + w / 2 / k, y0 = v.cy - h / 2 / k, y1 = v.cy + h / 2 / k;
+  // Close enough (or small enough) to draw tile by tile; else the districts as masses.
+  const chunks = Math.ceil((x1 - x0) / CHUNK + 1) * Math.ceil((y1 - y0) / CHUNK + 1);
+  let note = "";
+  if (chunks <= 260) {
+    g.imageSmoothingEnabled = false;
+    for (let cy = Math.floor(y0 / CHUNK); cy * CHUNK < y1; cy++) for (let cx = Math.floor(x0 / CHUNK); cx * CHUNK < x1; cx++) {
+      if (cx * CHUNK > t.x1 || (cx + 1) * CHUNK < t.x0 || cy * CHUNK > t.y1 || (cy + 1) * CHUNK < t.y0) continue;
+      g.drawImage(tileChunk(t, cx, cy).cv, cx * CHUNK, cy * CHUNK);
+    }
+    // Windmill sails.
+    if (k >= 1) for (const b of t.landmarks) if (b.kind === "windmill") {
+      const mx = b.rects[0]! + 3, my = b.rects[1]! + 3;
+      g.strokeStyle = "#5b4a36";
+      g.lineWidth = 0.8;
+      g.beginPath();
+      for (const a of [0.4, 0.4 + Math.PI / 2, 0.4 + Math.PI, 0.4 + (3 * Math.PI) / 2]) {
+        g.moveTo(mx, my);
+        g.lineTo(mx + Math.cos(a) * 8, my + Math.sin(a) * 8);
+      }
+      g.stroke();
+    }
+    if (L.has("access")) {
+      const s = 64;
+      const wx0 = Math.floor(x0 / s) * s - 64, wy0 = Math.floor(y0 / s) * s - 64, wx1 = Math.ceil(x1 / s) * s + 64, wy1 = Math.ceil(y1 / s) * s + 64;
+      if ((wx1 - wx0) * (wy1 - wy0) > 4e6) note = "access: zoom in";
+      else {
+        const key = `${wx0},${wy0},${wx1},${wy1}`;
+        let c = tileAccessCache.get(t);
+        if (c?.key !== key) tileAccessCache.set(t, (c = { key, rep: tileAccess(t, wx0, wy0, wx1, wy1, 40) }));
+        const rep = c.rep;
+        note = `access: ${rep.total - rep.unreached.length}/${rep.total} doors reachable in view`;
+        g.fillStyle = "#e030c0";
+        for (const b of rep.unreached) for (let q = 0; q < b.rects.length; q += 4) g.fillRect(b.rects[q]!, b.rects[q + 1]!, b.rects[q + 2]!, b.rects[q + 3]!);
+        if (k >= 3) {
+          g.fillStyle = "#1f7a32";
+          for (const b of rep.R.bs) if (b.door) g.fillRect(b.door[0] + 0.25, b.door[1] + 0.25, 0.5, 0.5);
+        }
+      }
+    }
+  } else {
+    // Far: districts as masses, roads, wall, water.
+    const dry = tileDry(t);
+    const step = Math.max(4, 3 / k);
+    for (const wd of t.wards) {
+      if (wd.poly.length < 6) continue;
+      poly(g, wd.poly);
+      g.fillStyle = wd.zone === "farm" ? "#c3bc78" : wd.zone === "outer" ? "#b9a77c" : wd.zone === "dense" ? "#94705a" : "#a36b52";
+      g.fill();
+    }
+    g.strokeStyle = "#cdbf9a";
+    g.lineWidth = Math.max(5, 1 / k);
+    for (const wd of t.wards) if (wd.poly.length >= 6) {
+      poly(g, wd.poly);
+      g.stroke();
+    }
+    // Water over the districts: the river runs through the town, it is not built over.
+    g.fillStyle = "#6f9dc0";
+    for (let y = Math.floor(y0 / step) * step; y < y1; y += step) for (let x = Math.floor(x0 / step) * step; x < x1; x += step) if (!dry(x + step / 2, y + step / 2)) g.fillRect(x, y, step, step);
+    for (const b of t.bridges) {
+      g.fillStyle = "#b8a888";
+      g.fillRect(b.r.x, b.r.y, b.r.w, b.r.h);
+    }
+    g.strokeStyle = "#f1e6c6";
+    for (const rd of t.roads) {
+      g.lineWidth = Math.max(rd.width, 2.5 / k);
+      g.beginPath();
+      g.moveTo(rd.pts[0]!, rd.pts[1]!);
+      for (let q = 2; q < rd.pts.length; q += 2) g.lineTo(rd.pts[q]!, rd.pts[q + 1]!);
+      g.stroke();
+    }
+    if (t.plaza) {
+      g.fillStyle = "#e6dabb";
+      g.fillRect(t.plaza.x, t.plaza.y, t.plaza.w, t.plaza.h);
+    }
+    if (t.wall) {
+      poly(g, t.wall.line);
+      g.strokeStyle = "#6f757c";
+      g.lineWidth = Math.max(3, 1.5 / k);
+      g.stroke();
+    }
+    for (const b of t.landmarks) if (b.kind === "cathedral" || b.kind === "keep" || b.kind === "townhall") {
+      g.fillStyle = "#80868e";
+      for (let q = 0; q < b.rects.length; q += 4) g.fillRect(b.rects[q]!, b.rects[q + 1]!, b.rects[q + 2]!, b.rects[q + 3]!);
+    }
+  }
+  g.restore();
+  scaleBar(g, k, h, true);
+  if (note) {
+    g.font = "12px sans-serif";
+    g.fillStyle = "rgba(20,16,12,0.85)";
+    g.fillRect(8, 8, g.measureText(note).width + 16, 22);
+    g.fillStyle = "#efe5cf";
+    g.fillText(note, 16, 23);
+  }
+  if (focus >= 0 && hover) {
+    const mx = Math.floor(v.cx + (hover.x - w / 2) / k), my = Math.floor(v.cy + (hover.y - h / 2) / k);
+    const lines = [`tile ${mx}, ${my} (m from the centre) · map ${(t.cx + mx / t.k).toFixed(3)}, ${(t.cy + my / t.k).toFixed(3)}`];
+    const ch = tileChunks.get(t)?.get(`${Math.floor(mx / CHUNK)},${Math.floor(my / CHUNK)}`);
+    if (ch) {
+      const c = (my - ch.R.y0) * ch.R.w + mx - ch.R.x0;
+      const bi = ch.R.b[c]!;
+      lines.push(GROUND_NAME[ch.R.g[c]!] ?? "?");
+      if (bi >= 0) {
+        const b: TileBuilding = ch.R.bs[bi]!;
+        const area = b.rects.reduce((s2, _, q) => (q % 4 === 2 ? s2 + b.rects[q]! * b.rects[q + 1]! : s2), 0);
+        lines.push(`${b.trade ? `${b.trade} (${b.kind})` : b.kind} · ${b.rects[2]}×${b.rects[3]} m${b.rects.length > 4 ? ` + ${b.rects.length / 4 - 1} part(s)` : ""} · ${area} m² · ${b.storeys} storey(s) · ${b.people} people`);
+      }
+    }
+    g.font = "12px sans-serif";
+    const wBox = Math.max(...lines.map((l) => g.measureText(l).width)) + 16;
+    g.fillStyle = "rgba(20,16,12,0.85)";
+    g.fillRect(w - wBox - 8, 8, wBox, lines.length * 16 + 10);
+    g.fillStyle = "#efe5cf";
+    lines.forEach((l, i) => g.fillText(l, w - wBox, 24 + i * 16));
+  }
+}
