@@ -72,6 +72,13 @@ what we could build on it, ranked. Guardrail at the end: the strategy game comes
 - **Then back to game features.**
 - **RPG-only items wait until the RPG milestone:** tileset, interiors, navigation, dungeons, forests.
 
+## Settlement density (user, 2026-12-04; to look at after this list)
+- Far too many towns in game, too close together; almost no open land between them.
+- A city's region of influence should cover many more map tiles, so it has room to grow (toward ~300,000 people).
+- Needs a look at the distribution: fewer, farther-apart seats; villages and hamlets between; open country, woods
+  and waste that stay empty. Holding spacing (`HOLDING_MIN_SPACING`) and the scenario's town placement are where to
+  start. Not done yet.
+
 ## Order agreed (2026-12-04)
 1. Shape templates — done: U inns round a stable yard, L corner houses, merchants' houses round a court, halls with
    a tower, the hospital's chapel, sheds behind workshops, round or square towers, roof by region (tile, thatch,
